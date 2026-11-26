@@ -8,6 +8,13 @@
       "when": 1794898596658,
       "tag": "0000_magical_stepford_cuckoos",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795626519182,
+      "tag": "0001_acoustic_pyro",
+      "breakpoints": true
     }
   ]
 }
