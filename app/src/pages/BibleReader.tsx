@@ -215,14 +215,8 @@ export default function BibleReader() {
     const timeSpent = Math.max(15, Math.round((Date.now() - readingStartTimeRef.current) / 1000));
     const contentId = `bible:${bNum}:${chNum}`;
 
-    // Attach Supabase auth token so the server can identify the user
-    let authToken: string | null = null;
-    try {
-      const session = localStorage.getItem("daily_love_supabase_session");
-      if (session) {
-        authToken = JSON.parse(session)?.access_token ?? null;
-      }
-    } catch {}
+    // Attach the Supabase-managed current token so the server can identify the user.
+    const authToken = await getSupabaseAccessToken();
 
     try {
       const res = await fetch("/api/tracking/sync", {
