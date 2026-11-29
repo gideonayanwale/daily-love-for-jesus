@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { getSupabaseAccessToken } from "@/lib/supabase";
 import { getAnonymousAnalyticsHeaders } from "@/lib/analytics";
 
-export const trpc = createTRPCReact<AppRouter>();
+// tRPC client is a shared non-component export by design.\n// eslint-disable-next-line react-refresh/only-export-components\nexport const trpc = createTRPCReact<AppRouter>();
 
 const queryClient = new QueryClient({
   defaultOptions: {
