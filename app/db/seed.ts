@@ -5,7 +5,17 @@ import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));\n\ntype BibleBookSeed = {\n  book_number: number;\n  name: string;\n  short_name: string;\n  testament: string;\n  genre: string;\n  chapters: number;\n  order: number;\n};
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+type BibleBookSeed = {
+  book_number: number;
+  name: string;
+  short_name: string;
+  testament: string;
+  genre: string;
+  chapters: number;
+  order: number;
+};
 
 async function seedBibleBooks() {
   const db = await getDb();
