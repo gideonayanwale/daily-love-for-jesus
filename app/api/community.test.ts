@@ -87,6 +87,25 @@ describe("Community & Sunday School System - Deliverables & Security", () => {
       ).rejects.toThrow(AuthorizationError);
     });
 
+    it("does not let a platform admin impersonate a teacher in an unassigned group", async () => {
+      const { getDb } = await import("./queries/connection");
+      const db = getDb() as any;
+      const platformAdmin = { ...teacherUser, role: "admin" };
+
+      db.query.users.findFirst.mockResolvedValue(platformAdmin);
+      db.query.groupMembers.findFirst.mockResolvedValue({
+        id: 12,
+        groupId: 1,
+        userId: platformAdmin.id,
+        role: "student",
+        status: "active",
+      });
+
+      await expect(
+        assertGroupRole(platformAdmin.id, 1, ["teacher", "assistant_teacher"]),
+      ).rejects.toThrow(AuthorizationError);
+    });
+
     it("permits teachers to perform teacher-authorized group actions", async () => {
       const { getDb } = await import("./queries/connection");
       const db = getDb() as any;
