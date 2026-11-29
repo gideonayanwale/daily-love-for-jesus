@@ -33,8 +33,10 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
 
   // ─── Primary DB write ──────────────────────────────────────────────────────
   let result: User | undefined;
+  let primaryDb: Awaited<ReturnType<typeof getDb>> | undefined;
   try {
-    const rows = await (await getDb())
+    primaryDb = await getDb();
+    const rows = await primaryDb
       .insert(schema.users)
       .values(values)
       .onConflictDoUpdate({
@@ -50,22 +52,22 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
   // ─── Mirror write to the secondary DB (fire-and-forget) ───────────────────
   // Ensures user record exists in both Neon AND Supabase Postgres regardless
   // of which one is the primary.
-  const primaryDb = await getDb();
-  const neonDb = await getNeonDb();
-  const supabaseDb = await getSupabaseDb();
-  const secondaryDb = primaryDb === neonDb ? supabaseDb : neonDb;
-
-  if (secondaryDb && secondaryDb !== primaryDb) {
-    secondaryDb
-      .insert(schema.users)
-      .values(values)
-      .onConflictDoUpdate({
-        target: schema.users.id,
-        set: updateSet,
+  if (primaryDb) {
+    void Promise.all([getNeonDb(), getSupabaseDb()])
+      .then(([neonDb, supabaseDb]) => {
+        const secondaryDb = primaryDb === neonDb ? supabaseDb : neonDb;
+        if (!secondaryDb || secondaryDb === primaryDb) return;
+        return secondaryDb
+          .insert(schema.users)
+          .values(values)
+          .onConflictDoUpdate({
+            target: schema.users.id,
+            set: updateSet,
+          });
       })
-      .catch((err: Error) => {
-        // Fire-and-forget: non-blocking background mirror
-        console.warn("[sync] Secondary DB user mirror failed:", err.message);
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "unknown error";
+        console.warn("[sync] Secondary DB user mirror failed:", message);
       });
   }
 
