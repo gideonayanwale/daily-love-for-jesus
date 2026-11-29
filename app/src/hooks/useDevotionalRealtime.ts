@@ -1,16 +1,16 @@
-import { useEffect } from 'react';
-import { trpc } from '@/providers/trpc';
-import { supabase } from '@/lib/supabase';
+import { useEffect } from "react";
+import { trpc } from "@/providers/trpc";
+import { supabase } from "@/lib/supabase";
 
 export default function useDevotionalRealtime(): void {
   const utils = trpc.useUtils();
 
   useEffect(() => {
     const publicChannel = supabase
-      .channel('devotionals')
-      .on('broadcast', { event: 'devotional_changed' }, () => {
-        utils.devotional.list.invalidate();
-        utils.devotional.today.invalidate();
+      .channel("devotionals", { config: { private: true } })
+      .on("broadcast", { event: "devotional_changed" }, () => {
+        void utils.devotional.list.invalidate();
+        void utils.devotional.today.invalidate();
       })
       .subscribe();
 
@@ -18,13 +18,13 @@ export default function useDevotionalRealtime(): void {
     const syncAdminChannel = (session: { access_token: string } | null) => {
       if (session && !adminChannel) {
         adminChannel = supabase
-          .channel('admin:devotionals')
-          .on('broadcast', { event: 'devotional_changed' }, () => {
-            utils.devotional.adminList.invalidate();
+          .channel("admin:devotionals", { config: { private: true } })
+          .on("broadcast", { event: "devotional_changed" }, () => {
+            void utils.devotional.adminList.invalidate();
           })
           .subscribe();
       } else if (!session && adminChannel) {
-        supabase.removeChannel(adminChannel);
+        void supabase.removeChannel(adminChannel);
         adminChannel = null;
       }
     };
@@ -35,8 +35,8 @@ export default function useDevotionalRealtime(): void {
 
     return () => {
       authListener.subscription.unsubscribe();
-      supabase.removeChannel(publicChannel);
-      if (adminChannel) supabase.removeChannel(adminChannel);
+      void supabase.removeChannel(publicChannel);
+      if (adminChannel) void supabase.removeChannel(adminChannel);
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [utils]);
 }
