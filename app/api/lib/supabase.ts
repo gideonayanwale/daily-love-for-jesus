@@ -11,7 +11,7 @@ export interface SupabaseAuthUser {
     name?: string;
     full_name?: string;
     avatar_url?: string;
-    [key: string]: any;
+    [key: string]: unknown;
   };
   role?: string;
 }
@@ -34,12 +34,16 @@ export class ServerSupabaseClient {
       return null;
     }
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+
     try {
       const res = await fetch(`${this.url}/auth/v1/user`, {
         headers: {
           Authorization: `Bearer ${token}`,
           apikey: this.key,
         },
+        signal: controller.signal,
       });
 
       if (!res.ok) {
@@ -51,6 +55,8 @@ export class ServerSupabaseClient {
     } catch (err) {
       console.error("[supabase-server] Token verification error:", err);
       return null;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 }
