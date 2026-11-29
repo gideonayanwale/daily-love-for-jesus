@@ -82,7 +82,7 @@ export default function Login() {
       setEmailError("Enter your email address first.");
       return;
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/login` });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
     if (error) {
       toast.error(error.message);
     } else {
