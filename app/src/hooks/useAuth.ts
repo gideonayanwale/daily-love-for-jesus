@@ -21,16 +21,15 @@ export function useAuth(options?: UseAuthOptions) {
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, currentSession) => {
+        // Keep the Supabase auth callback synchronous. Calling getSession or
+        // waiting on API work from inside this callback can deadlock the auth lock.
         setSession(currentSession);
         setIsAuthChecking(false);
-        void utils.auth.me.invalidate().catch((error: unknown) => {
-          console.error("[auth] Profile cache refresh failed:", error);
-        });
       },
     );
 
     return () => subscription.unsubscribe();
-  }, [utils]);
+  }, []);
 
   const {
     data: dbUser,
@@ -48,7 +47,7 @@ export function useAuth(options?: UseAuthOptions) {
     if (signOutError) {
       console.error("[auth] Supabase sign-out failed:", signOutError.message);
     }
-    await utils.invalidate();
+    void utils.invalidate();
     navigate(redirectPath);
   }, [navigate, redirectPath, utils]);
 
