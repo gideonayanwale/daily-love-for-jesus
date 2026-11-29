@@ -218,7 +218,7 @@ export default function Community() {
     try {
       const res = await fetch('/api/announcements', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           groupId: activeGroupId,
           title: announcementTitle.trim(),
@@ -249,7 +249,7 @@ export default function Community() {
     try {
       const res = await fetch('/api/groups/invite', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({ groupId: activeGroupId, regenerate: true }),
       })
       const data = await res.json()
@@ -268,7 +268,7 @@ export default function Community() {
     try {
       const res = await fetch('/api/teacher/followup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           groupId: activeGroupId,
           studentId,
@@ -291,7 +291,7 @@ export default function Community() {
       // 1. Create session
       const sessionRes = await fetch('/api/attendance/session', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           groupId: activeGroupId,
           title: `Sunday School - ${format(new Date(), 'MMM d, yyyy')}`,
@@ -318,7 +318,7 @@ export default function Community() {
 
       const recordRes = await fetch('/api/attendance/record', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           sessionId: sessionData.session.id,
           records,
@@ -821,7 +821,7 @@ export default function Community() {
 
               {roster.length > 0 ? (
                 <div className="divide-y divide-gray-100">
-                  {roster.map((student: any) => {
+                  {roster.map((student) => {
                     const status = attendanceRecordsState[student.userId] || 'present'
                     return (
                       <div key={student.userId} className="py-2.5 flex items-center justify-between">
