@@ -97,17 +97,44 @@ export default function Community() {
   const [isReportLoading, setIsReportLoading] = useState(false)
 
   // tRPC queries
-  const { data: myGroups, refetch: refetchGroups, isLoading: groupsLoading } =
+  const { data: myGroupsData, refetch: refetchGroups, isLoading: groupsLoading } =
     trpc.community.myGroups.useQuery(undefined, { enabled: isAuthenticated })
+  const myGroups = myGroupsData as Array<{
+    id: number
+    name: string
+    category: string
+    role: string
+    inviteCode?: string | null
+  }> | undefined
 
   // Auto-select first group
   const activeGroupId = selectedGroupId ?? myGroups?.[0]?.id ?? null
 
-  const { data: groupDetails, refetch: refetchDetails } =
+  const { data: groupDetailsData, refetch: refetchDetails } =
     trpc.community.groupDetails.useQuery(
       { groupId: activeGroupId! },
       { enabled: !!activeGroupId }
     )
+  const groupDetails = groupDetailsData as {
+    group: { id: number; name: string; category: string; inviteCode?: string | null }
+    myRole: string | null
+    announcements: Array<{
+      id: number
+      title: string
+      body: string
+      priority: string
+      createdAt: Date | string
+      authorName: string | null
+    }>
+    assignments: Array<{
+      id: number
+      bookNumber: number
+      chapter: number
+      title: string
+      description: string | null
+      dueDate: Date | string
+    }>
+  } | undefined
 
   const { data: teacherOverview } = trpc.community.teacherOverview.useQuery(
     { groupId: activeGroupId! },
