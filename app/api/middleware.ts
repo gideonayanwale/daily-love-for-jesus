@@ -49,9 +49,9 @@ export const adminQuery = authedQuery.use(
   requireRoles(["admin", "elevated_admin", "superadmin"]),
 );
 
-// Elevated platform operations are limited to elevated admins and superadmins.
+// Legacy admins, elevated admins, and superadmins retain access to platform operations.
 export const elevatedAdminQuery = authedQuery.use(
-  requireRoles(["elevated_admin", "superadmin"]),
+  requireRoles(["admin", "elevated_admin", "superadmin"]),
 );
 
 // Only the highest platform authority may appoint elevated administrators.
