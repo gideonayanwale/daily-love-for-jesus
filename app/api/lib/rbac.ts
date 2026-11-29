@@ -1,5 +1,5 @@
 import { getDb } from "../queries/connection";
-import { groupMembers, communityMembers, users, type User } from "@db/schema";
+import { groupMembers, communityMembers, groups, users, type User } from "@db/schema";
 import { eq, and } from "drizzle-orm";
 import { authenticateSupabaseRequest } from "../context";
 
@@ -34,16 +34,13 @@ export async function assertGroupRole(
   groupId: number,
   allowedRoles: GroupRole[] = ["teacher", "assistant_teacher"]
 ) {
-  const db = await getDb();
-
-  // Global admins and elevated admins always have permission
-  const userRecord = await db.query.users.findFirst({
-    where: eq(users.id, userId),
-  });
-  if (userRecord && ["admin", "elevated_admin", "superadmin"].includes(userRecord.role)) {
-    return { role: "teacher" as GroupRole, status: "active" };
+  if (!Number.isSafeInteger(groupId) || groupId < 1) {
+    throw new AuthorizationError("A valid group ID is required", 400);
   }
 
+  const db = await getDb();
+  // Group-specific permissions must come from an active membership in this group.
+  // Platform-wide roles do not silently become teachers in every Sunday School.
   const membership = await db.query.groupMembers.findFirst({
     where: and(
       eq(groupMembers.groupId, groupId),
@@ -132,13 +129,36 @@ export async function assertCanAssignTeacher(requestingUserId: string): Promise<
  * either globally as admin/elevated_admin/superadmin, or as a teacher within the group.
  */
 export async function assertCanManageGroup(requestingUserId: string, groupId: number): Promise<void> {
+  if (!Number.isSafeInteger(groupId) || groupId < 1) {
+    throw new AuthorizationError("A valid group ID is required", 400);
+  }
   const db = await getDb();
+  const group = await db.query.groups.findFirst({
+    where: eq(groups.id, groupId),
+  });
+  if (!group) {
+    throw new AuthorizationError(`Group ${groupId} was not found`, 404);
+  }
+
   const userRecord = await db.query.users.findFirst({
     where: eq(users.id, requestingUserId),
   });
   if (userRecord && ['admin', 'elevated_admin', 'superadmin'].includes(userRecord.role)) {
     return;
   }
+
+  // Community owners/admins can manage groups only inside their own community.
+  const communityMembership = await db.query.communityMembers.findFirst({
+    where: and(
+      eq(communityMembers.communityId, group.communityId),
+      eq(communityMembers.userId, requestingUserId),
+      eq(communityMembers.status, 'active'),
+    ),
+  });
+  if (communityMembership && ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(communityMembership.role)) {
+    return;
+  }
+
   const membership = await db.query.groupMembers.findFirst({
     where: and(
       eq(groupMembers.groupId, groupId),
