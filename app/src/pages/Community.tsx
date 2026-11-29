@@ -116,7 +116,7 @@ export default function Community() {
       { enabled: !!activeGroupId }
     )
   const groupDetails = groupDetailsData as {
-    group: { id: number; name: string; category: string; inviteCode?: string | null }
+    group: { id: number; communityId: number; name: string; description: string | null; category: string; inviteCode?: string | null }
     myRole: string | null
     announcements: Array<{
       id: number
