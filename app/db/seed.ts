@@ -13,9 +13,9 @@ async function seedBibleBooks() {
 
   const rawData = JSON.parse(
     fs.readFileSync(path.join(__dirname, "data/bible_books.json"), "utf-8")
-  );
+  ) as BibleBookSeed[];
 
-  const booksData = rawData.map((b: any) => ({
+  const booksData = rawData.map((b) => ({
     bookNumber: b.book_number,
     name: b.name,
     shortName: b.short_name,
