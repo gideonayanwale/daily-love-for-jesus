@@ -192,8 +192,12 @@ export default function Community() {
     if (activeGroupId && isTeacher) {
       if (teacherTab === 'roster' || teacherTab === 'attendance') {
         // The fetch callbacks update loading/data state after their requests settle.
+        // This callback performs asynchronous requests and updates local request state.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         void fetchRoster()
       } else if (teacherTab === 'report') {
+        // This callback performs asynchronous requests and updates local request state.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         void fetchWeeklyReport()
       }
     }
