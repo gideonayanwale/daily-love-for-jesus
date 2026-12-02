@@ -191,11 +191,13 @@ export default function Community() {
   useEffect(() => {
     if (activeGroupId && isTeacher) {
       if (teacherTab === 'roster' || teacherTab === 'attendance') {
+        // The fetch callbacks update loading/data state after their requests settle.
         void fetchRoster()
       } else if (teacherTab === 'report') {
         void fetchWeeklyReport()
       }
     }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
   }, [activeGroupId, teacherTab, isTeacher, fetchRoster, fetchWeeklyReport])
 
   // Join group using 6-digit code
