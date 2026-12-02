@@ -22,7 +22,9 @@ export class ServerSupabaseClient {
 
   constructor() {
     this.url = (env.supabaseUrl || "").replace(/\/$/, "");
-    this.key = env.supabaseServiceRoleKey || env.supabaseAnonKey || "";
+    // Access-token verification uses the project-scoped anon key. The service-role key
+    // is intentionally never sent to the Auth user endpoint.
+    this.key = env.supabaseAnonKey || "";
   }
 
   /**
