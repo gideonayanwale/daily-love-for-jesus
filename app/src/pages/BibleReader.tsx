@@ -185,7 +185,7 @@ export default function BibleReader() {
       yorubaAudioRef.current.pause();
       setIsYorubaPlaying(false);
     }
-  }, [bNum, chNum, book?.name]);
+  }, [bNum, chNum, book?.name, bookNum]);
 
   // Reading tracking & Sunday School accountability
   const [isChapterCompleted, setIsChapterCompleted] = useState<boolean>(false);
