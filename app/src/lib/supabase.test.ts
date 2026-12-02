@@ -1,17 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getSessionMock, signInMock, signUpMock, createClientMock } = vi.hoisted(() => {
+const { getSessionMock, createClientMock } = vi.hoisted(() => {
   const getSessionMock = vi.fn();
-  const signInMock = vi.fn();
-  const signUpMock = vi.fn();
   const createClientMock = vi.fn(() => ({
     auth: {
       getSession: getSessionMock,
-      signInWithPassword: signInMock,
-      signUp: signUpMock,
     },
   }));
-  return { getSessionMock, signInMock, signUpMock, createClientMock };
+  return { getSessionMock, createClientMock };
 });
 
 vi.mock("@supabase/supabase-js", () => ({

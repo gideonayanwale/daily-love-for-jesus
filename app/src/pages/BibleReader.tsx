@@ -253,7 +253,7 @@ export default function BibleReader() {
     } catch (err) {
       console.warn("Could not sync reading log immediately:", err);
     }
-  }, [bNum, chNum, bookNum, isChapterCompleted, book?.name]);
+  }, [bNum, chNum, bookNum, isChapterCompleted, book]);
 
   // Scroll listener for 85% depth
   useEffect(() => {

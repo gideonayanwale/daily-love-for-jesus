@@ -11,10 +11,13 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "typeRoots": ["./node_modules/@types"]
+    "typeRoots": [
+      "./node_modules/@types"
+    ]
   },
   "include": [
     "src",
-    "App.tsx"
+    "App.tsx",
+    "nativewind-env.d.ts"
   ]
 }
