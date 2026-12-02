@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
+import { getSupabaseAccessToken } from "@/lib/supabase";
 import {
   ArrowLeft,
   ChevronLeft,
