@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { getSupabaseAccessToken } from "@/lib/supabase";
@@ -36,7 +36,6 @@ import {
 import {
   lookupYorubaAudio,
   downloadYorubaAudioChapter,
-  isYorubaAudioDownloaded,
   type YorubaAudioInfo,
 } from "@/lib/yorubaAudio";
 
@@ -134,7 +133,6 @@ export default function BibleReader() {
   const {
     data: fetchedVerses,
     isLoading: isQueryLoading,
-    error: queryError,
   } = trpc.bible.verses.useQuery(
     {
       bookNumber: bookNum,
@@ -191,7 +189,7 @@ export default function BibleReader() {
 
   // Reading tracking & Sunday School accountability
   const [isChapterCompleted, setIsChapterCompleted] = useState<boolean>(false);
-  const readingStartTimeRef = useRef<number>(Date.now());
+  const readingStartTimeRef = useRef<number>(0);
   const hasTriggeredReadRef = useRef<boolean>(false);
 
   // Reset tracking state whenever the chapter changes (React Router reuses the component)
@@ -199,19 +197,25 @@ export default function BibleReader() {
     let stored = false;
     try {
       stored = localStorage.getItem(`chapter_read:${bNum}:${chNum}`) === "true";
-    } catch {}
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+    // Hydrate route-specific completion state after the URL changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsChapterCompleted(stored);
     hasTriggeredReadRef.current = stored;
     readingStartTimeRef.current = Date.now();
   }, [bNum, chNum]);
 
-  const markChapterAsRead = async () => {
+  const markChapterAsRead = useCallback(async () => {
     if (hasTriggeredReadRef.current || isChapterCompleted) return;
     hasTriggeredReadRef.current = true;
     setIsChapterCompleted(true);
     try {
       localStorage.setItem(`chapter_read:${bNum}:${chNum}`, "true");
-    } catch {}
+    } catch {
+      // Local persistence is optional; server sync is attempted below.
+    }
 
     const timeSpent = Math.max(15, Math.round((Date.now() - readingStartTimeRef.current) / 1000));
     const contentId = `bible:${bNum}:${chNum}`;
@@ -249,7 +253,7 @@ export default function BibleReader() {
     } catch (err) {
       console.warn("Could not sync reading log immediately:", err);
     }
-  };
+  }, [bNum, chNum, bookNum, isChapterCompleted, book?.name]);
 
   // Scroll listener for 85% depth
   useEffect(() => {
@@ -263,7 +267,7 @@ export default function BibleReader() {
 
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [bNum, chNum]);
+  }, [bNum, chNum, markChapterAsRead]);
 
   // Audio narration controls
   const handleToggleAudio = () => {
