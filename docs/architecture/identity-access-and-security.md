@@ -156,3 +156,19 @@ For each operation, test:
 ## 10. Blocking decisions
 
 See [decisions and open questions](./decisions-and-open-questions.md). In particular, platform-role authority, community role inheritance, guest visibility for community content, private reflection visibility and account deletion semantics must be explicitly confirmed before code changes.
+
+
+## 11. Source-backed permission parity
+
+The endpoint-level matrix is now recorded in [authorization-policy-matrix.md](./authorization-policy-matrix.md).
+
+The most consequential existing discrepancy is group-teacher authorization:
+- NestJS CommunityService.assertGroupRole returns a synthetic teacher/active membership for any admin, elevated_admin or superadmin, bypassing actual membership for any group.
+- Hono assertGroupRole requires an active teacher/assistant_teacher membership in the requested group.
+- Hono also defines scoped assertCommunityAdmin and assertCanManageGroup helpers, but the inspected teacher assignment and community REST route families must be checked individually to confirm their use.
+
+Role appointment also diverges: the inspected NestJS elevateUser allows admin or superadmin to appoint elevated_admin (with additional checks for admin accounts), while Hono promoteToElevatedAdmin is superadmin-only. The established product hierarchy is that superadmin appoints elevated administrators; this discrepancy is unresolved and must not be silently normalized.
+
+The Hono sync REST middleware and NestJS sync controller both effectively allow admin and superadmin, while excluding elevated_admin. This is a privileged operational capability, not ordinary content administration.
+
+See the matrix for route-family behavior, scope, and required parity tests. No role policy was changed.
