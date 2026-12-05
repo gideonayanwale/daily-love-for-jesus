@@ -139,3 +139,17 @@ Startup must be deterministic. Plugin registration must not perform irreversible
 ## 9. First implementation slice
 
 After approval, implement only the contract package, registry and a non-sensitive pilot plugin. Do not migrate all feature modules simultaneously. Bible or Hymns is a possible pilot because its read-only public API surface is relatively bounded, but selection must follow route and data verification.
+
+
+## 10. Current source baseline — observed, not target
+
+The source audit in [module-dependency-audit.md](./module-dependency-audit.md) confirms that the plugin registry described above does not yet exist.
+
+- NestJS uses static `AppModule` composition. `DatabaseModule` and `CommonModule` are global modules; the former exports the shared `DatabaseService`.
+- Feature services such as Bible, Hymns, Devotionals, Favorites, Telegram and Community directly depend on `DatabaseService` and Drizzle schema types.
+- The NestJS tRPC router depends on all of those feature services and also imports the Drizzle schema and `DatabaseService` itself.
+- Hono bootstrapping imports Telegram persistence and devotional parsing directly, and mounts separate community, sync and tRPC routes.
+- The React client uses a separately hand-maintained tRPC router type. It is not derived from the real Hono or NestJS router in the inspected branch.
+- Telegram and Community code cross feature boundaries: Telegram writes devotional rows; CommunityService owns group, attendance, announcement, chat and notification operations; delivery and storage services use provider HTTP/SDK calls directly.
+
+The current implementation is therefore not yet enforcing the dependency direction described in Sections 2–6. Those rules are target-state constraints. Refactoring must introduce ports and adapters gradually, retain legacy route adapters during compatibility migration, and avoid a simultaneous rewrite of both API runtimes.
