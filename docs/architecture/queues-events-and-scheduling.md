@@ -152,3 +152,19 @@ A dedicated broker may be justified later by throughput, isolation or delivery r
 - Graceful shutdown.
 - Scheduled job duplicate prevention and timezone boundary behavior.
 - Unauthorized enqueue/replay attempts.
+
+
+## 10. Current background-work baseline — source evidence
+
+The detailed implementation comparison is in [background-work-and-queue-audit.md](./background-work-and-queue-audit.md).
+
+The current implementation does not yet contain the durable queue model described in this document:
+- NestJS TasksService starts process-local timers in OnModuleInit. The Vercel handler calls app.init(), so the timers are initialized in serverless app instances without a shared lease or leader election.
+- NestJS Telegram processing selects up to 20 unprocessed messages every 15 minutes and processes them sequentially. There is no atomic worker claim, attempt counter, lease, durable retry schedule or dead-letter state.
+- Hono long polling is explicitly disabled for serverless execution and is a non-serverless fallback only when webhook mode is not configured.
+- Both Telegram HTTP ingress implementations parse devotional content inline and create unpublished drafts; their parsing implementations differ.
+- CommunityService sends Expo push notifications directly in the request path after attempting an in-app notification insert. There is no durable push delivery queue or persisted provider receipt in the inspected method.
+- NestJS and Hono sync remain separate bulk copy implementations, not a queue-backed projection worker.
+- Neither current Drizzle schema defines an outbox/job/lease/dead-letter table.
+
+The current production Vercel builds use root multi-service configuration and route /api to NestJS. The existing Hono polling guard does not protect the NestJS TasksService timer. No background process or queue was started during this audit.
