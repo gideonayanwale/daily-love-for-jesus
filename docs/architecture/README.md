@@ -51,6 +51,7 @@ This is not a microservices mandate. Plugins are modular units in one deployable
 10. [API surface inventory](./api-surface-inventory.md)
 11. [Data ownership, schema parity and persistence audit](./data-ownership-matrix.md)
 12. [Module dependency and kernel boundary audit](./module-dependency-audit.md)
+13. [Verification, test coverage and PWA readiness audit](./verification-readiness-audit.md)
 
 ## Non-negotiable guardrails
 
