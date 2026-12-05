@@ -1,0 +1,74 @@
+# Architecture Decisions and Open Questions
+
+This register prevents assumptions from becoming implementation. Status values: **Open**, **Proposed**, **Needs evidence**, **Approved**. No item is approved merely because it appears in a design document.
+
+## A. Decisions that block implementation
+
+| ID | Question | Current proposal | Why it blocks |
+|---|---|---|---|
+| ADR-001 | Which API runtime is canonical: NestJS or Hono? | Select one after deployment/route parity audit | Avoid two independent business logic implementations |
+| ADR-002 | Which database owns each domain today? | Reconfirm Supabase Auth + prior Neon application-data proposal | Prevent writing to the wrong connected project or creating conflicting sources of truth |
+| ADR-003 | Which role vocabulary and inheritance rules are authoritative? | Build a permission matrix from current product decisions and all routes | Existing guards disagree on elevated-admin handling |
+| ADR-004 | Which community content is public to guests? | Explicit per-resource visibility | Public community route does not prove all community data is public |
+| ADR-005 | Which queue technology is acceptable for current hosting/budget? | Evaluate PostgreSQL outbox first, keep adapter replaceable | Avoid introducing unsupported infrastructure or a fragile process-local queue |
+| ADR-006 | What is the expected PWA offline scope? | Public Bible, hymns and published devotionals as initial candidates | Cache policy affects privacy, storage and sync complexity |
+| ADR-007 | What is the intended Telegram publication workflow? | Persist → process → create draft/candidate unless existing rule says auto-publish | Current webhook path appears to parse/create content directly |
+| ADR-008 | What is the account deletion and retention policy? | Define data ownership and cascading/anonymization rules first | User data, audit records and community records have different retention needs |
+
+## B. Evidence needed
+
+| ID | Evidence | Required inspection |
+|---|---|---|
+| E-001 | Current branch head and full Git graph | Verify branch refs, commits and exact base before any branch mutation |
+| E-002 | API route inventory | Compare NestJS controllers, Nest tRPC, Hono routes and deployed routing |
+| E-003 | Database environment identity | Read-only inspection of the newly connected Supabase project and Neon project; never expose secrets |
+| E-004 | Current schema/migrations/RLS | Compare Drizzle schema, SQL migrations and live database policies |
+| E-005 | Current user/role data model | Inspect all role fields, membership tables and role assignment paths |
+| E-006 | PWA asset completeness | Verify manifest icon files, service worker registration and production headers |
+| E-007 | Test coverage and CI | Inspect all workflows, tests and latest check results |
+| E-008 | Hosting/runtime topology | Confirm whether deployment is serverless, long-lived or mixed, including worker support |
+
+## C. Existing observed inconsistencies to resolve
+
+1. NestJS and Hono both contain API composition and business procedures.
+2. Database connection selection exists in more than one runtime.
+3. NestJS in-process timers and Hono Telegram polling/webhook paths overlap.
+4. Telegram webhook ingestion appears to process content inline in one path.
+5. The NestJS `RolesGuard` grants a global bypass to `admin` and `superadmin`, while other authorization helpers include `elevated_admin`.
+6. Group/community authorization is implemented in helper functions, but policy coverage across every endpoint remains unverified.
+7. The PWA has a manifest and service worker, but the cache strategy is broad for static resources and requires verification of referenced icons and offline behavior.
+8. Existing app and backend schemas/seed/sync paths risk drift.
+
+These are audit findings from source inspection, not proof that each issue is currently exploitable or active in production.
+
+## D. Product rules to preserve unless the owner explicitly changes them
+
+- Guests can access designated public devotional, Bible and hymnal content.
+- All users have a dashboard structure after signup.
+- Sunday School teachers see and manage only their assigned students/groups.
+- Community owners manage only their own communities.
+- Superadmin/platform authority controls appointment of elevated administrators.
+- Elevated administrators have their explicitly approved platform-management capabilities.
+- Telegram devotional content belongs within the devotional experience; do not reintroduce a separate standalone Telegram page without approval.
+- Authorized administrators can publish devotionals and send appropriate notifications.
+- Realtime updates must respect authorization and tenant scope.
+- Existing Bible and hymnal data must be preserved.
+- Signup → profile creation → onboarding → dashboard is a critical regression path.
+
+The exact permission/action mapping must be derived and tested; this list does not authorize broader access than the existing rules.
+
+## E. Explicitly out of scope for this architecture-only phase
+
+- No merge to `main`.
+- No rebase of the microkernel branch.
+- No production deploy or preview promotion.
+- No database writes, migrations, RLS changes, seeds or sync execution.
+- No secret/environment-variable changes.
+- No deletion or replacement of existing API routes.
+- No bulk folder moves or dependency upgrades.
+- No queue vendor installation.
+- No claims that builds or tests passed without running them.
+
+## F. Approval record
+
+Record owner decisions here with date, rationale, affected documents, migration impact and test requirements. Until an item is marked Approved by the project owner, implementation must treat it as unresolved.
