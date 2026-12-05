@@ -295,3 +295,21 @@ Additional verified source details:
 - No durable queue/outbox schema was found in the two Drizzle schema definitions.
 
 Potentially duplicated serverless timer execution and incomplete background execution are architectural risks inferred from the source lifecycle; the audit did not run concurrent production instances or prove a live duplicate.
+
+
+## 16. Public access, visitor telemetry and AI cost exposure
+
+See [public-access-and-abuse-protection-audit.md](./public-access-and-abuse-protection-audit.md).
+
+Source findings:
+- Public Bible/hymn read routes exist. Public devotional read queries filter published content.
+- Hono publicQuery permits no credential but rejects an invalid supplied credential.
+- Hono anonymous telemetry only logs consented anonymous GETs with a UUID-shaped x-anonymous-session header. It HMAC-pseudonymizes the proxy-derived IP with appSecret if available, stores userAgent/path/session metadata and launches the DB insert without awaiting it.
+- The analytics rate limiter is in-memory per process, keyed by IP plus path, with a 60-second window and bounded map.
+- The visitor-log listing uses strictAdminQuery and is limited to admin/superadmin.
+- The NestJS AI explain route is public with input length caps. No endpoint-level quota, rate limiter, usage ledger, provider timeout or budget guard is visible in the inspected controller/service; infrastructure-level WAF/account limits were not checked.
+- NestJS/Hono profile update input surfaces accept only name/avatar and preserve the principal's current role.
+- Hono role promotion requires superadmin, disallows self-promotion and checks target role; update, audit insert and secondary database mirror are separate writes rather than one transaction/outbox.
+- AuthService profile mirroring is asynchronous to the secondary database.
+
+These source findings do not establish live consent configuration, visitor retention or database column grants.
