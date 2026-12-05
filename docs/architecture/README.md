@@ -56,6 +56,7 @@ This is not a microservices mandate. Plugins are modular units in one deployable
 15. [Authentication, signup and dashboard journey audit](./auth-dashboard-journey-audit.md)
 16. [Deployment and API runtime topology audit](./deployment-topology-audit.md)
 17. [Background work, queue and delivery audit](./background-work-and-queue-audit.md)
+18. [Public access, guest analytics and abuse-protection audit](./public-access-and-abuse-protection-audit.md)
 
 ## Non-negotiable guardrails
 
