@@ -105,3 +105,17 @@ Record owner decisions here with date, rationale, affected documents, migration 
 | DATA-010 | Foreign-key cascades can remove user/community/group history | No deletion behavior is changed | Approve account deletion, anonymization, tenant archive and retention policies |
 
 The detailed source paths and table inventory are in [data-ownership-matrix.md](./data-ownership-matrix.md).
+
+## I. Module and contract boundary decisions
+
+| ID | Finding / owner question | Current safe position | Required evidence or decision |
+|---|---|---|---|
+| MOD-001 | There is no framework-neutral plugin registry; NestJS uses static modules and Hono uses static routers | Treat the microkernel as target architecture only | Approve a framework-neutral plugin contract and staged adapter path |
+| MOD-002 | NestJS, Hono and the client type shim maintain separate tRPC router representations | No router is silently deleted | Choose canonical API runtime/contract and derive client types from the real contract |
+| MOD-003 | Feature services and API routers directly use Drizzle schemas/DatabaseService | Do not move all modules at once | Approve repository/transaction ports and one read-only pilot |
+| MOD-004 | Telegram code writes devotional records directly from transport workflows | Preserve current draft/publication behavior | Approve a Devotional application use case and Telegram ingestion boundary |
+| MOD-005 | CommunityService combines community, Sunday School, chat, attendance, notifications and push behavior | No feature is removed or moved until caller/data inventory is complete | Approve bounded contexts and migration order for Community, Sunday School, Messaging and Notifications |
+| MOD-006 | Community archive service directly uses Supabase Storage SDK; AI and Bible translation code use direct provider HTTP | No new provider is selected | Approve provider ports and secrets/rate-limit/timeout behavior |
+| MOD-007 | TasksService uses process-local timers; no durable queue schema exists | Keep scheduler technology undecided | Confirm host/workload and DB authority before selecting an outbox/worker implementation |
+
+The source evidence and proposed migration slices are recorded in [module-dependency-audit.md](./module-dependency-audit.md).
