@@ -87,3 +87,21 @@ See [source-audit.md](./source-audit.md) for evidence and file paths.
 ## G. Approval record
 
 Record owner decisions here with date, rationale, affected documents, migration impact and test requirements. Until an item is marked Approved by the project owner, implementation must treat it as unresolved.
+
+
+## H. Additional data and persistence blockers
+
+| ID | Finding / owner question | Current safe position | Required evidence or decision |
+|---|---|---|---|
+| DATA-001 | Backend and app Drizzle schemas differ in table count and table set | No schema is assumed canonical | Approve the active feature/table set; compare with live Neon and newly connected Supabase schemas |
+| DATA-002 | Shared fields and constraints differ for users, devotionals, communities, groups, attendance and Telegram uniqueness | Preserve all existing data until field purpose is confirmed | Decide each field/constraint and check live rows before writing any migration |
+| DATA-003 | Backend-only chat tables and app-only media table | Neither feature is silently removed or synthesized | Confirm both feature requirements and the database/storage home for each |
+| DATA-004 | Drizzle migration journal does not match visible SQL migration files | Migration execution is blocked | Reconstruct the applied baseline from live migration metadata and approve one canonical runner |
+| DATA-005 | Seven RLS-enabled tables have no explicit policy in checked-in Supabase SQL | No access behavior is inferred | Approve anon/authenticated/server/service-role access matrix and test each table |
+| DATA-006 | Self-row users update policy has no documented column-level role restriction | Profile role remains server-controlled by design | Verify SQL grants, API paths and direct client update attempts |
+| DATA-007 | Seed scripts have different conflict/overwrite semantics | Do not seed current databases | Classify reference data vs production data and approve per-environment dry-run behavior |
+| DATA-008 | Multiple child rows carry tenant ids independently of group/session/assignment ids | Do not rely on supplied ids alone | Add cross-tenant integrity tests and decide whether composite DB constraints are needed |
+| DATA-009 | No durable outbox/job/dead-letter persistence exists in current schemas | Do not select a queue provider yet | Approve database authority and transaction boundary, then choose a replaceable queue adapter |
+| DATA-010 | Foreign-key cascades can remove user/community/group history | No deletion behavior is changed | Approve account deletion, anonymization, tenant archive and retention policies |
+
+The detailed source paths and table inventory are in [data-ownership-matrix.md](./data-ownership-matrix.md).
