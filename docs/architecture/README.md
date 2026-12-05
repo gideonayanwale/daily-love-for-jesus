@@ -19,17 +19,17 @@ The architecture must preserve existing product behavior and decisions. Unknown 
 
 ## Repository baseline inspected
 
-The inspected remote branch is `refactor/microkernel-core-and-plugins`. GitHub comparison confirmed it is diverged from `main` and remains a separate branch. The baseline comparison before these documentation-only commits was 48 commits ahead and 1 behind; recheck exact counts before any future integration. It must not be merged or rebased as part of this architecture phase.
+The inspected remote branch is `refactor/microkernel-core-and-plugins`. The latest GitHub comparison during this audit reports the branch as diverged from `main`, 66 commits ahead and 1 commit behind. Recheck the exact graph before any future integration. It must not be merged or rebased as part of this architecture phase.
 
 Observed repository shape:
 
 - `backend/`: NestJS API, feature modules, Drizzle database access and one tRPC integration.
 - `app/`: React 19/Vite 7 web client, Hono API runtime, tRPC routers and Drizzle schema.
 - `mobile/`: Expo SDK 52 / React Native client.
-- `docs/architecture/microkernel-migration.md`: prior migration plan, replaced by this handbook and its linked specifications.
+- `docs/architecture/`: this architecture handbook and source-backed audits.
 - `app/public/manifest.json`, `app/public/sw.js`, and registration in `app/index.html`: an initial PWA implementation exists; this is not proof of complete offline or installability behavior.
 
-The repository currently has two backend execution paths (NestJS and Hono) and duplicate tRPC/API composition. It also has duplicate synchronization and seed paths documented in the earlier architecture notes. This duplication must be reconciled before choosing a single production API host.
+The repository currently has two API runtimes with overlapping route families, separate database access layers, and duplicate synchronization and seed paths. This duplication must be reconciled before choosing a single production API host or database authority.
 
 ## Target architecture in one sentence
 
@@ -49,6 +49,7 @@ This is not a microservices mandate. Plugins are modular units in one deployable
 8. [Architecture decisions and open questions](./decisions-and-open-questions.md)
 9. [Source-backed API, authorization and data audit](./source-audit.md)
 10. [API surface inventory](./api-surface-inventory.md)
+11. [Data ownership, schema parity and persistence audit](./data-ownership-matrix.md)
 
 ## Non-negotiable guardrails
 
