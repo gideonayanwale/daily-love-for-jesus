@@ -253,3 +253,13 @@ Additional source confirmations:
 - NestJS user-directory access is restricted by its service helper to elevated_admin/superadmin, while role assignment and other platform operations use separate rules.
 
 Do not infer full authorization from route decorators alone. Verify controller/service/helper checks and the actual row filters together.
+
+## 13. Deployment and API host evidence
+
+- Root vercel.json describes an app Vite service and a NestJS backend service; /api and /api/* rewrite to the NestJS backend.
+- app/vercel.json describes an app-root SPA rewrite and an /api function route. app/api/index.ts exports a Hono Vercel handler.
+- backend/src/main.ts provides both a Vercel handler and a standalone NestJS/Express bootstrap.
+- The root Dockerfile builds the SPA and NestJS backend, then runs the NestJS entrypoint; it does not run the Hono function as a separate service.
+- Consequently, /api/trpc may reach different router implementations depending on the deployed Vercel root/project or hosting target. Repository files alone do not establish which topology is live.
+
+See [deployment-topology-audit.md](./deployment-topology-audit.md). Confirm project root, domains, deployment SHA and route responses read-only before selecting a canonical API host. No Vercel settings were inspected or modified.
