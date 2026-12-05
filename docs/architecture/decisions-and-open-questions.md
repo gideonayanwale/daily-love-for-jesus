@@ -169,9 +169,14 @@ See [auth-dashboard-journey-audit.md](./auth-dashboard-journey-audit.md) for the
 
 | ID | Finding / question | Current safe position | Required evidence or decision |
 |---|---|---|---|
-| DEPLOY-001 | Root Vercel config sends /api to NestJS; app-level Vercel config declares a Hono function path | Active project/root mapping is unverified | Inspect Vercel project root directories, domains and deployed route behavior read-only |
+| DEPLOY-001 | Root Vercel config sends /api to NestJS; app-level Vercel config declares a Hono function path | Vercel production build logs from both linked projects confirm root multi-service builds and the NestJS backend /api target; project rootDirectory property itself was not returned | Preserve the verified production route; only change after owner-approved route parity and deployment plan |
 | DEPLOY-002 | Dockerfile serves SPA from NestJS and does not run Hono as a second API | Do not assume Docker and Vercel route behavior are the same | Confirm whether Docker is active production or only CI validation |
 | DEPLOY-003 | Browser tRPC endpoint is relative; its backend depends on deployed routing | Do not choose the canonical API based on source tree alone | Verify actual browser production domain and /api/trpc target |
 | DEPLOY-004 | NestJS and Hono both contain webhook/scheduler work paths | Do not activate both as unsynchronized schedulers | Map deployed worker instances and implement shared idempotency/leases before scaling |
 
 See [deployment-topology-audit.md](./deployment-topology-audit.md).
+
+
+| DEPLOY-005 | Two Vercel projects for this repository are both attached to production domains and both have READY production deployments from the same main commit | Preserve both project/domain mappings; do not delete or redirect either | Owner decides whether both production surfaces should remain or one should become the sole canonical public domain |
+| DEPLOY-006 | Both inspected production build logs show root multi-service Vercel builds: app and NestJS backend, with root /api rewrites to NestJS | Treat NestJS as the current production API host for these project domains; Hono remains a source-level/alternate runtime until separately proven reachable | Route any future API consolidation through parity tests and an explicit deployment change request |
+
