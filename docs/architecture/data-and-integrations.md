@@ -117,3 +117,26 @@ Before any migration/sync/seed:
 8. Verify post-operation invariants.
 
 This architecture phase performs none of these data mutations.
+
+
+## 10. Source-backed schema parity findings
+
+The detailed table-by-table audit is in [data-ownership-matrix.md](./data-ownership-matrix.md). The key observed facts are:
+
+- `backend/src/database/schema.ts` declares 26 tables; `app/db/schema.ts` declares 25, with 24 shared names.
+- Backend-only tables are `chat_messages` and `chat_bulk_snapshots`; app-only is `media_uploads`.
+- `app/db/supabase-schema.sql` and the checked-in Drizzle snapshot match the app-side 25-table set, not the backend set.
+- Shared-table drift affects `users`, `devotionals`, `communities`, `groups` and `attendance_records`; it also affects Telegram uniqueness constraints.
+- The Drizzle migration journal has a single `0000` entry but no matching SQL file, while visible SQL files `0001`–`0003` are not listed in that journal.
+- RLS is enabled on all 25 tables in the checked-in Supabase schema; seven have no explicit policy in that file. The `users` update policy is row-scoped and must be tested together with grants/column privileges to prove role fields cannot be changed by the user.
+- Neither Drizzle schema contains a durable outbox/job/dead-letter table.
+
+These are source-level findings. They do not prove which migrations were applied or which tables/columns exist in the newly connected Supabase project or Neon. A read-only environment/schema inspection is still required before selecting an authority or planning DDL.
+
+## 11. Data access and module ownership target
+
+The microkernel should expose typed domain repositories and a transaction boundary; plugins must not receive a raw unrestricted Drizzle client or call a generic cross-database sync function. Candidate data-owning plugins are listed in [data-ownership-matrix.md](./data-ownership-matrix.md): identity/profile, Bible, hymns, devotional, Telegram ingestion, personal library, community, Sunday School, messaging/media, notifications and audit.
+
+The kernel should own only framework-neutral ports for identity context, authorization, repositories/transactions, outbox/events, plugin lifecycle, configuration and telemetry. Vendor-specific database, realtime, storage, Telegram, AI and delivery SDKs remain in adapters.
+
+No canonical DB authority is selected in this document. The Neon-first/Supabase-fallback code is an observed connection strategy, not an approved source-of-truth policy.
