@@ -130,3 +130,10 @@ Optional plugin failure must not take down unrelated public content. Required pl
 Do not rename or move the existing `backend/`, `app/` and `mobile/` folders in a single change. Introduce contracts and adapters in place first. Relocation can occur only after import boundaries, builds, route parity and deployment configuration are tested.
 
 No feature is removed because it is absent from this diagram. Existing product requirements and data structures must be mapped before any deprecation.
+
+
+## 10. Deployment topology — source evidence
+
+The repository declares several deployment modes, not one verified active topology. Root vercel.json routes /api to the NestJS backend service; app/vercel.json declares an app-root Hono function route through app/api/index.ts; the Dockerfile builds/runs NestJS with the static Vite bundle. The actual Vercel project root directories/domains and the active browser API host remain unverified. See [deployment-topology-audit.md](./deployment-topology-audit.md).
+
+The target must use one canonical external API contract and one business-rule implementation per operation. Transitional adapters may coexist only with explicit ownership and route-parity tests.
