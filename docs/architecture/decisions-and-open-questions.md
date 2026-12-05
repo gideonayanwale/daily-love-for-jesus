@@ -180,3 +180,19 @@ See [deployment-topology-audit.md](./deployment-topology-audit.md).
 | DEPLOY-005 | Two Vercel projects for this repository are both attached to production domains and both have READY production deployments from the same main commit | Preserve both project/domain mappings; do not delete or redirect either | Owner decides whether both production surfaces should remain or one should become the sole canonical public domain |
 | DEPLOY-006 | Both inspected production build logs show root multi-service Vercel builds: app and NestJS backend, with root /api rewrites to NestJS | Treat NestJS as the current production API host for these project domains; Hono remains a source-level/alternate runtime until separately proven reachable | Route any future API consolidation through parity tests and an explicit deployment change request |
 
+
+
+## N. Background processing and queue blockers
+
+| ID | Finding / risk | Current safe position | Required resolution |
+|---|---|---|---|
+| JOB-001 | NestJS TasksService registers process-local timers during app initialization, including under the Vercel handler | Do not treat these timers as durable or single-instance | Move schedules to a dedicated worker/approved scheduler with durable leases |
+| JOB-002 | Telegram processing has no atomic claim, worker lease, retry count or terminal failure state | Preserve current unpublished draft and manual reprocess behavior | Approve inbound, parsing, manual-review and retry states |
+| JOB-003 | Telegram parsers and webhook flows are duplicated across NestJS and Hono | Do not add a third parser or route | Select one transport-neutral ingestion use case and parser contract |
+| JOB-004 | Push notifications are dispatched synchronously and in-app insert errors are swallowed | Do not block business actions on a provider, but do not claim durable delivery | Approve transactional notification/outbox semantics, retries, provider receipts and invalid-token handling |
+| JOB-005 | Sync is implemented as two incompatible bulk-copy engines | Do not schedule or run full sync | Resolve canonical ownership and migrate only approved one-way projections |
+| JOB-006 | No durable outbox, job, lease or dead-letter tables exist in the inspected schemas | No queue vendor or schema selected | Approve database transaction boundary and worker hosting, then implement a replaceable queue adapter |
+| JOB-007 | Archive snapshot work is manually invoked and can be large | Do not add it to process timers by assumption | Approve retention, schedule, object consistency and restore verification |
+| JOB-008 | Telegram parsing can return null without a persistent terminal status; unprocessed rows remain eligible | Do not assume every repeated failure is transient | Define poison-message/review policy and bounded retries |
+
+See [background-work-and-queue-audit.md](./background-work-and-queue-audit.md) for current code paths and the proposed job lifecycle.
