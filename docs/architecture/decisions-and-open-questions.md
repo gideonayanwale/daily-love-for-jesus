@@ -163,3 +163,15 @@ See [authorization-policy-matrix.md](./authorization-policy-matrix.md) for the c
 | FLOW-007 | Active production API host/profile provisioning path remains unverified | Do not assume Hono or Nest profile provisioning is canonical | Verify active Vercel project root, rewrite chain and auth.me request path |
 
 See [auth-dashboard-journey-audit.md](./auth-dashboard-journey-audit.md) for the current route and state flow evidence.
+
+
+## M. Deployment topology blockers
+
+| ID | Finding / question | Current safe position | Required evidence or decision |
+|---|---|---|---|
+| DEPLOY-001 | Root Vercel config sends /api to NestJS; app-level Vercel config declares a Hono function path | Active project/root mapping is unverified | Inspect Vercel project root directories, domains and deployed route behavior read-only |
+| DEPLOY-002 | Dockerfile serves SPA from NestJS and does not run Hono as a second API | Do not assume Docker and Vercel route behavior are the same | Confirm whether Docker is active production or only CI validation |
+| DEPLOY-003 | Browser tRPC endpoint is relative; its backend depends on deployed routing | Do not choose the canonical API based on source tree alone | Verify actual browser production domain and /api/trpc target |
+| DEPLOY-004 | NestJS and Hono both contain webhook/scheduler work paths | Do not activate both as unsynchronized schedulers | Map deployed worker instances and implement shared idempotency/leases before scaling |
+
+See [deployment-topology-audit.md](./deployment-topology-audit.md).
