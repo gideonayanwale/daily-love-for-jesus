@@ -141,3 +141,59 @@ A single public gateway can route legacy paths to old adapters while all busines
 - Is there one authoritative production profile-provisioning path or do projects currently use separate ones?
 
 **No deployment, Vercel project, domain, environment variable, API route, runtime or secret was modified or read for secret content during this audit.**
+
+
+## 9. Read-only Vercel account verification
+
+The connected Vercel account was inspected read-only. No environment-variable values were requested, and no project settings or domains were changed.
+
+### 9.1 Two projects are connected to the same Git repository
+
+| Vercel project | Project ID | Attached production domain |
+|---|---|---|
+| daily-love-for-jesus | prj_uLkgJ6XDnAaWd28GAVqRtLwjHGF | daily-love-for-jesus-beryl.vercel.app |
+| daily-love-for-jesus-c9oyu | prj_wMvQyWqyDw77GilXh69qRtLwjHGF | daily-love-for-jesus.vercel.app |
+
+Both are linked to gideonayanwale/daily-love-for-jesus. Both have an attached production domain that the Vercel Domains API reports as verified. Both projects have a READY production deployment from main at commit cc3adeb5b5fe622fa8c3ea8b9c5b456faf3666d4. Therefore there are two production project/domain surfaces for the same repository, not one.
+
+The domain daily-love-for-jesus.vercel.app is attached to daily-love-for-jesus-c9oyu. This is an observed attachment, not a determination that this is the only supported public URL or the one the owner wants to retain.
+
+### 9.2 Production deployment build evidence
+
+The latest READY production deployments retrieved for both projects:
+- Were built from main at cc3adeb5b5fe622fa8c3ea8b9c5b456faf3666d4.
+- Have production as their deployment target and READY state.
+- Report the Vercel build entrypoint as the repository root (".").
+- Run two service builds across two install scopes.
+- Build the backend package daily-love-backend and frontend package my-app.
+- Build the Vite app with npm run check && vite build.
+- Build the NestJS backend with tsc --project tsconfig.json.
+- Report backend src/main.ts as the root entrypoint in the Vercel service build output.
+
+This matches the root vercel.json services configuration: an app service and a NestJS backend service, with root /api and /api/* rewrites directed to the backend. For these inspected production deployments, the intended external API host is therefore NestJS. The Hono app/api/index.ts implementation exists in source, but is not the API target selected by the root production rewrite configuration.
+
+The project details endpoint does not expose the rootDirectory setting as a separate returned field. The build entrypoint and the two-scope service build are the available deployment evidence. They indicate repository-root services mode; they do not replace a full project-settings export.
+
+### 9.3 Current microkernel-branch previews
+
+At the time of this read-only check, the latest Vercel previews for refactor/microkernel-core-and-plugins both reference commit 9b0315f3fb1138a329543e789dae652a76338e21:
+
+| Project | Preview deployment | State | Target |
+|---|---|---|---|
+| daily-love-for-jesus | daily-love-for-jesus-l82ugl8ku.vercel.app | BUILDING | null / not production |
+| daily-love-for-jesus-c9oyu | daily-love-for-jesus-c9oyu-q0r4dp3rq.vercel.app | READY | null / not production |
+
+The second Vercel check is reported successful and its deployment is READY. The first Vercel check remains pending while its deployment is BUILDING. The GitHub workflow run for commit 9b0315f3... is in_progress. This is not a completed CI verification and neither preview has been promoted to production.
+
+### 9.4 Topology conclusion
+
+The production topology is now sufficiently evidenced to update the current source audit:
+
+- Two Vercel projects for the same repository are attached to two separate production .vercel.app domains.
+- Both latest READY production deployments build the root multi-service Vercel configuration.
+- The root configuration routes /api to the NestJS backend service.
+- Hono remains a second API runtime in source and may still be used by other non-Vercel/alternate build paths, but it is not the API service selected by these root-config production deployments.
+- The project owner still needs to decide whether to retain both production domains/projects or consolidate to one. Do not remove or redirect either project without explicit approval.
+- The latest branch previews and CI status must be rechecked before any future merge or release.
+
+The Dockerfile remains a separate NestJS-hosted deployment mode; its production use was not verified by this Vercel inspection.
