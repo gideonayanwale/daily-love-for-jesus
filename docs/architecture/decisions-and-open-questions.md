@@ -149,3 +149,17 @@ See [verification-readiness-audit.md](./verification-readiness-audit.md) for sou
 | AUTH-006 | Sync operations are allowed to admin/superadmin, not elevated_admin, across inspected NestJS/Hono sync routes | Keep as a restricted operations capability; never expose as general user workflow | Confirm whether this should be superadmin-only, dual approval or controlled operator access |
 
 See [authorization-policy-matrix.md](./authorization-policy-matrix.md) for the current source-backed matrix.
+
+## L. Authentication and dashboard journey blockers
+
+| ID | Finding / product decision | Current safe position | Required evidence or decision |
+|---|---|---|---|
+| FLOW-001 | Signup with immediate Supabase session navigates to /dashboard; signup without a session requires email confirmation first | Preserve both provider outcomes; do not bypass confirmation | Confirm active Supabase email-confirmation policy and expected confirmation return flow |
+| FLOW-002 | No onboarding route/state is present in the inspected React route table | Do not invent onboarding fields or skip requirements | Approve onboarding data, completion state, skip/resume policy and role-specific steps |
+| FLOW-003 | A universal dashboard exists, while teacher UI is embedded in Community and teacher assignment in platform DevotionalAdmin | Preserve current actions until new routes are proven | Approve role dashboard capabilities and route boundaries for all platform/community/group roles |
+| FLOW-004 | No distinct community-owner dashboard was identified in inspected route/page role logic | Do not claim community owner workflows are complete | Confirm scoped owner operations and the intended UI location |
+| FLOW-005 | Client logout calls Supabase signOut; tRPC auth.logout cookie-clearing mutation is not called by the inspected hook | Do not assume all server cookies/provider sessions are revoked | Confirm session revocation scope and wire/test one canonical logout path |
+| FLOW-006 | Logout/account switch cleanup of service worker Cache Storage and Bible IndexedDB is not established | Do not store user-private offline data without partition/clear rules | Approve and test local cache/IndexedDB cleanup for shared-device safety |
+| FLOW-007 | Active production API host/profile provisioning path remains unverified | Do not assume Hono or Nest profile provisioning is canonical | Verify active Vercel project root, rewrite chain and auth.me request path |
+
+See [auth-dashboard-journey-audit.md](./auth-dashboard-journey-audit.md) for the current route and state flow evidence.
