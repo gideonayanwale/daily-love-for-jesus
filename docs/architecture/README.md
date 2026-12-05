@@ -19,7 +19,7 @@ The architecture must preserve existing product behavior and decisions. Unknown 
 
 ## Repository baseline inspected
 
-The inspected remote branch is `refactor/microkernel-core-and-plugins`. The latest GitHub comparison during this audit reports the branch as diverged from `main`, 66 commits ahead and 1 commit behind. Recheck the exact graph before any future integration. It must not be merged or rebased as part of this architecture phase.
+The inspected remote branch is `refactor/microkernel-core-and-plugins`. The latest GitHub comparison during this audit reports a diverged history relative to `main`. Ahead/behind counts are only snapshots and must be rechecked before any future integration. It must not be merged or rebased as part of this architecture phase.
 
 Observed repository shape:
 
