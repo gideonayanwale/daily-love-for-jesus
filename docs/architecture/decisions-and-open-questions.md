@@ -135,3 +135,17 @@ The source evidence and proposed migration slices are recorded in [module-depend
 | PWA-005 | Service-worker update and quota handling are minimal | Do not rely on worker caching for release safety | Approve version update, bounded storage and offline fallback behavior |
 
 See [verification-readiness-audit.md](./verification-readiness-audit.md) for source paths and acceptance checks.
+
+
+## K. Authorization policy blockers
+
+| ID | Finding / owner rule | Current safe position | Required resolution |
+|---|---|---|---|
+| AUTH-001 | NestJS group-role helper globally bypasses group membership for admin/elevated_admin/superadmin, while Hono requires active exact-group membership | Keep current outcomes documented; do not change either side silently | Approve explicit platform capabilities and scope exceptions for each group action |
+| AUTH-002 | NestJS role promotion permits admin or superadmin to appoint elevated_admin; Hono requires superadmin | Product rule states superadmin appoints elevated admins | Confirm this as the target and align both APIs with a tested role-assignment use case |
+| AUTH-003 | Community owner/admin group-management capabilities are not applied consistently across inspected route families | Do not assume every community owner operation exists | Confirm the exact actions community owners may perform within their own community and implement scoped checks |
+| AUTH-004 | Hono adminQuery and elevatedAdminQuery are identical allow-lists | No capability meaning inferred from helper names | Replace broad aliases with explicit action capabilities in the common policy model |
+| AUTH-005 | Route-level decorators do not expose the complete policy; service helpers and query filters add more conditions | No endpoint is considered approved by a route decorator alone | Maintain route → action → resource → scope → data-visibility matrix and test both runtimes |
+| AUTH-006 | Sync operations are allowed to admin/superadmin, not elevated_admin, across inspected NestJS/Hono sync routes | Keep as a restricted operations capability; never expose as general user workflow | Confirm whether this should be superadmin-only, dual approval or controlled operator access |
+
+See [authorization-policy-matrix.md](./authorization-policy-matrix.md) for the current source-backed matrix.
