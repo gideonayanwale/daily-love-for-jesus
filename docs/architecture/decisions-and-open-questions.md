@@ -57,7 +57,22 @@ These are audit findings from source inspection, not proof that each issue is cu
 
 The exact permission/action mapping must be derived and tested; this list does not authorize broader access than the existing rules.
 
-## E. Explicitly out of scope for this architecture-only phase
+## E. Additional source-audit blockers
+
+| ID | Finding | Required resolution |
+|---|---|---|
+| AUD-001 | NestJS and Hono API runtimes overlap; root Vercel config routes root /api to NestJS | Confirm active Vercel project configuration and full route map |
+| AUD-002 | Authorization helpers disagree on platform-role bypass for group operations | Approve one platform/community/group permission matrix and add parity tests |
+| AUD-003 | adminQuery and elevatedAdminQuery currently allow the same three platform roles | Decide whether these are intentionally equivalent or should represent distinct capabilities |
+| AUD-004 | Two sync engines differ in direction, table handling, pagination and role write behavior | Declare one authoritative writer per domain/table; prohibit ambiguous dual-writer sync |
+| AUD-005 | Telegram webhook, polling and tRPC ingestion paths duplicate processing | Approve one transport-neutral ingestion flow and preserve draft-first behavior |
+| AUD-006 | Public AI explanation endpoint has no endpoint-specific rate/quota control visible in inspected controller | Approve guest access, per-session/IP/user quotas and provider budget ceilings |
+| AUD-007 | Notification push dispatch occurs inline in request path | Approve outbox/worker delivery with retry and provider receipt handling |
+| AUD-008 | Logout clears local cookies but does not visibly revoke Supabase session at provider | Decide whether logout must revoke current provider session and all-device sessions |
+
+See [source-audit.md](./source-audit.md) for evidence and file paths.
+
+## F. Explicitly out of scope for this architecture-only phase
 
 - No merge to `main`.
 - No rebase of the microkernel branch.
@@ -69,6 +84,6 @@ The exact permission/action mapping must be derived and tested; this list does n
 - No queue vendor installation.
 - No claims that builds or tests passed without running them.
 
-## F. Approval record
+## G. Approval record
 
 Record owner decisions here with date, rationale, affected documents, migration impact and test requirements. Until an item is marked Approved by the project owner, implementation must treat it as unresolved.
