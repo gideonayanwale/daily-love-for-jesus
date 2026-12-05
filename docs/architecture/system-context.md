@@ -16,6 +16,10 @@ The inspected branch contains three client/runtime areas:
 
 Both NestJS and Hono expose overlapping business/API concerns. The repository must not continue growing two independent sources of truth for the same operation.
 
+The inspected root `vercel.json` routes `/api` traffic to the NestJS service, while `app/vercel.json` defines a separate app-level API rewrite. The exact deployed configuration must be confirmed against the active Vercel project before consolidation.
+
+The inspected source also confirms parallel sync implementations (`app/api/lib/dbSync.ts` and `backend/src/modules/sync/sync.service.ts`) and separate seed implementations (`app/db/seed.ts` and `backend/src/database/seed.ts`). Their table coverage and conflict behavior are not identical. These paths must be compared and assigned ownership before either is removed or scheduled.
+
 ## 2. Target system context — proposed
 
 ```text
