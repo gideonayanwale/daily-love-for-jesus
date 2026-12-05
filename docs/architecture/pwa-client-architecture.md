@@ -109,3 +109,19 @@ Push payloads should contain minimal information and link back to an authenticat
 - Update activation does not strand old clients.
 - Offline mutations follow their declared replay/conflict policy.
 - Lighthouse/browser installability checks run in CI or release validation where supported.
+
+
+## 10. Source-backed PWA readiness audit
+
+The current implementation details and risk review are recorded in [verification-readiness-audit.md](./verification-readiness-audit.md).
+
+Observed in the checked-in source:
+- Manifest, service-worker registration and both referenced icon files exist.
+- Bible chapters have a separate IndexedDB offline store and a batch download flow.
+- The service worker uses a broad default cache-first path for all GET requests outside `/api/`; it is not a strict public-content allowlist.
+- The service-worker API exclusion matches `/api/` but not the exact `/api` path.
+- Activation deletes every origin cache except `devotional-v1`.
+- There is no general user-scoped offline mutation queue or broad hymns/devotional offline store identified in this audit.
+- Logout/account-switch cleanup of Cache Storage and the Bible IndexedDB is not established by the inspected service worker/hook code.
+
+Do not treat these source observations as a browser installability test. Production manifest delivery, icon validity, HTTPS, offline navigation, cache privacy and update behavior still require browser-based validation.
