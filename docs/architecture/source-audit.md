@@ -204,3 +204,37 @@ Commit the business action and notification intent atomically (outbox), then del
 7. Run integration and end-to-end tests, including guest reads and tenant boundary cases.
 
 No source implementation changes are authorized by this audit document.
+
+
+## 11. Schema, migration, seed and RLS parity
+
+See [data-ownership-matrix.md](./data-ownership-matrix.md) for the complete table matrix and field-level comparison.
+
+### Observed schema mismatch
+
+- Backend Drizzle schema: 26 tables.
+- App Drizzle schema: 25 tables.
+- Shared names: 24.
+- Backend-only: `chat_messages`, `chat_bulk_snapshots`.
+- App-only: `media_uploads`.
+- The checked-in Supabase SQL and Drizzle snapshot use the app-side table set.
+
+Shared fields/constraints also diverge: backend-only user phone/WhatsApp fields; app-only structured devotional/media columns and Telegram uniqueness indexes; backend-only community approver and group posting-control fields; and a guest-attendance shape in backend that conflicts with app/SQL non-null user attendance plus uniqueness.
+
+### Migration and seed observations
+
+The Drizzle journal contains one `0000` entry while the directory contains visible `0001`–`0003` SQL files and no matching `0000` SQL. The visible files are not represented in the journal. Migration execution must remain blocked until a valid baseline and deployed migration state are verified.
+
+There are at least three seed paths with different conflict behavior. The backend seed can update existing Bible/hymn rows; the app seed inserts books/verses but updates existing hymns; the community seed creates synthetic user/community/group fixtures. Do not run them against any connected database during this phase.
+
+### RLS and role field verification
+
+The checked-in Supabase SQL enables RLS on 25 tables and declares 30 policies. Seven RLS-enabled tables have no explicit policy in that file: `telegram_messages`, `reading_assignments`, `assignment_submissions`, `attendance_sessions`, `attendance_records`, `push_tokens` and `notifications`.
+
+The `users` self-update policy constrains the row by `auth.uid() = id`, but the SQL file does not specify a column-level restriction for `role`. Verify grants and direct client update behavior with safe test identities before asserting that self-role changes are blocked. No exploit test was run.
+
+### Persistence gap
+
+Neither schema declares an outbox, durable jobs, retry leases or dead-letter persistence. Existing process timers and inline Telegram/push work do not supply that guarantee. See [data-ownership-matrix.md](./data-ownership-matrix.md) for target boundaries and blocking owner decisions.
+
+These findings do not prove the live database matches the checked-in SQL. No database, schema, migration, seed, sync or RLS operation was performed.
