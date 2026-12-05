@@ -278,3 +278,20 @@ The Hono Vercel entrypoint remains in source, but the inspected production routi
 For the current branch commit `9b0315f3fb1138a329543e789dae652a76338e21`, one preview (`daily-love-for-jesus-c9oyu`) was READY and the other (`daily-love-for-jesus`) was still BUILDING; both had `target: null`, so neither was a production deployment. The associated GitHub workflow was still in progress, and one Vercel check remained pending.
 
 See [deployment-topology-audit.md](./deployment-topology-audit.md) for project IDs, domains, deployment states and evidence.
+
+
+## 15. Background work and queue source audit
+
+See [background-work-and-queue-audit.md](./background-work-and-queue-audit.md).
+
+Additional verified source details:
+- NestJS Vercel handler calls `await app.init()`; TasksService is part of AppModule, implements OnModuleInit, and starts in-memory timers during app initialization.
+- TasksService does not check the serverless runtime before registering its 15-minute Telegram processing interval and daily checks.
+- Hono Telegram polling is guarded by `!isServerless` and by the absence of a configured webhook secret.
+- Nest Telegram task lists the first 20 unprocessed messages and runs processMessage sequentially, with no row claim/lease or persisted retry state.
+- Nest and Hono webhook handlers create unpublished devotional drafts inline; their parser implementations are not equivalent.
+- CommunityService attempts to insert in-app notification rows but logs and continues if the insert fails, then calls Expo push directly. It does not persist a delivery job or provider receipt in this method.
+- SyncService (Nest) reads at most 500 rows per table and performs sequential upserts. Hono dbSync reads a full table before chunking writes in memory. These are separate copy engines.
+- No durable queue/outbox schema was found in the two Drizzle schema definitions.
+
+Potentially duplicated serverless timer execution and incomplete background execution are architectural risks inferred from the source lifecycle; the audit did not run concurrent production instances or prove a live duplicate.
