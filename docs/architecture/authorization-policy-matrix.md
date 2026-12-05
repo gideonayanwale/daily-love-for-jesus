@@ -87,7 +87,7 @@ Nest/Hono/boot webhook paths should converge on one ingestion use case while pre
 |---|---|---|
 | Nest GET /api/sync/health | Public | Returns health status only, but verify no connection diagnostics or secrets leak |
 | Nest POST /api/sync/run, /supabase-to-neon, /neon-to-supabase | admin and superadmin; elevated_admin is not included in RolesGuard bypass and is not declared | High-impact multi-database operation; should be a restricted operator capability and disabled/hidden outside controlled operations |
-| Hono /api/sync/** | Separate middleware in syncRouter; exact parity must be kept in route inventory | Must not become an alternate path around the same data-authority decision |
+| Hono /api/sync/** | Verified platform session; admin and superadmin only; elevated_admin is denied by adminAuth | Effective platform-role allow-list matches the NestJS sync routes; keep both routes restricted to a controlled operator capability |
 
 No sync action was executed. The target policy should not expose general bidirectional sync as an ordinary feature action.
 
