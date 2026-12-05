@@ -151,7 +151,7 @@ The connected Vercel account was inspected read-only. No environment-variable va
 
 | Vercel project | Project ID | Attached production domain |
 |---|---|---|
-| daily-love-for-jesus | prj_uLkgJ6XDnAaWd28GAVqRtLwjHGF | daily-love-for-jesus-beryl.vercel.app |
+| daily-love-for-jesus | prj_uLkgJ6XDnAaWd28GAVs7x08nRQO4 | daily-love-for-jesus-beryl.vercel.app |
 | daily-love-for-jesus-c9oyu | prj_wMvQyWqyDw77GilXh69qRtLwjHGF | daily-love-for-jesus.vercel.app |
 
 Both are linked to gideonayanwale/daily-love-for-jesus. Both have an attached production domain that the Vercel Domains API reports as verified. Both projects have a READY production deployment from main at commit cc3adeb5b5fe622fa8c3ea8b9c5b456faf3666d4. Therefore there are two production project/domain surfaces for the same repository, not one.
