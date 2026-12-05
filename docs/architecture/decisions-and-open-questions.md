@@ -119,3 +119,19 @@ The detailed source paths and table inventory are in [data-ownership-matrix.md](
 | MOD-007 | TasksService uses process-local timers; no durable queue schema exists | Keep scheduler technology undecided | Confirm host/workload and DB authority before selecting an outbox/worker implementation |
 
 The source evidence and proposed migration slices are recorded in [module-dependency-audit.md](./module-dependency-audit.md).
+
+
+## J. Verification and PWA decisions
+
+| ID | Finding / owner question | Current safe position | Required evidence or decision |
+|---|---|---|---|
+| VERIFY-001 | Five focused app test files exist; no backend/mobile unit tests or browser E2E suite were found | Treat current coverage as partial | Approve a staged unit/integration/E2E test plan for critical flows |
+| VERIFY-002 | Backend `test` script is a TypeScript no-emit check, not a test runner | Do not claim backend unit test coverage from this script | Add a real runner or rename the command and add backend tests |
+| VERIFY-003 | CI runs targeted `lint:ui`, app Vitest, mobile typecheck and backend build | No lint/test completion assumed | Decide required CI gates for all workspaces and changed-code policy |
+| PWA-001 | Service worker caches all GET requests outside `/api/` by default | Do not cache dynamic/private content by design | Approve explicit cache allowlist and path-boundary exclusions |
+| PWA-002 | Service worker deletes every origin cache except its own exact cache name | No assumption of exclusive origin ownership | Namespace cache names and only delete app-owned caches |
+| PWA-003 | Bible chapter IndexedDB exists, but broad offline content and mutation sync do not | Preserve current Bible offline capability | Approve offline scope for hymns, published devotionals and user actions |
+| PWA-004 | Logout/account switch cleanup of local cache/IndexedDB is not established | Keep user/private data network-only | Define and test user-scoped local data clearing |
+| PWA-005 | Service-worker update and quota handling are minimal | Do not rely on worker caching for release safety | Approve version update, bounded storage and offline fallback behavior |
+
+See [verification-readiness-audit.md](./verification-readiness-audit.md) for source paths and acceptance checks.
