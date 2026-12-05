@@ -53,6 +53,7 @@ This is not a microservices mandate. Plugins are modular units in one deployable
 12. [Module dependency and kernel boundary audit](./module-dependency-audit.md)
 13. [Verification, test coverage and PWA readiness audit](./verification-readiness-audit.md)
 14. [Authorization and permission parity matrix](./authorization-policy-matrix.md)
+15. [Authentication, signup and dashboard journey audit](./auth-dashboard-journey-audit.md)
 
 ## Non-negotiable guardrails
 
