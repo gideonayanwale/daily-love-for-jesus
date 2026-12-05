@@ -196,3 +196,17 @@ See [deployment-topology-audit.md](./deployment-topology-audit.md).
 | JOB-008 | Telegram parsing can return null without a persistent terminal status; unprocessed rows remain eligible | Do not assume every repeated failure is transient | Define poison-message/review policy and bounded retries |
 
 See [background-work-and-queue-audit.md](./background-work-and-queue-audit.md) for current code paths and the proposed job lifecycle.
+
+## O. Public access, analytics and abuse-control decisions
+
+| ID | Finding / decision | Current safe position | Required resolution |
+|---|---|---|---|
+| PUBLIC-001 | Bible, hymns and published devotionals are intentionally public | Preserve guest reading; protect unpublished/personal/member-only records by query/use case | Approve exact public catalogue/visibility list and regression tests |
+| PUBLIC-002 | Anonymous analytics requires explicit consent and stores HMAC pseudonym when appSecret is configured | Keep analytics separate from auth; treat data as pseudonymous | Approve notice, consent source/version, retention, deletion and secret rotation |
+| PUBLIC-003 | Visitor limiter is in-memory and write is fire-and-forget | Analytics is best-effort only unless owner requires durable counts | Decide acceptable loss/duplication and whether distributed limiting is necessary |
+| PUBLIC-004 | Visitor IP comes from forwarded headers | Do not trust raw client headers as authoritative | Verify Vercel proxy chain and use trusted platform IP resolution |
+| PUBLIC-005 | AI explain is public with input limits but no endpoint-level quota/budget in inspected path | Do not gate all public Bible reading for AI cost control | Approve AI per-IP/identity quotas, daily provider budget, concurrency and abuse response |
+| PUBLIC-006 | Hono role promotion writes role, audit and mirror separately | Preserve server-only role change; no client role field | Move to one privileged use case with atomic audit/outbox and controlled mirror |
+| PUBLIC-007 | Profile changes mirror asynchronously to secondary DB | Keep current role authority separate from profile fields | Define one-way profile projection and monitor/reconcile its lag |
+
+See [public-access-and-abuse-protection-audit.md](./public-access-and-abuse-protection-audit.md).
