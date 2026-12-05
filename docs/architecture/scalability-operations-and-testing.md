@@ -154,3 +154,14 @@ A feature is done only when:
 - Existing guest and authenticated journeys have no regression.
 
 No green build or passing test is claimed by this document. The inspected remote source was not executed in this architecture-only pass.
+
+
+## 10. Existing test and CI baseline — source audit
+
+See [verification-readiness-audit.md](./verification-readiness-audit.md) for exact files and coverage.
+
+The inspected tree contains five app test files covering a focused set of authentication context, tRPC middleware, community authorization/offline log idempotency/invite joining, anonymous analytics limiting and browser Supabase client behavior. No backend or mobile unit-test files or browser E2E suite were found in the inspected test-file search.
+
+The backend package's `test` script is a TypeScript `--noEmit` check, not a test runner. The CI workflow compiles the backend in its build job, tests the app with Vitest, typechecks mobile and runs a targeted `lint:ui` file list. It does not run the full app lint command, backend unit/integration tests, mobile tests or browser-based PWA tests.
+
+The test pyramid in this document is a required target gate. It is not a statement that the current repository already meets it. No test execution or pass claim is made by the source audit.
