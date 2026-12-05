@@ -263,3 +263,18 @@ Do not infer full authorization from route decorators alone. Verify controller/s
 - Consequently, /api/trpc may reach different router implementations depending on the deployed Vercel root/project or hosting target. Repository files alone do not establish which topology is live.
 
 See [deployment-topology-audit.md](./deployment-topology-audit.md). Confirm project root, domains, deployment SHA and route responses read-only before selecting a canonical API host. No Vercel settings were inspected or modified.
+
+
+## 14. Vercel account and production topology verification
+
+Read-only inspection of the connected Vercel account found two projects linked to the repository:
+- `daily-love-for-jesus`, attached production domain `daily-love-for-jesus-beryl.vercel.app`.
+- `daily-love-for-jesus-c9oyu`, attached production domain `daily-love-for-jesus.vercel.app`.
+
+Both have a READY production deployment from `main` at commit `cc3adeb5b5fe622fa8c3ea8b9c5b456faf3666d4`. Their production build logs show the Vercel multi-service build from repository entrypoint `.`, running two build scopes for `daily-love-backend` and `my-app`. The backend build reports NestJS `src/main.ts` as its root entrypoint. This confirms that the root `vercel.json` service configuration is used for those production deployments and that its `/api` rewrite targets NestJS.
+
+The Hono Vercel entrypoint remains in source, but the inspected production routing configuration does not select it for the root `/api` path. No project setting, alias, domain or environment variable was modified.
+
+For the current branch commit `9b0315f3fb1138a329543e789dae652a76338e21`, one preview (`daily-love-for-jesus-c9oyu`) was READY and the other (`daily-love-for-jesus`) was still BUILDING; both had `target: null`, so neither was a production deployment. The associated GitHub workflow was still in progress, and one Vercel check remained pending.
+
+See [deployment-topology-audit.md](./deployment-topology-audit.md) for project IDs, domains, deployment states and evidence.
