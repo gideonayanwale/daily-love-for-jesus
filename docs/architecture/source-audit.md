@@ -238,3 +238,18 @@ The `users` self-update policy constrains the row by `auth.uid() = id`, but the 
 Neither schema declares an outbox, durable jobs, retry leases or dead-letter persistence. Existing process timers and inline Telegram/push work do not supply that guarantee. See [data-ownership-matrix.md](./data-ownership-matrix.md) for target boundaries and blocking owner decisions.
 
 These findings do not prove the live database matches the checked-in SQL. No database, schema, migration, seed, sync or RLS operation was performed.
+
+## 12. Endpoint-level authorization parity
+
+The detailed permission matrix is documented in [authorization-policy-matrix.md](./authorization-policy-matrix.md).
+
+Additional source confirmations:
+- NestJS CommunityController has a controller-level SupabaseAuthGuard. Fine-grained teacher, community leader, platform and archive checks are made inside CommunityService or at selected controller call sites.
+- NestJS CommunityService.assertGroupRole grants admin, elevated_admin and superadmin a global bypass by returning a synthetic teacher/active membership, without requiring an active membership in the requested group.
+- Hono app/api/lib/rbac.ts assertGroupRole requires an active membership in the exact group and does not inherit platform roles.
+- Hono assertCommunityAdmin and assertCanManageGroup helpers do implement scoped community owner/admin checks, but the inspected route families predominantly call assertGroupRole directly. Caller coverage must be verified rather than assuming helper existence means policy enforcement.
+- The Hono sync router adminAuth verifies a platform session and accepts admin/superadmin only. This matches the effective NestJS sync route allow-list (admin/superadmin; elevated_admin excluded).
+- NestJS elevateUser and Hono promoteToElevatedAdmin differ on who can appoint elevated administrators. Existing product hierarchy states superadmin appoints elevated administrators; the code discrepancy is an explicit migration blocker.
+- NestJS user-directory access is restricted by its service helper to elevated_admin/superadmin, while role assignment and other platform operations use separate rules.
+
+Do not infer full authorization from route decorators alone. Verify controller/service/helper checks and the actual row filters together.
