@@ -48,6 +48,7 @@ This is not a microservices mandate. Plugins are modular units in one deployable
 7. [Scalability, operations and verification](./scalability-operations-and-testing.md)
 8. [Architecture decisions and open questions](./decisions-and-open-questions.md)
 9. [Source-backed API, authorization and data audit](./source-audit.md)
+10. [API surface inventory](./api-surface-inventory.md)
 
 ## Non-negotiable guardrails
 
