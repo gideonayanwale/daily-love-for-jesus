@@ -172,3 +172,15 @@ Role appointment also diverges: the inspected NestJS elevateUser allows admin or
 The Hono sync REST middleware and NestJS sync controller both effectively allow admin and superadmin, while excluding elevated_admin. This is a privileged operational capability, not ordinary content administration.
 
 See the matrix for route-family behavior, scope, and required parity tests. No role policy was changed.
+
+## 12. Public reading, analytics and abuse-protection baseline
+
+The source-backed review is recorded in [public-access-and-abuse-protection-audit.md](./public-access-and-abuse-protection-audit.md).
+
+Preserve guest reading for Bible, hymns and published devotionals. Hono distinguishes a truly anonymous request from an invalid supplied credential; invalid credentials must not degrade into guest access. Private profiles, drafts, reflections, rosters, progress and member-only records remain protected at the server query/use-case boundary.
+
+The current Hono anonymous-visit middleware requires an explicit x-analytics-consent: granted header, a UUID-shaped session ID, an anonymous GET and a local IP+path limiter. It stores an HMAC-derived IP pseudonym when appSecret exists, otherwise null; it also stores a user-agent, path and session metadata. The limiter is process-local and the persistence write is fire-and-forget. Treat this as best-effort pseudonymous analytics with a defined retention/consent boundary, not authentication or security proof.
+
+NestJS public AI explain validates bounded inputs but no route/service-level usage quota or provider budget is visible in the inspected path. Protect the costly AI capability independently; do not remove public Bible access to solve AI abuse.
+
+Profile update inputs are name/avatar only and reuse the server-loaded role. Direct database role-column privileges still need verification, and the role-promotion mutation needs an atomic audit/projection strategy.
