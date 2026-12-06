@@ -313,3 +313,21 @@ Source findings:
 - AuthService profile mirroring is asynchronous to the secondary database.
 
 These source findings do not establish live consent configuration, visitor retention or database column grants.
+
+## 17. Frontend API contract, auth and PWA offline audit
+
+See [frontend-contract-and-pwa-offline-audit.md](./frontend-contract-and-pwa-offline-audit.md).
+
+Source findings:
+- Web client is Vite + React; TRPCProvider calls /api/trpc and defaults to same-origin unless VITE_API_URL is configured.
+- The client uses Supabase Auth PKCE/persisted session, obtains access token for tRPC requests, and uses a 15-second timeout.
+- The web client imports a local placeholder AppRouter declaration at app/src/types/trpc-router.ts. The actual NestJS router type is independently declared in backend/src/modules/trpc/trpc.router.ts. These are not a generated/shared contract and contain differences in optional inputs and permissive any shapes.
+- useAuth does not block Supabase auth success on application profile loading. It uses a role=user metadata fallback for display, while PrivateRoute surfaces profile errors and AdminRoute requires the authoritative role.
+- The client logout hook calls Supabase signOut and clears tRPC query state by invalidation; it does not invoke the NestJS logout mutation.
+- app/index.html registers app/public/sw.js and links app/public/manifest.json.
+- The service worker caches shell/static assets, uses cache-first for assets and network-first for navigation, and bypasses all /api/* requests. Its activation handler deletes every cache except its own name.
+- BibleReader caches verses in IndexedDB via app/src/lib/bibleOffline.ts and falls back to the cached chapter. Other inspected hymn/devotional pages do not have equivalent offline repositories.
+- downloadBook uses direct REST /api/bible/verses and stores chapters in IndexedDB. Its response contract and canonical book key require tests.
+- No offline mutation queue or private-data service-worker cache is implemented in the inspected path.
+
+The frontend contract and PWA audit documents the target state and acceptance tests.
