@@ -225,3 +225,15 @@ See [public-access-and-abuse-protection-audit.md](./public-access-and-abuse-prot
 | FE-008 | Current app is PWA-installable in structure but not fully offline-capable | Call it a PWA shell with Bible chapter offline support, not fully offline-ready | Pass install, update, offline cold-launch and public-content acceptance suite |
 
 See [frontend-contract-and-pwa-offline-audit.md](./frontend-contract-and-pwa-offline-audit.md).
+
+## Q. Latest CI blockers
+
+| ID | Finding | Current safe position | Required resolution |
+|---|---|---|---|
+| CI-001 | Latest branch workflow run on `5d81aee2db0297ebaa6efa9e5dc6e17c3a50722d` failed focused lint with 45 errors and 2 warnings | Do not weaken lint rules or label the branch green | Fix effect/state sequencing, unused imports and replace the client router `any` shim with a verified canonical contract |
+| CI-002 | App dependency audit reported 22 vulnerabilities: 17 moderate, 4 high and 1 critical | Do not run blanket `npm audit fix --force` | Resolve compatible dependency versions and lockfiles package by package; rerun both app and backend audits |
+| CI-003 | Production bundle job stopped at app audit; backend audit and app/backend compilation were skipped | Build status is unknown, not failed compilation | Run complete audit, frontend/backend build and artifact verification after dependency remediation |
+| CI-004 | Mobile install/typecheck was skipped after focused lint failed | Mobile verification is incomplete | Run mobile install and typecheck after quality job is green |
+| CI-005 | Current app test command passed 20 tests across 5 files, but no backend/native/browser E2E suite was found in this audit | Unit-test pass is not full product verification | Add and run signup-to-dashboard, role/tenant, guest visibility, queue, RLS and PWA/browser acceptance suites |
+
+See [ci-latest-run-audit.md](./ci-latest-run-audit.md) for exact job evidence and the remediation order.
