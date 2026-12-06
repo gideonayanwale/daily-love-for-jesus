@@ -58,6 +58,7 @@ This is not a microservices mandate. Plugins are modular units in one deployable
 17. [Background work, queue and delivery audit](./background-work-and-queue-audit.md)
 18. [Public access, guest analytics and abuse-protection audit](./public-access-and-abuse-protection-audit.md)
 19. [Frontend contract, authentication and PWA offline audit](./frontend-contract-and-pwa-offline-audit.md)
+20. [Latest CI run and remediation gates](./ci-latest-run-audit.md)
 
 ## Non-negotiable guardrails
 
