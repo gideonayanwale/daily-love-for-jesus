@@ -171,8 +171,8 @@ See [auth-dashboard-journey-audit.md](./auth-dashboard-journey-audit.md) for the
 |---|---|---|---|
 | DEPLOY-001 | Root Vercel config sends /api to NestJS; app-level Vercel config declares a Hono function path | Vercel production build logs from both linked projects confirm root multi-service builds and the NestJS backend /api target; project rootDirectory property itself was not returned | Preserve the verified production route; only change after owner-approved route parity and deployment plan |
 | DEPLOY-002 | Dockerfile serves SPA from NestJS and does not run Hono as a second API | Do not assume Docker and Vercel route behavior are the same | Confirm whether Docker is active production or only CI validation |
-| DEPLOY-003 | Browser tRPC endpoint is relative; its backend depends on deployed routing | Do not choose the canonical API based on source tree alone | Verify actual browser production domain and /api/trpc target |
-| DEPLOY-004 | NestJS and Hono both contain webhook/scheduler work paths | Do not activate both as unsynchronized schedulers | Map deployed worker instances and implement shared idempotency/leases before scaling |
+| DEPLOY-003 | Browser tRPC endpoint is relative (/api/trpc); Vercel production builds for both inspected domains use root multi-service configuration and route /api to NestJS | Treat NestJS as the current production browser API target for those domains | Keep this as a deployment-specific fact; recheck if project root/build configuration changes |
+| DEPLOY-004 | NestJS and Hono both contain webhook/scheduler work paths, but root Vercel production routes /api to NestJS; Hono polling is guarded off in serverless mode | Do not infer that Hono is an active production ingress/worker from source presence | Verify any external Hono deployment before consolidating or disabling its alternate paths |
 
 See [deployment-topology-audit.md](./deployment-topology-audit.md).
 
