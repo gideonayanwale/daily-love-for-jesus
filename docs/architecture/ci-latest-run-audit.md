@@ -9,7 +9,7 @@
 
 ## Result
 
-<badge>FAILURE</badge> The GitHub Actions workflow completed with a failing conclusion. Two Vercel status contexts on the same commit reported success, but they do not override the failed GitHub Actions workflow.
+**Result: FAILURE.** The GitHub Actions workflow completed with a failing conclusion. Two Vercel status contexts on the same commit reported success, but they do not override the failed GitHub Actions workflow.
 
 | Job / check | Result | Evidence |
 |---|---|---|
