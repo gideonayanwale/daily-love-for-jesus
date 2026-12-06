@@ -1,9 +1,9 @@
 # Deployment and API Runtime Topology Audit
 
 **Branch inspected:** refactor/microkernel-core-and-plugins  
-**Status:** Source-backed deployment audit; documentation only  
+**Status:** Source-backed deployment audit with read-only Vercel production evidence; documentation only  
 **Deployment changes:** None  
-**Live Vercel project settings inspected:** No
+**Live Vercel project/deployment evidence inspected:** Yes; project settings were not fully exported and no secret values were read
 
 ## 1. Executive finding
 
@@ -13,7 +13,7 @@ The repository contains more than one plausible production routing topology:
 2. The app/vercel.json describes an app-root deployment that rewrites /api/* to /api and all other non-API paths to the SPA index. The app tree contains app/api/index.ts, a Hono Vercel function entrypoint.
 3. The repository Dockerfile builds the Vite SPA and NestJS backend and runs NestJS. It does not build or run the Hono Vercel function as a separate runtime.
 
-The active production host for each domain cannot be determined from source configuration alone. Vercel Project Root Directory, build settings, custom domains, aliases and deployment state require read-only inspection in the connected Vercel account. Until this is verified, the architecture must not declare NestJS or Hono to be the canonical production API.
+Source configuration alone cannot identify the active production host. A read-only inspection of the two connected Vercel production projects and their latest READY deployments shows both are built from the repository root in multi-service mode, with the root rewrite directing /api to NestJS. This establishes NestJS as the API target for those two inspected production domains. It does not prove that no other hosting target exists, does not fully export each project's settings, and does not settle whether both domains should be retained.
 
 ## 2. Deployment configurations observed
 
@@ -86,7 +86,7 @@ The Docker image therefore uses the NestJS API host and serves the SPA from Nest
 
 | Deployment mode | SPA host | API host | Telegram work | Status |
 |---|---|---|---|---|
-| Root Vercel config | app service (Vite) | NestJS backend service via /api rewrites | Nest webhook/tasks path; check actual scheduler activation | Declared in source; live project use unverified |
+| Root Vercel config | app service (Vite) | NestJS backend service via /api rewrites | Nest webhook/tasks path; check actual scheduler activation | Confirmed for both inspected production Vercel projects |
 | App-root Vercel config | Vite SPA | Hono serverless function under app/api | Hono webhook; polling fallback disabled on serverless | Declared in source; live project use unverified |
 | Repository Dockerfile | Static Vite bundle served by NestJS Express | NestJS | Nest webhook/tasks path | Dockerfile build/run intent is explicit; image not built in this audit |
 | Other standalone hosting | Depends on hosting/build setup | NestJS bootstrap and/or Hono Node bootstrap are both in source | Both contain scheduler/polling code paths | Must be reviewed per deployed process |
@@ -107,7 +107,7 @@ Before canonical API or service consolidation:
 
 ## 6. Target architecture options
 
-Do not choose an option until live topology has been verified.
+Live topology is partially verified for the two connected Vercel production projects. NestJS is the selected API target there; do not generalize this to other hosts or Docker without separate evidence.
 
 ### Option A — NestJS canonical API
 
@@ -130,15 +130,14 @@ A single public gateway can route legacy paths to old adapters while all busines
 - Do not run Telegram polling or scheduled tasks in more than one active worker path without shared leases/idempotency.
 - Do not describe a CI Docker build as proof of production deployment topology.
 
-## 8. Open decisions
+## 8. Remaining open decisions
 
-- Which Vercel project/domain is the current public production app?
-- Is there a separate Hono Vercel deployment, and if so, which domain uses it?
+- Which of the two verified Vercel production domains is the preferred public canonical URL, and should both projects remain?
+- Is there a separate app-root/Hono deployment outside the two inspected Vercel projects?
 - Is Docker an active production deployment or a CI-only build target?
-- Which API host currently serves the actual browser tRPC client?
 - Which API host is used by the native Expo client?
 - Which runtime executes Telegram polling and scheduled devotional/database work?
-- Is there one authoritative production profile-provisioning path or do projects currently use separate ones?
+- Is there one authoritative production profile-provisioning path across all hosting targets?
 
 **No deployment, Vercel project, domain, environment variable, API route, runtime or secret was modified or read for secret content during this audit.**
 
@@ -183,7 +182,7 @@ At the time of this read-only check, the latest Vercel previews for refactor/mic
 | daily-love-for-jesus | daily-love-for-jesus-l82ugl8ku.vercel.app | BUILDING | null / not production |
 | daily-love-for-jesus-c9oyu | daily-love-for-jesus-c9oyu-q0r4dp3rq.vercel.app | READY | null / not production |
 
-The second Vercel check is reported successful and its deployment is READY. The first Vercel check remains pending while its deployment is BUILDING. The GitHub workflow run for commit 9b0315f3... is in_progress. This is not a completed CI verification and neither preview has been promoted to production.
+The latest branch head subsequently advanced to 5d81aee2db0297ebaa6efa9e5dc6e17c3a50722d. On that exact commit, both Vercel status contexts reported success. The GitHub Actions workflow for that commit completed with failure: focused lint failed and the app dependency audit failed; the app unit-test command and Docker image build passed, while the production bundle job stopped before compilation. See [CI latest-run audit](./ci-latest-run-audit.md) for the exact run and failures. These are branch checks, not a production promotion.
 
 ### 9.4 Topology conclusion
 
@@ -194,6 +193,6 @@ The production topology is now sufficiently evidenced to update the current sour
 - The root configuration routes /api to the NestJS backend service.
 - Hono remains a second API runtime in source and may still be used by other non-Vercel/alternate build paths, but it is not the API service selected by these root-config production deployments.
 - The project owner still needs to decide whether to retain both production domains/projects or consolidate to one. Do not remove or redirect either project without explicit approval.
-- The latest branch previews and CI status must be rechecked before any future merge or release.
+- The latest branch CI status was rechecked on 2026-12-06 and is failing; the exact snapshot is recorded in [ci-latest-run-audit.md](./ci-latest-run-audit.md). Recheck again before any future merge or release.
 
 The Dockerfile remains a separate NestJS-hosted deployment mode; its production use was not verified by this Vercel inspection.
