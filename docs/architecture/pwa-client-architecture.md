@@ -125,3 +125,15 @@ Observed in the checked-in source:
 - Logout/account-switch cleanup of Cache Storage and the Bible IndexedDB is not established by the inspected service worker/hook code.
 
 Do not treat these source observations as a browser installability test. Production manifest delivery, icon validity, HTTPS, offline navigation, cache privacy and update behavior still require browser-based validation.
+
+## 11. Current web PWA baseline — source evidence
+
+See [frontend-contract-and-pwa-offline-audit.md](./frontend-contract-and-pwa-offline-audit.md).
+
+The current app is a Vite/React SPA with a registered service worker and manifest. The worker caches the app shell/static assets, but explicitly bypasses /api/*; therefore the current shell cache does not make server-backed public reading fully offline.
+
+BibleReader has a dedicated IndexedDB chapter cache (DailyLoveBibleDB) and can fall back to cached chapter verses. Hymn and devotional pages use tRPC queries but do not show equivalent local read-through repositories in the inspected page files. Favorites, community, dashboard, authentication and admin operations remain online-dependent.
+
+Do not describe the current product as fully offline-ready. The intended PWA target is offline-first for public read-only content, while private data and mutations remain network-only until a separate threat model and conflict/idempotency design is approved.
+
+The existing service worker deletes every cache name other than its own during activation. Before adding more cache-backed features, scope deletion to an app-owned cache namespace and implement a versioned update strategy.
