@@ -210,3 +210,18 @@ See [background-work-and-queue-audit.md](./background-work-and-queue-audit.md) f
 | PUBLIC-007 | Profile changes mirror asynchronously to secondary DB | Keep current role authority separate from profile fields | Define one-way profile projection and monitor/reconcile its lag |
 
 See [public-access-and-abuse-protection-audit.md](./public-access-and-abuse-protection-audit.md).
+
+## P. Frontend contract and PWA blockers
+
+| ID | Finding | Current safe position | Required resolution |
+|---|---|---|---|
+| FE-001 | Frontend and NestJS maintain separate tRPC AppRouter declarations | Treat NestJS router as current production authority; do not change procedure signatures without contract tests | Generate/share types from backend or a neutral contract package |
+| FE-002 | Frontend Supabase auth success and application profile readiness are separate states | Preserve profile-error recovery; never infer elevated role from metadata | Formalize profile/onboarding state machine and first-login provisioning |
+| FE-003 | Service worker bypasses all API routes | Treat all server-backed screens as online-only except explicit IndexedDB paths | Build read-only public-content cache with visibility, version and expiry rules |
+| FE-004 | Bible offline storage exists but downloaded marker does not prove complete translation/book coverage | Do not advertise whole-translation offline completeness from a single chapter save | Add book/translation manifest, progress, resume and cache quota handling |
+| FE-005 | Service worker activation deletes all unrelated cache names | Do not add more cache owners before scoping cache deletion | Namespace cache names and implement versioned update/rollback behavior |
+| FE-006 | Private query state is not visibly cleared on account switch/logout in the inspected hook | Avoid persisting private query cache | Clear user-scoped cache and local state on sign-out/account switch |
+| FE-007 | Direct REST downloadBook path needs parity verification against NestJS API | Keep download action guarded by contract tests | Verify endpoint shape, translation validation and canonical book key |
+| FE-008 | Current app is PWA-installable in structure but not fully offline-capable | Call it a PWA shell with Bible chapter offline support, not fully offline-ready | Pass install, update, offline cold-launch and public-content acceptance suite |
+
+See [frontend-contract-and-pwa-offline-audit.md](./frontend-contract-and-pwa-offline-audit.md).
