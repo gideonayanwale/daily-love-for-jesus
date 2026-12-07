@@ -164,3 +164,12 @@ This is an existing, specific offline Bible capability. It does not establish ge
 - Test the install journey and core interactions at mobile and desktop breakpoints.
 
 **No test suite or browser workflow was executed for this audit. The current CI/Vercel state must be checked on the exact latest commit before any verification claim.**
+
+
+## 7. Implementation status update
+
+An initial auth-readiness helper and six unit tests have been added to the microkernel branch. The `useAuth` hook now exposes explicit profile readiness, and the helper/test files are included in the focused lint target. This is a first testable slice, not completion of the authentication/dashboard journey.
+
+The implementation commit's GitHub Actions workflow was queued when checked; its job results were not yet available. Vercel checks were also pending. The new tests have not been independently executed in this environment. Treat this slice as **implemented, verification pending**, not passed.
+
+Remaining gates still include the real backend test runner, signup/profile provisioning integration, onboarding/dashboard browser flows, role/tenant authorization tests, API contract parity, PWA/offline tests, full lint, frontend/backend builds and security checks.
