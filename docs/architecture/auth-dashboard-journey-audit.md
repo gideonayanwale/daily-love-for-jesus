@@ -192,3 +192,9 @@ The first additive auth-readiness slice is now implemented on `refactor/microker
 - The new helper and tests are included in the focused lint target.
 
 This does not change sign-in/sign-up provider behavior, onboarding requirements, dashboard permissions, role assignments or database provisioning. It is not an end-to-end signup/dashboard fix. The CI run for the implementation commit is pending; no passing result is claimed.
+
+## Route-guard implementation update
+
+The frontend now consumes the auth-profile state introduced in the current implementation branch. `PrivateRoute` and `AdminRoute` require `profile-ready` before rendering protected content. A missing profile is handled separately from a query error and presents retry/sign-out actions; administrator routing does not evaluate fallback metadata roles while the authoritative profile is pending or unavailable. The focused `lint:ui` command includes both route guards.
+
+This is a frontend fail-closed improvement, not proof that profile provisioning is correct. The backend tRPC `auth.me` procedure returns the authenticated context user; the authoritative profile lookup/provisioning path in the Supabase auth guard/context still needs a focused source trace and tests. Do not create or promote profiles from the client as a workaround. CI has not yet produced a run for the latest branch commit, so type-check, lint, tests, and builds remain unverified.
