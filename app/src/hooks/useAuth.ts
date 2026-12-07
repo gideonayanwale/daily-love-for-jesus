@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { LOGIN_PATH } from "@/const";
 import { isSupabaseConfigured, supabase, type SupabaseSession } from "@/lib/supabase";
+import { getAuthProfileStatus } from "@/lib/auth-profile-state";
 
 type UseAuthOptions = {
   redirectOnUnauthenticated?: boolean;
@@ -91,6 +92,14 @@ export function useAuth(options?: UseAuthOptions) {
 
   const isLoading = isAuthChecking || (!!session && isDbLoading);
   const isAuthenticated = !!session;
+  const profileStatus = getAuthProfileStatus({
+    isAuthChecking,
+    hasSession: isAuthenticated,
+    isProfileLoading: !!session && isDbLoading,
+    hasProfile: !!dbUser,
+    hasProfileError: !!error,
+  });
+  const isProfileReady = profileStatus === "profile-ready";
 
   const user = useMemo(() => {
     if (dbUser) return dbUser;
@@ -122,12 +131,14 @@ export function useAuth(options?: UseAuthOptions) {
       session,
       isAuthenticated,
       isLoading,
+      profileStatus,
+      isProfileReady,
       error,
       signIn,
       signUp,
       logout,
       refresh: refetch,
     }),
-    [user, session, isAuthenticated, isLoading, error, signIn, signUp, logout, refetch],
+    [user, session, isAuthenticated, isLoading, profileStatus, isProfileReady, error, signIn, signUp, logout, refetch],
   );
 }
