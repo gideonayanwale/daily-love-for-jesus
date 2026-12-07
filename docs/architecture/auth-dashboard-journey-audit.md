@@ -182,4 +182,13 @@ Onboarding fields and required screens have not been inferred. The owner must ap
 5. Confirm which API runtime serves the current browser client and which profile-provisioning/logout path is actually active.
 6. Approve provider logout/revocation and local offline-state clearing behavior.
 
-**No signup flow, route, dashboard, authentication provider, role or runtime code was changed during this audit.**
+## 9. Implementation progress
+
+The first additive auth-readiness slice is now implemented on `refactor/microkernel-core-and-plugins`:
+
+- `app/src/lib/auth-profile-state.ts` defines explicit auth/profile readiness states.
+- `app/src/lib/auth-profile-state.test.ts` covers six state transitions.
+- `app/src/hooks/useAuth.ts` exposes `profileStatus` and `isProfileReady`; an auth session alone does not imply a verified application profile.
+- The new helper and tests are included in the focused lint target.
+
+This does not change sign-in/sign-up provider behavior, onboarding requirements, dashboard permissions, role assignments or database provisioning. It is not an end-to-end signup/dashboard fix. The CI run for the implementation commit is pending; no passing result is claimed.
