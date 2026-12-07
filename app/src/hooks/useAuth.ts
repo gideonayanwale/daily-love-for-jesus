@@ -2,7 +2,7 @@ import { trpc } from "@/providers/trpc";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { LOGIN_PATH } from "@/const";
-import { supabase, type SupabaseSession } from "@/lib/supabase";
+import { isSupabaseConfigured, supabase, type SupabaseSession } from "@/lib/supabase";
 
 type UseAuthOptions = {
   redirectOnUnauthenticated?: boolean;
@@ -18,23 +18,19 @@ export function useAuth(options?: UseAuthOptions) {
   const [session, setSession] = useState<SupabaseSession | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
 
-  // Subscribe to Supabase Auth state changes
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, currentSession) => {
+        // Keep the Supabase auth callback synchronous. Calling getSession or
+        // waiting on API work from inside this callback can deadlock the auth lock.
         setSession(currentSession);
         setIsAuthChecking(false);
-        // Invalidate tRPC cache so backend profile refreshes with new token
-        utils.auth.me.invalidate();
-      }
+      },
     );
 
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, [utils]);
+    return () => subscription.unsubscribe();
+  }, []);
 
-  // Query server database profile
   const {
     data: dbUser,
     isLoading: isDbLoading,
@@ -47,43 +43,55 @@ export function useAuth(options?: UseAuthOptions) {
   });
 
   const logout = useCallback(async () => {
-    await supabase.auth.signOut();
-    await utils.invalidate();
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      console.error("[auth] Supabase sign-out failed:", signOutError.message);
+    }
+    void utils.invalidate();
     navigate(redirectPath);
   }, [navigate, redirectPath, utils]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
-      const res = await supabase.auth.signInWithPassword({ email, password });
-      if (!res.error && res.data.session) {
-        await utils.auth.me.invalidate();
+      if (!isSupabaseConfigured) {
+        throw new Error("Authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY for this deployment.");
       }
-      return res;
+      const result = await supabase.auth.signInWithPassword({ email, password });
+      if (!result.error && result.data.session) {
+        // Authentication success must not wait for the application profile API.
+        // The dashboard handles profile loading and reports its own failure state.
+        void utils.auth.me.invalidate().catch((error: unknown) => {
+          console.error("[auth] Profile refresh after sign-in failed:", error);
+        });
+      }
+      return result;
     },
-    [utils]
+    [utils],
   );
 
   const signUp = useCallback(
     async (email: string, password: string, name?: string) => {
-      const res = await supabase.auth.signUp({
+      if (!isSupabaseConfigured) {
+        throw new Error("Authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY for this deployment.");
+      }
+      const result = await supabase.auth.signUp({
         email,
         password,
-        options: {
-          data: { name, full_name: name },
-        },
+        options: { data: { name, full_name: name } },
       });
-      if (!res.error && res.data.session) {
-        await utils.auth.me.invalidate();
+      if (!result.error && result.data.session) {
+        void utils.auth.me.invalidate().catch((error: unknown) => {
+          console.error("[auth] Profile refresh after sign-up failed:", error);
+        });
       }
-      return res;
+      return result;
     },
-    [utils]
+    [utils],
   );
 
   const isLoading = isAuthChecking || (!!session && isDbLoading);
   const isAuthenticated = !!session;
 
-  // Fallback user object from session if DB hasn't loaded yet
   const user = useMemo(() => {
     if (dbUser) return dbUser;
     if (session?.user) {
@@ -104,9 +112,7 @@ export function useAuth(options?: UseAuthOptions) {
   useEffect(() => {
     if (redirectOnUnauthenticated && !isLoading && !isAuthenticated) {
       const currentPath = window.location.pathname;
-      if (currentPath !== redirectPath) {
-        navigate(redirectPath);
-      }
+      if (currentPath !== redirectPath) navigate(redirectPath);
     }
   }, [redirectOnUnauthenticated, isLoading, isAuthenticated, navigate, redirectPath]);
 

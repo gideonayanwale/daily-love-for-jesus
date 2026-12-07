@@ -10,9 +10,10 @@ WORKDIR /workspace
 # Copy dependencies definitions
 COPY package.json ./
 COPY app/package.json ./app/
+COPY app/package-lock.json ./app/
 
 # Install frontend dependencies
-RUN npm --prefix app install --legacy-peer-deps
+RUN npm --prefix app ci --legacy-peer-deps
 
 # Copy app source code and build Vite SPA
 COPY app/ ./app/
@@ -25,9 +26,10 @@ WORKDIR /workspace
 
 COPY package.json ./
 COPY backend/package.json ./backend/
+COPY backend/package-lock.json ./backend/
 
 # Install backend dependencies
-RUN npm --prefix backend install --legacy-peer-deps
+RUN npm --prefix backend ci --legacy-peer-deps
 
 # Copy backend source
 COPY backend/ ./backend/
@@ -46,7 +48,8 @@ ENV PORT=4000
 # Install production dependencies only
 COPY package.json ./
 COPY backend/package.json ./backend/
-RUN npm --prefix backend install --omit=dev --legacy-peer-deps
+COPY backend/package-lock.json ./backend/
+RUN npm --prefix backend ci --omit=dev --legacy-peer-deps
 
 # Copy built backend files
 COPY --from=backend-builder /workspace/backend/dist ./backend/dist

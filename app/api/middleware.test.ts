@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adminQuery, createRouter, publicQuery } from "./middleware";
+import { adminQuery, createRouter, publicQuery, superAdminQuery } from "./middleware";
 import type { TrpcContext } from "./context";
 import type { User } from "@db/schema";
 

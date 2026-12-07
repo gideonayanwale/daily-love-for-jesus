@@ -27,6 +27,7 @@ import {
   HardDrive,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { getSupabaseAccessToken } from '@/lib/supabase';
 import { format } from 'date-fns';
 import { encryptMessage, decryptMessage, isEncryptedMessage } from '@/lib/e2ee';
 import {
@@ -67,15 +68,9 @@ interface CommunityChatProps {
   isGroupAdmin?: boolean;
 }
 
-function getAuthHeader(): Record<string, string> {
-  try {
-    const session = localStorage.getItem('daily_love_supabase_session');
-    if (session) {
-      const token = JSON.parse(session)?.access_token;
-      if (token) return { Authorization: `Bearer ${token}` };
-    }
-  } catch {}
-  return {};
+async function getAuthHeader(): Promise<Record<string, string>> {
+  const token = await getSupabaseAccessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export function CommunityChat({
@@ -137,7 +132,7 @@ export function CommunityChat({
       const { syncedCount } = await syncOfflineMessages(async (payload) => {
         const res = await fetch('/api/chat/messages', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+          headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
           body: JSON.stringify(payload),
         });
         if (!res.ok) throw new Error('Sync failed');
@@ -170,7 +165,7 @@ export function CommunityChat({
         query += `&receiverId=${activeDmUser.id}`;
       }
 
-      const res = await fetch(query, { headers: { ...getAuthHeader() } });
+      const res = await fetch(query, { headers: { ...(await getAuthHeader()) } });
       if (res.ok) {
         const rawData: ChatMessageItem[] = await res.json();
         
@@ -209,8 +204,8 @@ export function CommunityChat({
     if (!isElevatedAdmin) return;
     try {
       const [usersRes, pendingRes] = await Promise.all([
-        fetch('/api/admin/users', { headers: { ...getAuthHeader() } }),
-        fetch('/api/communities/pending', { headers: { ...getAuthHeader() } }),
+        fetch('/api/admin/users', { headers: { ...(await getAuthHeader()) } }),
+        fetch('/api/communities/pending', { headers: { ...(await getAuthHeader()) } }),
       ]);
       if (usersRes.ok) {
         const users = await usersRes.json();
@@ -276,7 +271,7 @@ export function CommunityChat({
 
       const res = await fetch('/api/chat/messages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           channelType: activeChannel,
           communityId: activeChannel === 'community' ? communityId : undefined,
@@ -358,7 +353,7 @@ export function CommunityChat({
     try {
       const res = await fetch(`/api/chat/messages/${messageId}/moderate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({ action }),
       });
       if (res.ok) {
@@ -387,7 +382,7 @@ export function CommunityChat({
     try {
       const res = await fetch(`/api/groups/${groupId}/admin-only`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({ onlyAdminsCanPost: nextVal }),
       });
       if (res.ok) {
@@ -409,7 +404,7 @@ export function CommunityChat({
     try {
       const res = await fetch(`/api/communities/${communityId}/chat/backup-to-cloudinary`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
       });
       const data = await res.json();
       if (res.ok) {
@@ -438,7 +433,7 @@ export function CommunityChat({
       const qs = params.toString();
       if (qs) query += `?${qs}`;
 
-      const res = await fetch(query, { headers: { ...getAuthHeader() } });
+      const res = await fetch(query, { headers: { ...(await getAuthHeader()) } });
       if (res.ok) {
         const data = await res.json();
         setAvailableArchives(data || []);
@@ -455,7 +450,7 @@ export function CommunityChat({
     try {
       const res = await fetch('/api/chat/archives/snapshot', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           communityId: activeChannel === 'community' ? communityId : undefined,
           groupId: activeChannel === 'group' ? groupId : undefined,
@@ -479,7 +474,7 @@ export function CommunityChat({
     setIsRestoringSnapshot(true);
     try {
       const res = await fetch(`/api/chat/archives/${snapshotId}/download`, {
-        headers: { ...getAuthHeader() },
+        headers: { ...(await getAuthHeader()) },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Failed to download snapshot');
@@ -511,7 +506,7 @@ export function CommunityChat({
     try {
       const res = await fetch('/api/admin/elevate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({ targetUserId, targetRole }),
       });
       const data = await res.json();
@@ -531,7 +526,7 @@ export function CommunityChat({
     try {
       const res = await fetch(`/api/communities/${commId}/approve`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({ approve }),
       });
       if (res.ok) {
@@ -550,7 +545,7 @@ export function CommunityChat({
     try {
       const res = await fetch('/api/communities/custom', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           name: newCommunityName.trim(),
           description: newCommunityDesc.trim(),

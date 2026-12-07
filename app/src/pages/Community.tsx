@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router'
 import { useAuth } from '@/hooks/useAuth'
 import { trpc } from '@/providers/trpc'
@@ -21,17 +21,46 @@ import {
 import { toast } from 'sonner'
 import { format } from 'date-fns'
 import { CommunityChat } from '@/components/CommunityChat'
+import { getSupabaseAccessToken } from '@/lib/supabase'
 
-/** Reads the Supabase session access token from localStorage for REST API calls */
-function getAuthHeader(): Record<string, string> {
-  try {
-    const session = localStorage.getItem('daily_love_supabase_session')
-    if (session) {
-      const token = JSON.parse(session)?.access_token
-      if (token) return { Authorization: `Bearer ${token}` }
-    }
-  } catch {}
-  return {}
+/** Reads the current Supabase-managed session token for authenticated REST calls. */
+async function getAuthHeader(): Promise<Record<string, string>> {
+  const token = await getSupabaseAccessToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+type RosterStudent = {
+  userId: string
+  name: string
+  currentStreakDays: number
+  totalChaptersRead: number
+}
+
+type RosterResponse = {
+  students?: RosterStudent[]
+  error?: string
+}
+
+type WeeklyReportStudent = {
+  userId: string
+  name: string | null
+  chaptersReadThisWeek: number
+  timeSpentMinutes: number
+}
+
+type WeeklyReport = {
+  csvExport?: string
+  metrics?: {
+    readingCompletionRate?: number
+    totalChaptersCompleted?: number
+    chaptersTrendPercent?: number
+  }
+  students?: WeeklyReportStudent[]
+  error?: string
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback
 }
 
 
@@ -57,28 +86,55 @@ export default function Community() {
   const [isPosting, setIsPosting] = useState(false)
 
   // Roster, Attendance, Guests & Report States
-  const [roster, setRoster] = useState<any[]>([])
+  const [roster, setRoster] = useState<RosterStudent[]>([])
   const [isRosterLoading, setIsRosterLoading] = useState(false)
   const [attendanceRecordsState, setAttendanceRecordsState] = useState<Record<string, 'present' | 'absent' | 'excused' | 'late'>>({})
   const [guestList, setGuestList] = useState<Array<{ id: string; name: string; phone?: string; status: 'present' | 'absent' | 'excused' | 'late' }>>([])
   const [newGuestName, setNewGuestName] = useState('')
   const [newGuestPhone, setNewGuestPhone] = useState('')
   const [isSavingAttendance, setIsSavingAttendance] = useState(false)
-  const [weeklyReport, setWeeklyReport] = useState<any | null>(null)
+  const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null)
   const [isReportLoading, setIsReportLoading] = useState(false)
 
   // tRPC queries
-  const { data: myGroups, refetch: refetchGroups, isLoading: groupsLoading } =
+  const { data: myGroupsData, refetch: refetchGroups, isLoading: groupsLoading } =
     trpc.community.myGroups.useQuery(undefined, { enabled: isAuthenticated })
+  const myGroups = myGroupsData as Array<{
+    id: number
+    name: string
+    category: string
+    role: string
+    inviteCode?: string | null
+  }> | undefined
 
   // Auto-select first group
   const activeGroupId = selectedGroupId ?? myGroups?.[0]?.id ?? null
 
-  const { data: groupDetails, refetch: refetchDetails } =
+  const { data: groupDetailsData, refetch: refetchDetails } =
     trpc.community.groupDetails.useQuery(
       { groupId: activeGroupId! },
       { enabled: !!activeGroupId }
     )
+  const groupDetails = groupDetailsData as {
+    group: { id: number; communityId: number; name: string; description: string | null; category: string; inviteCode?: string | null }
+    myRole: string | null
+    announcements: Array<{
+      id: number
+      title: string
+      body: string
+      priority: string
+      createdAt: Date | string
+      authorName: string | null
+    }>
+    assignments: Array<{
+      id: number
+      bookNumber: number
+      chapter: number
+      title: string
+      description: string | null
+      dueDate: Date | string
+    }>
+  } | undefined
 
   const { data: teacherOverview } = trpc.community.teacherOverview.useQuery(
     { groupId: activeGroupId! },
@@ -93,58 +149,56 @@ export default function Community() {
     groupDetails?.myRole === 'teacher' || groupDetails?.myRole === 'assistant_teacher'
 
   // Fetch Teacher Roster
-  const fetchRoster = async () => {
+  const fetchRoster = useCallback(async () => {
     if (!activeGroupId || !isTeacher) return
     setIsRosterLoading(true)
     try {
       const res = await fetch(`/api/dashboard/roster?groupId=${activeGroupId}`, {
-        headers: { ...getAuthHeader() },
+        headers: await getAuthHeader(),
       })
-      const data = await res.json()
-      if (res.ok) {
-        setRoster(data.students || [])
-        // Initialize attendance defaults
-        const initialAttendance: Record<string, any> = {}
-        data.students?.forEach((s: any) => {
-          initialAttendance[s.userId] = 'present'
-        })
-        setAttendanceRecordsState(initialAttendance)
-      }
-    } catch {
-      // Ignored
+      const data = await res.json() as RosterResponse
+      if (!res.ok) throw new Error(data.error || 'Could not load the student roster')
+      const students = Array.isArray(data.students) ? data.students : []
+      setRoster(students)
+      setAttendanceRecordsState(
+        Object.fromEntries(students.map((student) => [student.userId, 'present' as const])),
+      )
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Could not load the student roster'))
     } finally {
       setIsRosterLoading(false)
     }
-  }
+  }, [activeGroupId, isTeacher])
 
   // Fetch Weekly Report
-  const fetchWeeklyReport = async () => {
+  const fetchWeeklyReport = useCallback(async () => {
     if (!activeGroupId || !isTeacher) return
     setIsReportLoading(true)
     try {
       const res = await fetch(`/api/dashboard/reports/weekly?groupId=${activeGroupId}`, {
-        headers: { ...getAuthHeader() },
+        headers: await getAuthHeader(),
       })
-      const data = await res.json()
-      if (res.ok) {
-        setWeeklyReport(data)
-      }
-    } catch {
-      // Ignored
+      const data = await res.json() as WeeklyReport
+      if (!res.ok) throw new Error(data.error || 'Could not load the weekly report')
+      setWeeklyReport(data)
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Could not load the weekly report'))
     } finally {
       setIsReportLoading(false)
     }
-  }
+  }, [activeGroupId, isTeacher])
 
   useEffect(() => {
     if (activeGroupId && isTeacher) {
       if (teacherTab === 'roster' || teacherTab === 'attendance') {
-        fetchRoster()
+        // The fetch callback updates request state after the async request settles.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        void fetchRoster()
       } else if (teacherTab === 'report') {
-        fetchWeeklyReport()
+        void fetchWeeklyReport()
       }
     }
-  }, [activeGroupId, teacherTab, isTeacher])
+  }, [activeGroupId, teacherTab, isTeacher, fetchRoster, fetchWeeklyReport])
 
   // Join group using 6-digit code
   const handleJoin = async (e: React.FormEvent) => {
@@ -156,12 +210,12 @@ export default function Community() {
       if (userWhatsApp.trim()) {
         try {
           localStorage.setItem('user_whatsapp_number', userWhatsApp.trim())
-        } catch {}
+        } catch { /* Browser storage may be unavailable in privacy mode. */ }
       }
 
       const res = await fetch('/api/groups/join', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           inviteCode: inviteCode.trim(),
           whatsappNumber: userWhatsApp.trim() || undefined,
@@ -177,8 +231,8 @@ export default function Community() {
       setInviteCode('')
       refetchGroups()
       setSelectedGroupId(data.groupId)
-    } catch (err: any) {
-      toast.error(err.message || 'Could not join class. Check the invite code.')
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Could not join class. Check the invite code.'))
     } finally {
       setIsJoining(false)
     }
@@ -193,7 +247,7 @@ export default function Community() {
     try {
       const res = await fetch('/api/announcements', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           groupId: activeGroupId,
           title: announcementTitle.trim(),
@@ -211,8 +265,8 @@ export default function Community() {
       setAnnouncementTitle('')
       setAnnouncementBody('')
       refetchDetails()
-    } catch (err: any) {
-      toast.error(err.message || 'Error posting announcement.')
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Error posting announcement.'))
     } finally {
       setIsPosting(false)
     }
@@ -224,7 +278,7 @@ export default function Community() {
     try {
       const res = await fetch('/api/groups/invite', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({ groupId: activeGroupId, regenerate: true }),
       })
       const data = await res.json()
@@ -232,8 +286,8 @@ export default function Community() {
       toast.success(`New invite code generated: ${data.inviteCode}`)
       refetchGroups()
       refetchDetails()
-    } catch (err: any) {
-      toast.error(err.message || 'Could not generate code')
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Could not generate code'))
     }
   }
 
@@ -243,7 +297,7 @@ export default function Community() {
     try {
       const res = await fetch('/api/teacher/followup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           groupId: activeGroupId,
           studentId,
@@ -252,7 +306,7 @@ export default function Community() {
       })
       if (!res.ok) throw new Error('Failed to send reminder')
       toast.success(`Gentle reading reminder sent to ${studentName}`)
-    } catch (err: any) {
+    } catch {
       toast.error('Could not send reminder')
     }
   }
@@ -266,7 +320,7 @@ export default function Community() {
       // 1. Create session
       const sessionRes = await fetch('/api/attendance/session', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           groupId: activeGroupId,
           title: `Sunday School - ${format(new Date(), 'MMM d, yyyy')}`,
@@ -293,7 +347,7 @@ export default function Community() {
 
       const recordRes = await fetch('/api/attendance/record', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
         body: JSON.stringify({
           sessionId: sessionData.session.id,
           records,
@@ -303,8 +357,8 @@ export default function Community() {
       if (!recordRes.ok) throw new Error('Failed to save attendance marks')
 
       toast.success(`Attendance saved for ${records.length} attendees (${roster.length} students, ${guestList.length} visitors)!`)
-    } catch (err: any) {
-      toast.error(err.message || 'Error recording attendance')
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Error recording attendance'))
     } finally {
       setIsSavingAttendance(false)
     }
@@ -577,7 +631,7 @@ export default function Community() {
 
                 {groupDetails.assignments && groupDetails.assignments.length > 0 ? (
                   <div className="space-y-2">
-                    {groupDetails.assignments.map((assignment: any) => (
+                    {groupDetails.assignments.map((assignment) => (
                       <div
                         key={assignment.id}
                         onClick={() =>
@@ -640,7 +694,7 @@ export default function Community() {
                     <div className="flex items-center justify-between pt-1">
                       <select
                         value={priority}
-                        onChange={(e: any) => setPriority(e.target.value)}
+                        onChange={(e) => setPriority(e.target.value as 'normal' | 'high' | 'urgent')}
                         className="px-2 py-1 text-xs border border-gray-200 rounded-lg text-gray-700 bg-white"
                       >
                         <option value="normal">Priority: Normal</option>
@@ -670,7 +724,7 @@ export default function Community() {
 
                 {groupDetails.announcements && groupDetails.announcements.length > 0 ? (
                   <div className="space-y-2.5">
-                    {groupDetails.announcements.map((ann: any) => (
+                    {groupDetails.announcements.map((ann) => (
                       <div
                         key={ann.id}
                         className="bg-white rounded-xl p-4 border border-gray-200/80 shadow-sm space-y-1.5"
@@ -704,7 +758,7 @@ export default function Community() {
           {teacherTab === 'chat' && (
             <section className="space-y-4">
               <CommunityChat
-                communityId={groupDetails.group.communityId}
+                communityId={String(groupDetails.group.communityId)}
                 groupId={activeGroupId}
                 groupName={groupDetails.group.name}
                 isGroupAdmin={isTeacher}
@@ -730,7 +784,7 @@ export default function Community() {
                 <div className="py-12 text-center text-xs text-gray-400">Loading student roster...</div>
               ) : roster.length > 0 ? (
                 <div className="space-y-2">
-                  {roster.map((student: any) => (
+                  {roster.map((student) => (
                     <div
                       key={student.userId}
                       className="bg-white rounded-xl p-3 border border-gray-200 shadow-xs flex items-center justify-between"
@@ -796,7 +850,7 @@ export default function Community() {
 
               {roster.length > 0 ? (
                 <div className="divide-y divide-gray-100">
-                  {roster.map((student: any) => {
+                  {roster.map((student) => {
                     const status = attendanceRecordsState[student.userId] || 'present'
                     return (
                       <div key={student.userId} className="py-2.5 flex items-center justify-between">
@@ -993,7 +1047,7 @@ export default function Community() {
                       <span>Chapters Read (7d)</span>
                     </div>
                     <div className="divide-y divide-gray-100">
-                      {weeklyReport.students?.map((s: any) => (
+                      {weeklyReport.students?.map((s) => (
                         <div key={s.userId} className="px-3 py-2 flex items-center justify-between">
                           <span className="text-gray-800 font-medium">{s.name}</span>
                           <span className={`font-bold ${s.chaptersReadThisWeek > 0 ? 'text-emerald-600' : 'text-gray-400'}`}>

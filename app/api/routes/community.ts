@@ -388,7 +388,7 @@ communityRestRouter.get("/dashboard/roster", async (c) => {
       if (!dateSet || dateSet.size === 0) return 0;
       const today = new Date();
       let streak = 0;
-      let checkDate = new Date(today);
+      const checkDate = new Date(today);
 
       // Format date as YYYY-MM-DD
       const formatDate = (d: Date) => d.toISOString().split("T")[0];

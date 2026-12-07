@@ -8,18 +8,55 @@ import type { ReactNode } from "react";
 import { getSupabaseAccessToken } from "@/lib/supabase";
 import { getAnonymousAnalyticsHeaders } from "@/lib/analytics";
 
+// tRPC client is a shared non-component export by design.
+// eslint-disable-next-line react-refresh/only-export-components
 export const trpc = createTRPCReact<AppRouter>();
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 const apiBase = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const API_REQUEST_TIMEOUT_MS = 15_000;
+
+async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const callerSignal = init?.signal;
+  const abortFromCaller = () => controller.abort(callerSignal?.reason);
+
+  if (callerSignal?.aborted) abortFromCaller();
+  else callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+
+  const timeout = setTimeout(() => {
+    controller.abort(new DOMException(
+      "The application API did not respond within 15 seconds.",
+      "TimeoutError",
+    ));
+  }, API_REQUEST_TIMEOUT_MS);
+
+  try {
+    return await globalThis.fetch(input, {
+      ...(init ?? {}),
+      credentials: "include",
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+    callerSignal?.removeEventListener("abort", abortFromCaller);
+  }
+}
 
 const trpcClient = trpc.createClient({
   links: [
     httpBatchLink({
       url: `${apiBase}/api/trpc`,
       transformer: superjson,
-      headers() {
-        const token = getSupabaseAccessToken();
+      async headers() {
+        const token = await getSupabaseAccessToken();
         const headers: Record<string, string> = {};
         if (token) headers.Authorization = `Bearer ${token}`;
         if (typeof window !== "undefined") {
@@ -28,12 +65,7 @@ const trpcClient = trpc.createClient({
         }
         return headers;
       },
-      fetch(input, init) {
-        return globalThis.fetch(input, {
-          ...(init ?? {}),
-          credentials: "include",
-        });
-      },
+      fetch: fetchWithTimeout,
     }),
   ],
 });

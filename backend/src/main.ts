@@ -6,6 +6,7 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter';
+import { TrpcService } from './modules/trpc/trpc.service';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
@@ -14,10 +15,17 @@ let cachedServer: express.Express | null = null;
 
 export async function createApp(): Promise<{ app: NestExpressApplication; expressApp: express.Express }> {
   const expressApp = express();
+  // Nest's default parser detection calls the deprecated app.router getter on Express 5.
+  // Register the parsers explicitly and disable Nest's automatic parser registration.
+  expressApp.use(express.json());
+  expressApp.use(express.urlencoded({ extended: true }));
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule,
     new ExpressAdapter(expressApp),
+    { bodyParser: false },
   );
+  // Mount tRPC directly on Express; Nest's Express 5 route matcher calls the deprecated app.router getter.
+  expressApp.use('/api/trpc', app.get(TrpcService).getExpressMiddleware());
   const configService = app.get(ConfigService);
 
   // Global filters & pipes

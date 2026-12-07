@@ -1,7 +1,7 @@
 import { z } from "zod";
 import * as cookie from "cookie";
 import { eq } from "drizzle-orm";
-import { createRouter, authedQuery, strictAdminQuery } from "./middleware";
+import { createRouter, authedQuery, superAdminQuery } from "./middleware";
 import { upsertUser } from "./queries/users";
 import { getDb, getNeonDb, getSupabaseDb } from "./queries/connection";
 import * as schema from "@db/schema";
@@ -38,7 +38,7 @@ export const authRouter = createRouter({
     return { success: true };
   }),
 
-  promoteToElevatedAdmin: strictAdminQuery
+  promoteToElevatedAdmin: superAdminQuery
     .input(z.object({ userId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       if (input.userId === ctx.user.id) {

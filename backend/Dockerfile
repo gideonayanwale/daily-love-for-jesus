@@ -10,7 +10,7 @@ COPY app/package*.json ./app/
 COPY backend/package*.json ./backend/
 
 # Install backend dependencies
-RUN npm --prefix backend install --legacy-peer-deps
+RUN npm --prefix backend ci --legacy-peer-deps
 
 # Copy backend source code & tsconfig
 COPY backend ./backend
@@ -32,7 +32,7 @@ RUN apk --no-cache add curl
 
 # Copy compiled artifacts and production dependencies
 COPY --from=builder /usr/src/app/backend/package*.json ./
-RUN npm install --only=production --legacy-peer-deps
+RUN npm ci --omit=dev --legacy-peer-deps
 
 COPY --from=builder /usr/src/app/backend/dist ./dist
 COPY --from=builder /usr/src/app/app/db/data ./app/db/data

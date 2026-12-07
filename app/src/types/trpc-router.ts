@@ -1,3 +1,9 @@
+/*
+ * This file is a client-side compatibility contract, not the deployed API
+ * implementation. Its placeholder outputs intentionally remain permissive
+ * until the NestJS router is exported as a shared, inferred AppRouter type.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { initTRPC } from "@trpc/server";
 import superjson from "superjson";
 import { z } from "zod";

@@ -7,15 +7,25 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+type BibleBookSeed = {
+  book_number: number;
+  name: string;
+  short_name: string;
+  testament: string;
+  genre: string;
+  chapters: number;
+  order: number;
+};
+
 async function seedBibleBooks() {
   const db = await getDb();
   console.log("Seeding Bible books...");
 
   const rawData = JSON.parse(
     fs.readFileSync(path.join(__dirname, "data/bible_books.json"), "utf-8")
-  );
+  ) as BibleBookSeed[];
 
-  const booksData = rawData.map((b: any) => ({
+  const booksData = rawData.map((b) => ({
     bookNumber: b.book_number,
     name: b.name,
     shortName: b.short_name,
