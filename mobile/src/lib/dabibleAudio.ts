@@ -44,13 +44,14 @@ export async function lookupMobileDaBibleAudio(bookNumber: number, chapter: numb
   const remoteUrl = getDaBibleAudioUrl(bookName, chapter);
   const uri = localFileUri(bookNumber, chapter);
   const info = await FileSystem.getInfoAsync(uri);
-  const isDownloaded = info.exists && !info.isDirectory && (info.size ?? 0) > 1024;
+  const sizeBytes = "size" in info && typeof info.size === "number" ? info.size : undefined;
+  const isDownloaded = info.exists && !info.isDirectory && (sizeBytes ?? 0) > 1024;
   if (isDownloaded) {
-    await AsyncStorage.setItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify({ bookNumber, chapter, bookName, uri, sizeBytes: info.size, downloadedAt: Date.now() }));
+    await AsyncStorage.setItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify({ bookNumber, chapter, bookName, uri, sizeBytes, downloadedAt: Date.now() }));
   } else {
     await AsyncStorage.removeItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`);
   }
-  return { bookNumber, chapter, bookName, remoteUrl, localUri: isDownloaded ? uri : undefined, isDownloaded, sizeBytes: info.size };
+  return { bookNumber, chapter, bookName, remoteUrl, localUri: isDownloaded ? uri : undefined, isDownloaded, sizeBytes };
 }
 
 export async function downloadMobileDaBibleAudio(
@@ -75,13 +76,14 @@ export async function downloadMobileDaBibleAudio(
     throw new Error(`DaBible returned HTTP ${result.status} for this audio chapter.`);
   }
   const info = await FileSystem.getInfoAsync(result.uri);
-  if (!info.exists || info.isDirectory || (info.size ?? 0) < 1024) {
+  const sizeBytes = "size" in info && typeof info.size === "number" ? info.size : undefined;
+  if (!info.exists || info.isDirectory || (sizeBytes ?? 0) < 1024) {
     await FileSystem.deleteAsync(result.uri, { idempotent: true });
     throw new Error('The downloaded file is empty or incomplete.');
   }
-  const metadata = { bookNumber, chapter, bookName, uri: result.uri, sizeBytes: info.size, downloadedAt: Date.now(), source: remoteUrl };
+  const metadata = { bookNumber, chapter, bookName, uri: result.uri, sizeBytes, downloadedAt: Date.now(), source: remoteUrl };
   await AsyncStorage.setItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify(metadata));
-  return { bookNumber, chapter, bookName, remoteUrl, localUri: result.uri, isDownloaded: true, sizeBytes: info.size };
+  return { bookNumber, chapter, bookName, remoteUrl, localUri: result.uri, isDownloaded: true, sizeBytes };
 }
 
 export async function deleteMobileDaBibleAudio(bookNumber: number, chapter: number): Promise<void> {
@@ -110,7 +112,8 @@ export async function listMobileDaBibleAudio(): Promise<Array<{ bookNumber: numb
     try {
       const item = JSON.parse(raw);
       const info = await FileSystem.getInfoAsync(item.uri);
-      if (info.exists && !info.isDirectory) output.push({ ...item, sizeBytes: info.size ?? item.sizeBytes ?? 0 });
+      const sizeBytes = "size" in info && typeof info.size === "number" ? info.size : item.sizeBytes ?? 0;
+      if (info.exists && !info.isDirectory) output.push({ ...item, sizeBytes });
     } catch { /* Ignore invalid or externally deleted files. */ }
   }
   return output;
