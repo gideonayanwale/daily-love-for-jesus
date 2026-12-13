@@ -111,12 +111,12 @@ export class BibleService {
   }
 
   async getBooks() {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     return db.select().from(schema.bibleBooks).orderBy(schema.bibleBooks.order);
   }
 
   async getBookById(id: number) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     const rows = await db
       .select()
       .from(schema.bibleBooks)
@@ -126,7 +126,7 @@ export class BibleService {
   }
 
   async getChapters(bookNumber: number): Promise<number[]> {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     try {
       const books = await db
         .select()
@@ -158,7 +158,7 @@ export class BibleService {
     // If KJV, check local DB first
     if (normTranslation === 'KJV') {
       try {
-        const db = this.dbService.getDb();
+        const db = this.dbService.getContentDb();
         const rows = await db
           .select()
           .from(schema.bibleVerses)
@@ -254,7 +254,7 @@ export class BibleService {
 
     if (normTranslation === 'KJV') {
       try {
-        const db = this.dbService.getDb();
+        const db = this.dbService.getContentDb();
         const rows = await db
           .select({
             id: schema.bibleVerses.id,
@@ -298,7 +298,7 @@ export class BibleService {
   }
 
   async getRandomVerse(translation: string = 'KJV'): Promise<VerseResult> {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     try {
       const rows = await db
         .select()
