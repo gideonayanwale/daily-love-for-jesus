@@ -54,6 +54,8 @@ export function useReadingTracker({
     let active = true;
     const syncAndRefresh = async () => {
       await ReadingTrackerService.syncQueue();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!active || !session?.user.id) return;
       const [queue, completed] = await Promise.all([
         ReadingTrackerService.getCurrentUserQueue(),
         ReadingTrackerService.isCompletedForCurrentUser(contentId),
@@ -66,8 +68,16 @@ export function useReadingTracker({
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void syncAndRefresh();
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
-      setTimeout(() => { void syncAndRefresh(); }, 0);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setTimeout(() => {
+        if (!session?.user.id) {
+          setPendingQueueCount(0);
+          setIsCompleted(false);
+          hasTriggeredRef.current = false;
+          return;
+        }
+        void syncAndRefresh();
+      }, 0);
     });
     const retryInterval = setInterval(() => { void syncAndRefresh(); }, 5 * 60 * 1000);
     void syncAndRefresh();
