@@ -9,6 +9,7 @@ import {
   Modal,
   FlatList,
   Share,
+  Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { GlassCard } from '../components/GlassCard';
@@ -118,7 +119,6 @@ export function BibleScreen() {
         void audioSoundRef.current.unloadAsync();
         audioSoundRef.current = null;
       }
-      setIsYorubaPlaying(false);
     };
   }, [selectedBook.id, selectedChapter, translation]);
 
@@ -155,7 +155,7 @@ export function BibleScreen() {
       );
       setYorubaAudio(downloaded);
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Unable to download DaBible audio.');
+      Alert.alert('Audio download failed', error instanceof Error ? error.message : 'Unable to download DaBible audio.');
     } finally {
       setIsDownloadingYoruba(false);
     }
@@ -187,7 +187,7 @@ export function BibleScreen() {
       setIsYorubaPlaying(true);
     } catch (error) {
       setIsYorubaPlaying(false);
-      setError(error instanceof Error ? error.message : 'Unable to play DaBible audio.');
+      Alert.alert('Audio playback failed', error instanceof Error ? error.message : 'Unable to play DaBible audio.');
     }
   };
 
