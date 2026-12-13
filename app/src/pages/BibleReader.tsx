@@ -92,9 +92,12 @@ export default function BibleReader() {
   // Offline Download State
   const [isCurrentTranslationDownloaded, setIsCurrentTranslationDownloaded] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [offlineVerses, setOfflineVerses] = useState<OfflineVerse[] | null>(null);
-  const [daBibleVerses, setDaBibleVerses] = useState<OfflineVerse[] | null>(null);
-  const [isDaBibleLoading, setIsDaBibleLoading] = useState(false);
+  const [offlineCache, setOfflineCache] = useState<{ key: string; verses: OfflineVerse[] | null } | null>(null);
+  const [daBibleResult, setDaBibleResult] = useState<
+    | { key: string; verses: OfflineVerse[]; error?: never }
+    | { key: string; error: string; verses?: never }
+    | null
+  >(null);
   const [yorubaDownloadProgress, setYorubaDownloadProgress] = useState(0);
 
   // Highlights state: { [verseNum]: colorId }
@@ -152,47 +155,46 @@ export default function BibleReader() {
     }
   );
 
+  const offlineCacheKey = `${translation}:${bNum}:${chNum}`;
+  const daBibleChapterKey = `DABIBLE_YO:${bNum}:${chNum}`;
+
   // DaBible Yoruba text is fetched directly; only the active chapter is cached in this browser.
   useEffect(() => {
-    if (translation !== "DABIBLE_YO" || !book?.name) {
-      setDaBibleVerses(null);
-      setIsDaBibleLoading(false);
-      return;
-    }
+    if (translation !== "DABIBLE_YO" || !book?.name) return;
     const controller = new AbortController();
     let active = true;
-    setDaBibleVerses(null);
-    setIsDaBibleLoading(true);
     (async () => {
       const cached = await getOfflineChapter("DABIBLE_YO", bNum, chNum);
       if (!active) return;
       if (cached?.length) {
-        setDaBibleVerses(cached);
-        setIsDaBibleLoading(false);
+        setDaBibleResult({ key: daBibleChapterKey, verses: cached });
         return;
       }
       try {
         const remote = await fetchDaBibleChapter(book.name, bookNum, chNum, "yo", controller.signal);
         if (!active) return;
         await saveOfflineChapter("DABIBLE_YO", bNum, chNum, remote);
-        setDaBibleVerses(remote);
+        if (active) setDaBibleResult({ key: daBibleChapterKey, verses: remote });
       } catch (error) {
         if (!active || controller.signal.aborted) return;
-        toast.error(error instanceof Error ? error.message : "Unable to load Yorùbá text from DaBible.");
-      } finally {
-        if (active) setIsDaBibleLoading(false);
+        const message = error instanceof Error ? error.message : "Unable to load Yorùbá text from DaBible.";
+        setDaBibleResult({ key: daBibleChapterKey, error: message });
+        toast.error(message);
       }
     })();
     return () => { active = false; controller.abort(); };
   }, [translation, bNum, chNum, book?.name, bookNum]);
 
-  // Check offline cache if query fails or on mount
+  // Load a locally cached chapter without briefly showing the previous chapter's verses.
   useEffect(() => {
-    setOfflineVerses(null);
     getOfflineChapter(translation, bNum, chNum).then((cached) => {
-      setOfflineVerses(cached && cached.length > 0 ? cached : null);
+      setOfflineCache({ key: offlineCacheKey, verses: cached && cached.length > 0 ? cached : null });
     });
   }, [translation, bNum, chNum]);
+
+  const offlineVerses = offlineCache?.key === offlineCacheKey ? offlineCache.verses : null;
+  const daBibleVerses = daBibleResult?.key === daBibleChapterKey ? daBibleResult.verses ?? null : null;
+  const daBibleError = daBibleResult?.key === daBibleChapterKey ? daBibleResult.error ?? null : null;
 
   // When remote verses arrive, auto-cache to IndexedDB
   useEffect(() => {
@@ -202,7 +204,7 @@ export default function BibleReader() {
   }, [fetchedVerses, translation, bNum, chNum]);
 
   const verses = translation === "DABIBLE_YO" ? daBibleVerses ?? offlineVerses : fetchedVerses ?? offlineVerses;
-  const isLoading = translation === "DABIBLE_YO" ? isDaBibleLoading && !offlineVerses && !daBibleVerses : isQueryLoading && !offlineVerses;
+  const isLoading = translation === "DABIBLE_YO" ? !daBibleVerses && !daBibleError : isQueryLoading && !offlineVerses;
 
   // Cleanup audio on unmount or navigation
   useEffect(() => {
