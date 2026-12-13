@@ -103,6 +103,7 @@ function parsePastedDevotional(raw: string): Partial<DevotionForm> {
     scripture: 'scripture', 'scripture reference': 'scripture', 'ẹsẹ bibeli': 'scripture',
     'scripture text': 'scriptureText', 'bible text': 'scriptureText',
     author: 'author', minister: 'author', source: 'source',
+    date: 'date', 'devotional date': 'date', 'media url': 'mediaUrl',
   };
   const result: Partial<DevotionForm> = {};
   const lines = raw.replace(/\r/g, '').split('\n');
