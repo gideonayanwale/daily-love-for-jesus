@@ -164,7 +164,7 @@ export default function BibleReader() {
       return;
     }
     if (!isBookLoading && book && chNum > book.chapters) {
-      navigate(`/bible/${bNum}`, { replace: true });
+      navigate(`/bible/${bNum}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`, { replace: true });
     }
   }, [bNum, chNum, isBookLoading, isBookError, book, navigate]);
 
