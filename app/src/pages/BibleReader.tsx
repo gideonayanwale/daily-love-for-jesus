@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useParams, useNavigate } from "react-router";
+import { useParams, useNavigate, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { getSupabaseAccessToken } from "@/lib/supabase";
 import {
@@ -56,12 +56,14 @@ export default function BibleReader() {
     chapter: string;
   }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const bNum = parseInt(bookNumber ?? "1");
   const chNum = parseInt(chapter ?? "1");
 
   // Translation State
   const [translation, setTranslation] = useState<string>(() => {
-    return localStorage.getItem("preferred_bible_translation") || "KJV";
+    const language = new URLSearchParams(window.location.search).get("language");
+    return language === "yo" ? "DABIBLE_YO" : localStorage.getItem("preferred_bible_translation") || "KJV";
   });
   const [isTranslationModalOpen, setIsTranslationModalOpen] = useState(false);
 
@@ -116,6 +118,12 @@ export default function BibleReader() {
   const handleSelectTranslation = (newTrans: string) => {
     setTranslation(newTrans);
     localStorage.setItem("preferred_bible_translation", newTrans);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (newTrans === "DABIBLE_YO") next.set("language", "yo");
+      else next.set("language", "en");
+      return next;
+    }, { replace: true });
     toast.success(`Switched to ${newTrans} translation`);
   };
 
