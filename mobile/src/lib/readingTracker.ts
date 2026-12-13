@@ -94,10 +94,10 @@ export class ReadingTrackerService {
   static async isCompletedForCurrentUser(contentId: string): Promise<boolean> {
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const userId = session?.user.id;
-      if (!userId) return false;
+      const userId = session?.user.id ?? 'guest';
       const key = `${COMPLETED_PREFIX}:${userId}:${contentId}`;
       if (await storage.getItem(key) === 'true') return true;
+      if (!session?.user.id) return false;
       const queue = await this.getQueue(userId);
       return queue.some((item) => item.contentId === contentId);
     } catch {
@@ -129,8 +129,11 @@ export class ReadingTrackerService {
       userId,
     };
 
-    // Guest reads stay local to the screen. Never sync them under a later user's token.
-    if (!userId) return payload;
+    // Guest completion is local only. Never sync it under a later user's token.
+    if (!userId) {
+      await storage.setItem(`${COMPLETED_PREFIX}:guest:${params.contentId}`, 'true');
+      return payload;
+    }
 
     const completionKey = `${COMPLETED_PREFIX}:${userId}:${params.contentId}`;
     const allQueue = await this.getQueue();
