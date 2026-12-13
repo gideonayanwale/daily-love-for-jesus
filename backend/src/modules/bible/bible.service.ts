@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
 import { eq, and, sql, like } from 'drizzle-orm';
@@ -230,6 +230,90 @@ export class BibleService {
     } catch (error) {
       if (error instanceof NotFoundException || error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException('Unable to reach the Bible translation provider. Please try again.');
+    }
+  }
+
+  async getDaBibleYorubaChapter(bookNumber: number, chapter: number): Promise<VerseResult[]> {
+    if (!Number.isSafeInteger(bookNumber) || bookNumber < 1 || bookNumber > 66 ||
+        !Number.isSafeInteger(chapter) || chapter < 1 || chapter > 150) {
+      throw new BadRequestException('The requested Yorùbá Bible chapter is invalid.');
+    }
+
+    const cacheKey = `DABIBLE_YO:${bookNumber}:${chapter}`;
+    const now = Date.now();
+    const cached = this.chapterCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) return cached.data;
+
+    const db = this.dbService.getContentDb();
+    let book: { name: string; chapters: number } | undefined;
+    try {
+      const rows = await db
+        .select({ name: schema.bibleBooks.name, chapters: schema.bibleBooks.chapters })
+        .from(schema.bibleBooks)
+        .where(eq(schema.bibleBooks.bookNumber, bookNumber))
+        .limit(1);
+      book = rows[0];
+    } catch {
+      throw new ServiceUnavailableException('Bible book information is temporarily unavailable.');
+    }
+    if (!book || chapter > book.chapters) {
+      throw new NotFoundException('This Yorùbá Bible chapter does not exist.');
+    }
+
+    const slug = book.name.trim() === 'Song of Solomon' || book.name.trim() === 'Songs of Solomon'
+      ? 'Songs_of_Solomon'
+      : book.name.trim().replace(/\\s+/g, '_');
+    if (!/^[A-Za-z0-9_]+$/.test(slug)) {
+      throw new BadRequestException('The Bible book name is not a valid DaBible book slug.');
+    }
+    const filename = `${slug}_${String(chapter).padStart(3, '0')}.txt`;
+    const url = `https://developers.dabible.com/bible/${encodeURIComponent(slug)}/${encodeURIComponent(filename)}`;
+
+    try {
+      const response = await fetch(url, {
+        headers: { 'User-Agent': 'DailyLoveForJesus/1.0', Accept: 'text/plain' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.status === 404) {
+        throw new NotFoundException('DaBible does not have this Yorùbá chapter.');
+      }
+      if (!response.ok) {
+        throw new ServiceUnavailableException('DaBible is temporarily unavailable. Please try again.');
+      }
+      const contentLength = Number(response.headers.get('content-length') || 0);
+      if (contentLength > 1_000_000) {
+        throw new ServiceUnavailableException('DaBible returned an unexpectedly large chapter response.');
+      }
+      const raw = await response.text();
+      if (raw.length > 1_000_000) {
+        throw new ServiceUnavailableException('DaBible returned an unexpectedly large chapter response.');
+      }
+      const verses: VerseResult[] = [];
+      for (const line of raw.replace(/^\\uFEFF/, '').split(/\\r?\\n/)) {
+        const match = line.trim().match(/^(\\d{1,3})\\s+(.+)$/);
+        if (!match) continue;
+        const verse = Number(match[1]);
+        const text = match[2].trim();
+        if (!Number.isSafeInteger(verse) || verse < 1 || verse > 200 || text.length === 0 || text.length > 5000) continue;
+        verses.push({
+          id: bookNumber * 100000 + chapter * 1000 + verse,
+          bookNumber,
+          chapter,
+          verse,
+          text,
+          translation: 'DABIBLE_YO',
+        });
+      }
+      if (verses.length === 0) {
+        throw new NotFoundException('DaBible returned no readable verses for this Yorùbá chapter.');
+      }
+      this.chapterCache.set(cacheKey, { data: verses, expiresAt: now + this.CACHE_TTL_MS });
+      return verses;
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof BadRequestException || error instanceof ServiceUnavailableException) {
+        throw error;
+      }
+      throw new ServiceUnavailableException('Unable to reach DaBible. Please try again.');
     }
   }
 
