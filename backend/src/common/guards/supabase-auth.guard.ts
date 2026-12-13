@@ -85,47 +85,89 @@ export class SupabaseAuthGuard implements CanActivate {
         throw new UnauthorizedException('Invalid or expired authentication token');
       }
 
-      const db = this.dbService?.getDb();
-      if (!db) {
-        throw new UnauthorizedException('Application profile database is unavailable.');
-      }
-
       const authUser = data.user;
-      const existing = await db
-        .select()
-        .from(schema.users)
-        .where(eq(schema.users.id, authUser.id))
-        .limit(1);
+      const insertData = {
+        id: authUser.id,
+        email: authUser.email ?? null,
+        name:
+          authUser.user_metadata?.full_name ??
+          authUser.user_metadata?.name ??
+          authUser.email?.split('@')[0] ??
+          'Believer',
+        avatar: authUser.user_metadata?.avatar_url ?? null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        lastSignInAt: new Date(),
+      };
 
-      let appUser = existing[0];
+      let appUser: typeof schema.users.$inferSelect | undefined;
+      try {
+        // Account identity and profile writes belong to Supabase, not the
+        // currently selected public-content database.
+        const accountDb = this.dbService?.getAccountDb();
+        if (!accountDb) throw new Error('Supabase account database is not configured.');
+        const existing = await accountDb
+          .select()
+          .from(schema.users)
+          .where(eq(schema.users.id, authUser.id))
+          .limit(1);
+        appUser = existing[0];
+
+        if (!appUser) {
+          const inserted = await accountDb
+            .insert(schema.users)
+            .values(insertData)
+            .onConflictDoNothing({ target: schema.users.id })
+            .returning();
+          appUser = inserted[0] ?? (
+            await accountDb.select().from(schema.users).where(eq(schema.users.id, authUser.id)).limit(1)
+          )[0];
+        }
+      } catch (accountDbError) {
+        this.logger.warn(
+          `Supabase account profile lookup/provisioning failed: ${accountDbError instanceof Error ? accountDbError.message : 'unknown error'}`,
+        );
+      }
+
+      // The service-role REST API provides an HTTPS fallback when the direct
+      // Supabase PostgreSQL connection is unreachable. Insert-only behavior
+      // never overwrites a server-assigned role.
+      if (!appUser && this.getSupabaseAdmin()) {
+        const supabase = this.getSupabaseAdmin();
+        const { error: insertError } = await supabase.from('users').insert({
+          id: insertData.id,
+          email: insertData.email,
+          name: insertData.name,
+          avatar: insertData.avatar,
+        });
+        if (insertError && insertError.code !== '23505') {
+          this.logger.warn(`Supabase profile REST insert failed: ${insertError.message}`);
+        }
+        const { data: profile, error: profileError } = await supabase
+          .from('users').select('*').eq('id', authUser.id).maybeSingle();
+        if (profileError) {
+          this.logger.warn(`Supabase profile REST lookup failed: ${profileError.message}`);
+        } else {
+          appUser = profile ?? undefined;
+        }
+      }
+
+      // Neon is a read-only profile replica fallback, never a second place
+      // where a new account record is created.
       if (!appUser) {
-        const insertData = {
-          id: authUser.id,
-          email: authUser.email ?? null,
-          name:
-            authUser.user_metadata?.full_name ??
-            authUser.user_metadata?.name ??
-            authUser.email?.split('@')[0] ??
-            'Believer',
-          avatar: authUser.user_metadata?.avatar_url ?? null,
-          role: 'user',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          lastSignInAt: new Date(),
-        };
-
-        const inserted = await db
-          .insert(schema.users)
-          .values(insertData)
-          .onConflictDoNothing({ target: schema.users.id })
-          .returning();
-        appUser = inserted[0] ?? (
-          await db.select().from(schema.users).where(eq(schema.users.id, authUser.id)).limit(1)
-        )[0];
+        const neonDb = this.dbService?.getNeonDb();
+        if (neonDb) {
+          const replica = await neonDb
+            .select()
+            .from(schema.users)
+            .where(eq(schema.users.id, authUser.id))
+            .limit(1);
+          appUser = replica[0];
+        }
       }
 
       if (!appUser) {
-        throw new UnauthorizedException('User profile could not be loaded.');
+        throw new UnauthorizedException('User profile could not be loaded from Supabase or its Neon replica.');
       }
 
       // Role is read only from the server-controlled application profile.
