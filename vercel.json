@@ -15,6 +15,7 @@
     "backend": {
       "root": ".",
       "runtime": "container",
+      "entrypoint": "Dockerfile",
       "bindings": [
         {
           "type": "service",
