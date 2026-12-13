@@ -83,18 +83,26 @@ export class ReadingTrackerService {
   }
 
   static async getCurrentUserQueue(): Promise<ReadingLogPayload[]> {
-    const { data: { session } } = await supabase.auth.getSession();
-    return session?.user.id ? this.getQueue(session.user.id) : [];
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      return session?.user.id ? this.getQueue(session.user.id) : [];
+    } catch {
+      return [];
+    }
   }
 
   static async isCompletedForCurrentUser(contentId: string): Promise<boolean> {
-    const { data: { session } } = await supabase.auth.getSession();
-    const userId = session?.user.id;
-    if (!userId) return false;
-    const key = `${COMPLETED_PREFIX}:${userId}:${contentId}`;
-    if (await storage.getItem(key) === 'true') return true;
-    const queue = await this.getQueue(userId);
-    return queue.some((item) => item.contentId === contentId);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const userId = session?.user.id;
+      if (!userId) return false;
+      const key = `${COMPLETED_PREFIX}:${userId}:${contentId}`;
+      if (await storage.getItem(key) === 'true') return true;
+      const queue = await this.getQueue(userId);
+      return queue.some((item) => item.contentId === contentId);
+    } catch {
+      return false;
+    }
   }
 
   static async recordReading(params: {
@@ -148,7 +156,13 @@ export class ReadingTrackerService {
       return { synced: 0, remaining: (await this.getCurrentUserQueue()).length };
     }
 
-    const { data: { session } } = await supabase.auth.getSession();
+    let session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'] = null;
+    try {
+      const result = await supabase.auth.getSession();
+      session = result.data.session;
+    } catch {
+      return { synced: 0, remaining: 0 };
+    }
     const userId = session?.user.id;
     const token = options?.authToken ?? session?.access_token ?? await getMobileAuthToken();
     if (!userId || !token) return { synced: 0, remaining: 0 };
