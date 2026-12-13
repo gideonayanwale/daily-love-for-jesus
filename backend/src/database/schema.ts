@@ -108,6 +108,7 @@ export const devotionals = pgTable(
   {
     id: serial("id").primaryKey(),
     title: varchar("title", { length: 500 }).notNull(),
+    language: varchar("language", { length: 2 }).default("en").notNull(),
     scripture: varchar("scripture", { length: 500 }),
     scriptureText: text("scripture_text"),
     body: text("body").notNull(),
@@ -123,6 +124,7 @@ export const devotionals = pgTable(
   },
   (table) => [
     index("idx_devotionals_date").on(table.devotionalDate),
+    index("idx_devotionals_language_date").on(table.language, table.devotionalDate),
     index("idx_devotionals_published").on(table.isPublished),
   ]
 );
