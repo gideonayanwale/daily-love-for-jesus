@@ -50,6 +50,7 @@ const LIMITS = {
 // ── New devotion form state type ───────────────────────────────────────────────
 interface DevotionForm {
   title: string;
+  language: 'en' | 'yo';
   scripture: string;
   scriptureText: string;
   body: string;
@@ -70,6 +71,7 @@ interface DevotionForm {
 
 const EMPTY_FORM: DevotionForm = {
   title: '',
+  language: 'en',
   scripture: '',
   scriptureText: '',
   body: '',
@@ -88,6 +90,40 @@ const EMPTY_FORM: DevotionForm = {
   otherInfo: '',
 };
 
+
+function parsePastedDevotional(raw: string): Partial<DevotionForm> {
+  const aliases: Record<string, keyof DevotionForm> = {
+    title: 'title', subject: 'title', scripture: 'scripture', 'scripture reference': 'scripture',
+    'scripture text': 'scriptureText', 'bible text': 'scriptureText', topic: 'topic', theme: 'topic',
+    body: 'body', message: 'body', devotional: 'body', 'devotional body': 'body',
+    'declaration of faith': 'declarationOfFaith', declaration: 'declarationOfFaith',
+    reflection: 'reflection', meditation: 'reflection', prayer: 'prayer', 'let us pray': 'prayer',
+    'daily capsule': 'dailyCapsule', "be your brother's keeper": 'brothersKeeper', 'brothers keeper': 'brothersKeeper',
+    'daily bible reading': 'dailyBibleReading', 'other information': 'otherInfo', 'other info': 'otherInfo',
+    author: 'author', minister: 'author',
+  };
+  const result: Partial<DevotionForm> = {};
+  const lines = raw.replace(/\\r/g, '').split('\\n');
+  let current: keyof DevotionForm | null = null;
+  const sections: Partial<Record<keyof DevotionForm, string[]>> = {};
+  const unlabelled: string[] = [];
+  for (const line of lines) {
+    const match = line.match(/^\\s*([^:：]{2,50})\\s*[:：]\\s*(.*)$/);
+    const field = match?.[1].trim().toLowerCase();
+    const target = field ? aliases[field] : undefined;
+    if (target) { current = target; sections[target] ??= []; if (match?.[2]) sections[target]!.push(match[2]); }
+    else if (current) sections[current]!.push(line);
+    else if (line.trim()) unlabelled.push(line);
+  }
+  for (const [field, values] of Object.entries(sections)) {
+    const value = values?.join('\\n').trim();
+    if (value) (result as Record<string, string>)[field] = value;
+  }
+  if (!result.title && unlabelled.length) result.title = unlabelled.shift()!.slice(0, 500);
+  if (!result.body) result.body = unlabelled.join('\\n').trim();
+  return result;
+}
+
 // ── Inline field error component ───────────────────────────────────────────────
 function FieldError({ msg }: { msg?: string }) {
   if (!msg) return null;
@@ -97,6 +133,7 @@ function FieldError({ msg }: { msg?: string }) {
 // ── New Devotion Tab ───────────────────────────────────────────────────────────
 function NewDevotionTab() {
   const [form, setForm] = useState<DevotionForm>(EMPTY_FORM);
+  const [pastedText, setPastedText] = useState('');
   const [errors, setErrors] = useState<Partial<Record<keyof DevotionForm, string>>>({});
 
   const createMutation = trpc.devotional.create.useMutation({
@@ -156,6 +193,7 @@ function NewDevotionTab() {
     if (!validate()) return;
     createMutation.mutate({
       title: sanitise(form.title),
+      language: form.language,
       scripture: sanitise(form.scripture) || undefined,
       scriptureText: sanitise(form.scriptureText) || undefined,
       body: sanitise(form.body),
@@ -179,6 +217,12 @@ function NewDevotionTab() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5 max-w-2xl">
+      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
+        <div><p className="font-semibold text-sm">Paste the devotional</p><p className="text-xs text-zinc-500">Paste the complete text. Recognised headings will be separated into their fields automatically. Review everything before saving.</p></div>
+        <Textarea value={pastedText} onChange={(e) => setPastedText(e.target.value)} placeholder={'Title: ...\\nScripture: ...\\nScripture Text: ...\\nTopic: ...\\nBody: ...\\nDeclaration of Faith: ...\\nReflection: ...\\nPrayer: ...\\nDaily Capsule: ...\\nBe Your Brother’s Keeper: ...\\nDaily Bible Reading: ...\\nOther Information: ...'} rows={7} />
+        <Button type="button" variant="outline" disabled={!pastedText.trim()} onClick={() => { setForm((prev) => ({ ...prev, ...parsePastedDevotional(pastedText) })); toast.success('Fields filled. Review before saving.'); }}>Auto-fill devotional fields</Button>
+      </div>
+      <div className="space-y-1.5"><Label htmlFor="d-language">Language *</Label><select id="d-language" value={form.language} onChange={(e) => setForm((prev) => ({ ...prev, language: e.target.value as 'en' | 'yo' }))} className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"><option value="en">English</option><option value="yo">Yorùbá</option></select></div>
       <div className="space-y-1.5">
         <Label htmlFor="d-title">Title *</Label>
         <Input id="d-title" value={form.title} onChange={set('title')} placeholder="Enter devotional title" />
@@ -340,6 +384,7 @@ function ManageDevotionsTab() {
     setEditingId(d.id);
     setEditForm({
       title: d.title || '',
+      language: d.language === 'yo' ? 'yo' : 'en',
       body: d.body || '',
       scripture: d.scripture || '',
       scriptureText: d.scriptureText || '',
@@ -389,6 +434,7 @@ function ManageDevotionsTab() {
       id: editingId,
       data: {
         title: sanitise(editForm.title || ''),
+        language: editForm.language ?? 'en',
         body: sanitise(editForm.body || ''),
         scripture: sanitise(editForm.scripture || '') || undefined,
         scriptureText: sanitise(editForm.scriptureText || '') || undefined,
