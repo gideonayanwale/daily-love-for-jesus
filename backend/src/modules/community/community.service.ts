@@ -1188,6 +1188,12 @@ export class CommunityService {
     const activeWeekResult = await db
       .select({ count: sql<number>`count(distinct ${schema.readingLogs.userId})::int` })
       .from(schema.readingLogs)
+      .innerJoin(schema.groupMembers, and(
+        eq(schema.groupMembers.userId, schema.readingLogs.userId),
+        eq(schema.groupMembers.groupId, groupId),
+        eq(schema.groupMembers.status, 'active'),
+        eq(schema.groupMembers.role, 'student'),
+      ))
       .where(
         and(
           eq(schema.readingLogs.groupId, groupId),
@@ -1214,11 +1220,18 @@ export class CommunityService {
 
     if (latestAssignment && totalStudents > 0) {
       const completedSubs = await db
-        .select({ count: sql<number>`count(*)::int` })
+        .select({ count: sql<number>`count(distinct ${schema.assignmentSubmissions.userId})::int` })
         .from(schema.assignmentSubmissions)
+        .innerJoin(schema.groupMembers, and(
+          eq(schema.groupMembers.userId, schema.assignmentSubmissions.userId),
+          eq(schema.groupMembers.groupId, groupId),
+          eq(schema.groupMembers.status, 'active'),
+          eq(schema.groupMembers.role, 'student'),
+        ))
         .where(
           and(
             eq(schema.assignmentSubmissions.assignmentId, latestAssignment.id),
+            eq(schema.assignmentSubmissions.groupId, groupId),
             eq(schema.assignmentSubmissions.status, 'submitted'),
           ),
         );
