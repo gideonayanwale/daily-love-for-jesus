@@ -13,6 +13,8 @@ export default function BibleChapter() {
 
   const { data: book, isLoading: isBookLoading, isError: bookError, refetch: refetchBook } = trpc.bible.bookById.useQuery({
     id: bNum,
+  }, {
+    enabled: isValidBookId,
   });
 
   const { data: chapters, isLoading: isChaptersLoading, isError: chaptersError, refetch: refetchChapters } = trpc.bible.chapters.useQuery({
