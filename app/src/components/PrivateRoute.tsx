@@ -3,7 +3,7 @@ import { Navigate } from 'react-router';
 import { Loader2 } from 'lucide-react';
 
 export default function PrivateRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading, error } = useAuth();
+  const { isAuthenticated, hasProfile, isLoading, error } = useAuth();
 
   if (isLoading) {
     return (
@@ -13,10 +13,9 @@ export default function PrivateRoute({ children }: { children: React.ReactNode }
     );
   }
 
-  // Fail closed: a valid session and a successfully loaded profile are both
-  // required before rendering private content. Never expose a protected page
-  // while the account/profile API is unavailable.
-  if (!isAuthenticated || error) {
+  // A Supabase session alone is insufficient: the application profile must
+  // load successfully before private content can be rendered.
+  if (!isAuthenticated || !hasProfile || error) {
     return <Navigate to="/" replace />;
   }
 
