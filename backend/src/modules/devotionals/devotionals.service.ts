@@ -20,7 +20,7 @@ export class DevotionalsService {
   constructor(private readonly dbService: DatabaseService) {}
 
   async getToday() {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -50,7 +50,7 @@ export class DevotionalsService {
   }
 
   async getById(id: number) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     const rows = await db
       .select()
       .from(schema.devotionals)
@@ -60,7 +60,7 @@ export class DevotionalsService {
   }
 
   async list(limit: number = 20, offset: number = 0) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
 
     const items = await db
       .select()
@@ -82,7 +82,8 @@ export class DevotionalsService {
   }
 
   async create(dto: CreateDevotionalDto) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getNeonDb();
+    if (!db) throw new Error('Neon content database is unavailable; devotional publishing cannot proceed.');
     const inserted = await db
       .insert(schema.devotionals)
       .values({
