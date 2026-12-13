@@ -9,15 +9,17 @@ export default function BibleChapter() {
   const readerQuery = searchParams.toString();
   const bNum = parseInt(bookNumber ?? '1');
 
-  const { data: book, isError: bookError, refetch: refetchBook } = trpc.bible.bookById.useQuery({
+  const { data: book, isLoading: isBookLoading, isError: bookError, refetch: refetchBook } = trpc.bible.bookById.useQuery({
     id: bNum,
   });
 
-  const { data: chapters, isLoading, isError: chaptersError, refetch: refetchChapters } = trpc.bible.chapters.useQuery({
+  const { data: chapters, isLoading: isChaptersLoading, isError: chaptersError, refetch: refetchChapters } = trpc.bible.chapters.useQuery({
     bookNumber: book?.bookNumber ?? bNum,
   }, {
     enabled: book !== undefined,
   });
+
+  const isLoading = isBookLoading || isChaptersLoading;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -78,6 +80,8 @@ export default function BibleChapter() {
               <button onClick={() => navigate('/bible')} className="rounded-lg border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">Back to Bible</button>
             </div>
           </div>
+        ) : !book ? (
+          <div className="py-10 text-center text-xs text-zinc-500">This Bible book could not be found. <button onClick={() => navigate('/bible')} className="font-semibold text-amber-700 underline">Return to the Bible</button></div>
         ) : chapters && chapters.length > 0 ? (
           <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2.5">
             {chapters.map((chapter) => (
