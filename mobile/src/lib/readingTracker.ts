@@ -1,35 +1,33 @@
 /**
- * Offline-first Reading Activity Tracker for React Native / Expo
- *
- * Features:
- * - Records reading logs locally (AsyncStorage / persistent storage fallback)
- * - Automatically detects network reconnection and dispatches batch sync to /api/tracking/sync
- * - Deduplicates using UUID clientLogId
- * - Race-condition safe: new logs added during a sync flight are never lost
+ * Offline-first, account-scoped reading tracker for React Native / Expo.
+ * Queue entries remain on-device until the authenticated API confirms each batch.
  */
+import { getMobileAuthToken, supabase } from './supabase';
 
 export interface ReadingLogPayload {
-  contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
-  contentType: "bible_chapter" | "devotional" | "reading_assignment";
+  contentId: string;
+  contentType: 'bible_chapter' | 'devotional' | 'reading_assignment';
   bookNumber?: number;
   chapter?: number;
-  timeSpent: number;       // In seconds
-  scrollDepth: number;     // 0-100 percentage
-  completedAt: string;     // ISO timestamp
-  clientLogId: string;     // Unique UUID for idempotency
+  timeSpent: number;
+  scrollDepth: number;
+  completedAt: string;
+  clientLogId: string;
   groupId?: number;
+  /** Local-only ownership key; stripped before sending to the API. */
+  userId: string | null;
 }
 
-const STORAGE_KEY = "@daily_love_offline_reading_queue_v1";
+const STORAGE_KEY = '@daily_love_offline_reading_queue_v2';
+const COMPLETED_PREFIX = '@daily_love_completed_reading_v1';
+const MAX_BATCH_SIZE = 100;
 
-// Safe cross-platform storage adapter
 class StorageAdapter {
-  private memoryCache: Map<string, string> = new Map();
+  private memoryCache = new Map<string, string>();
 
   private getAsyncStorage() {
     try {
-      const mod = require("@react-native-async-storage/async-storage");
-      // Support both CommonJS default and ESM module formats
+      const mod = require('@react-native-async-storage/async-storage');
       return mod?.default ?? mod;
     } catch {
       return null;
@@ -37,38 +35,27 @@ class StorageAdapter {
   }
 
   async getItem(key: string): Promise<string | null> {
-    const AsyncStorage = this.getAsyncStorage();
-    if (AsyncStorage) {
-      try {
-        return await AsyncStorage.getItem(key);
-      } catch {}
+    const asyncStorage = this.getAsyncStorage();
+    if (asyncStorage) {
+      try { return await asyncStorage.getItem(key); } catch {}
     }
-
     try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        return window.localStorage.getItem(key);
-      }
+      if (typeof window !== 'undefined' && window.localStorage) return window.localStorage.getItem(key);
     } catch {}
-
     return this.memoryCache.get(key) ?? null;
   }
 
   async setItem(key: string, value: string): Promise<void> {
-    const AsyncStorage = this.getAsyncStorage();
-    if (AsyncStorage) {
-      try {
-        await AsyncStorage.setItem(key, value);
-        return;
-      } catch {}
+    const asyncStorage = this.getAsyncStorage();
+    if (asyncStorage) {
+      try { await asyncStorage.setItem(key, value); return; } catch {}
     }
-
     try {
-      if (typeof window !== "undefined" && window.localStorage) {
+      if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(key, value);
         return;
       }
     } catch {}
-
     this.memoryCache.set(key, value);
   }
 }
@@ -76,137 +63,129 @@ class StorageAdapter {
 const storage = new StorageAdapter();
 
 function generateClientUuid(): string {
-  return "log_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
+  return `log_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
 }
 
 export class ReadingTrackerService {
   private static isSyncing = false;
 
-  /**
-   * Retrieves the current offline queue of un-synced reading logs.
-   */
-  static async getQueue(): Promise<ReadingLogPayload[]> {
+  static async getQueue(userId?: string): Promise<ReadingLogPayload[]> {
     try {
       const raw = await storage.getItem(STORAGE_KEY);
       if (!raw) return [];
-      return JSON.parse(raw);
-    } catch (err) {
-      console.warn("[ReadingTracker] Failed to read queue:", err);
+      const parsed = JSON.parse(raw) as ReadingLogPayload[];
+      if (!Array.isArray(parsed)) return [];
+      return userId ? parsed.filter((item) => item.userId === userId) : parsed;
+    } catch (error) {
+      console.warn('[ReadingTracker] Failed to read queue:', error);
       return [];
     }
   }
 
-  /**
-   * Records a completed reading event to local offline storage.
-   */
+  static async getCurrentUserQueue(): Promise<ReadingLogPayload[]> {
+    const { data: { session } } = await supabase.auth.getSession();
+    return session?.user.id ? this.getQueue(session.user.id) : [];
+  }
+
+  static async isCompletedForCurrentUser(contentId: string): Promise<boolean> {
+    const { data: { session } } = await supabase.auth.getSession();
+    const userId = session?.user.id;
+    if (!userId) return false;
+    const key = `${COMPLETED_PREFIX}:${userId}:${contentId}`;
+    if (await storage.getItem(key) === 'true') return true;
+    const queue = await this.getQueue(userId);
+    return queue.some((item) => item.contentId === contentId);
+  }
+
   static async recordReading(params: {
     contentId: string;
-    contentType?: "bible_chapter" | "devotional" | "reading_assignment";
+    contentType?: 'bible_chapter' | 'devotional' | 'reading_assignment';
     bookNumber?: number;
     chapter?: number;
     timeSpentSeconds: number;
     scrollDepth?: number;
     groupId?: number;
   }): Promise<ReadingLogPayload> {
-    const queue = await this.getQueue();
-
-    // Prevent immediate duplicate log for the exact same chapter on the same day
-    const today = new Date().toISOString().split("T")[0];
-    const alreadyRecorded = queue.some(
-      (item) => item.contentId === params.contentId && item.completedAt.startsWith(today)
-    );
-
-    if (alreadyRecorded) {
-      const existing = queue.find((i) => i.contentId === params.contentId)!;
-      return existing;
-    }
-
+    const { data: { session } } = await supabase.auth.getSession();
+    const userId = session?.user.id ?? null;
     const payload: ReadingLogPayload = {
       contentId: params.contentId,
-      contentType: params.contentType ?? "bible_chapter",
+      contentType: params.contentType ?? 'bible_chapter',
       bookNumber: params.bookNumber,
       chapter: params.chapter,
       timeSpent: Math.max(1, params.timeSpentSeconds),
-      scrollDepth: params.scrollDepth ?? 100,
+      scrollDepth: Math.min(100, Math.max(0, params.scrollDepth ?? 100)),
       completedAt: new Date().toISOString(),
       clientLogId: generateClientUuid(),
       groupId: params.groupId,
+      userId,
     };
 
-    queue.push(payload);
-    await storage.setItem(STORAGE_KEY, JSON.stringify(queue));
+    // Guest reads stay local to the screen. Never sync them under a later user's token.
+    if (!userId) return payload;
 
-    console.log(`[ReadingTracker] Logged offline event for ${params.contentId}. Queue size: ${queue.length}`);
+    const completionKey = `${COMPLETED_PREFIX}:${userId}:${params.contentId}`;
+    const allQueue = await this.getQueue();
+    const today = new Date().toISOString().split('T')[0];
+    const existing = allQueue.find((item) =>
+      item.userId === userId && item.contentId === params.contentId && item.completedAt.startsWith(today),
+    );
+    if (existing) {
+      await storage.setItem(completionKey, 'true');
+      return existing;
+    }
 
-    // Trigger immediate background sync if network is active
-    this.syncQueue();
-
+    allQueue.push(payload);
+    await storage.setItem(STORAGE_KEY, JSON.stringify(allQueue));
+    await storage.setItem(completionKey, 'true');
+    console.log(`[ReadingTracker] Queued ${params.contentId} for account ${userId}. Queue size: ${allQueue.length}`);
+    void this.syncQueue();
     return payload;
   }
 
-  /**
-   * Flushes the offline queue by batch posting logs to POST /api/tracking/sync.
-   * Race-condition safe: snapshots the synced IDs before the network request,
-   * then only removes those specific items on success — preserving any new logs
-   * that were added while the request was in flight.
-   */
-  static async syncQueue(options?: { apiUrl?: string; authToken?: string }): Promise<{
-    synced: number;
-    remaining: number;
-  }> {
+  static async syncQueue(options?: { apiUrl?: string; authToken?: string }): Promise<{ synced: number; remaining: number }> {
     if (this.isSyncing) {
-      return { synced: 0, remaining: (await this.getQueue()).length };
+      return { synced: 0, remaining: (await this.getCurrentUserQueue()).length };
     }
 
-    const queue = await this.getQueue();
-    if (queue.length === 0) {
-      return { synced: 0, remaining: 0 };
-    }
+    const { data: { session } } = await supabase.auth.getSession();
+    const userId = session?.user.id;
+    const token = options?.authToken ?? session?.access_token ?? await getMobileAuthToken();
+    if (!userId || !token) return { synced: 0, remaining: 0 };
+
+    const queue = await this.getQueue(userId);
+    if (queue.length === 0) return { synced: 0, remaining: 0 };
 
     this.isSyncing = true;
-    const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
-    const token = options?.authToken ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
-
-    // Snapshot the IDs we are about to sync so new items added during the
-    // fetch flight are not accidentally removed from the queue on success.
-    const syncingIds = new Set(queue.map((item) => item.clientLogId));
+    const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000').replace(/\\/$/, '');
+    let synced = 0;
 
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      };
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
+      for (let offset = 0; offset < queue.length; offset += MAX_BATCH_SIZE) {
+        const batch = queue.slice(offset, offset + MAX_BATCH_SIZE);
+        const batchIds = new Set(batch.map((item) => item.clientLogId));
+        const apiLogs = batch.map(({ userId: _localUserId, ...log }) => log);
+        const response = await fetch(`${apiUrl}/api/tracking/sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ logs: apiLogs }),
+        });
+        if (!response.ok) throw new Error(`Sync HTTP ${response.status}`);
+        const result = await response.json() as { success?: boolean; syncedCount?: number; duplicateSkippedCount?: number };
+        if (result.success !== true) throw new Error('The reading service did not confirm synchronization.');
+
+        // Remove only the batch confirmed by the API; preserve new entries and other users' queues.
+        const allCurrent = await this.getQueue();
+        const remainingAll = allCurrent.filter((item) => !batchIds.has(item.clientLogId));
+        await storage.setItem(STORAGE_KEY, JSON.stringify(remainingAll));
+        synced += batch.length;
       }
-
-      const response = await fetch(`${apiUrl}/api/tracking/sync`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ logs: queue }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Sync HTTP ${response.status}`);
-      }
-
-      const result = await response.json();
-      console.log(`[ReadingTracker] Sync succeeded! Synced ${result.syncedCount} records.`);
-
-      // Remove ONLY the items we synced — preserve any new items added during flight
-      const currentQueue = await this.getQueue();
-      const remaining = currentQueue.filter((item) => !syncingIds.has(item.clientLogId));
-      await storage.setItem(STORAGE_KEY, JSON.stringify(remaining));
-
+    } catch (error) {
+      console.warn('[ReadingTracker] Sync deferred; queued records are retained:', error);
+    } finally {
       this.isSyncing = false;
-      return { synced: queue.length, remaining: remaining.length };
-    } catch (err) {
-      console.warn(
-        "[ReadingTracker] Sync failed (device offline or server unreachable). Will retry later:",
-        err
-      );
-      this.isSyncing = false;
-      return { synced: 0, remaining: queue.length };
     }
+
+    return { synced, remaining: (await this.getQueue(userId)).length };
   }
 }
