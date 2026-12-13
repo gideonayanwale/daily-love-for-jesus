@@ -456,6 +456,10 @@ export class CommunityService {
         if (!assignment.length) {
           throw new ForbiddenException('This reading assignment is not available in the selected group.');
         }
+        const expectedContentId = `reading-assignment:${log.assignmentId}:bible:${log.bookNumber}:${log.chapter}`;
+        if (log.contentId !== expectedContentId) {
+          throw new BadRequestException('Reading assignment content does not match the selected passage.');
+        }
       } else if (log.contentType === 'reading_assignment') {
         throw new BadRequestException('A reading assignment ID is required for assignment progress.');
       }
