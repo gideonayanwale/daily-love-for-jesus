@@ -29,3 +29,7 @@
 - Audio and text availability depend on DaBible's server and its CORS/HTTP behavior. The integration must show a clear unavailable/retry state instead of silently switching to unverified third-party mirrors.
 - Do not import or redistribute the DaBible dataset or audio assets into this repository.
 - Keep this integration isolated from authentication, devotional, community, and database schemas.
+
+## Permission checkpoint before production
+
+DaBible's official product page and mobile app listing describe chapter downloads, offline listening, and deleting unwanted downloaded chapters. That confirms the intended end-user workflow in DaBible's own apps; it does not itself grant a third-party app permission to reuse or redistribute the recordings. The public site states all rights reserved, and no explicit audio-content licence was located in the repository. Before enabling this integration for public users, obtain written confirmation from DaBible that direct streaming and user-initiated chapter downloads from their servers are permitted in Daily Love for Jesus. Until then, keep this integration in the draft branch and do not release it.
