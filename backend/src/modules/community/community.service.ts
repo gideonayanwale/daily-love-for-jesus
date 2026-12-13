@@ -4,6 +4,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { ConfigService } from '@nestjs/config';
@@ -459,16 +460,18 @@ export class CommunityService {
         throw new BadRequestException('A reading assignment ID is required for assignment progress.');
       }
 
+      // client_log_id is globally unique in the existing database schema.
+      // Detect cross-account collisions explicitly instead of leaking a database 500.
       const existing = await db
         .select()
         .from(schema.readingLogs)
-        .where(and(
-          eq(schema.readingLogs.userId, userId),
-          eq(schema.readingLogs.clientLogId, log.clientLogId),
-        ))
+        .where(eq(schema.readingLogs.clientLogId, log.clientLogId))
         .limit(1);
 
       if (existing.length > 0) {
+        if (existing[0].userId !== userId) {
+          throw new ConflictException('This reading log identifier has already been used.');
+        }
         skippedDuplicateIds.push(log.clientLogId);
         if (log.assignmentId && log.groupId) {
           await markAssignmentSubmitted(log.assignmentId, log.groupId, completedAt);
