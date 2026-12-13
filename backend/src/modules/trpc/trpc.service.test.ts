@@ -70,7 +70,7 @@ function createContextHarness(options: {
 
   const service = new TrpcService(
     config as unknown as ConfigService,
-    { getDb: () => db } as unknown as DatabaseService,
+    { getDb: () => db, getAccountDb: () => db, getNeonDb: () => null } as unknown as DatabaseService,
     {} as AuthService,
     {} as BibleService,
     {} as HymnsService,
@@ -85,6 +85,14 @@ function createContextHarness(options: {
   };
   serviceWithClient.supabaseAdmin = {
     auth: { getUser: async () => options.auth },
+    from: () => ({
+      insert: async () => ({ error: new Error('Supabase REST fallback unavailable in this test') }),
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: null, error: new Error('Supabase REST fallback unavailable in this test') }),
+        }),
+      }),
+    }),
   };
 
   const request = (headers: Record<string, string> = {}) =>
@@ -112,7 +120,7 @@ const profile: Profile = {
   role: 'user',
 };
 
-test('valid Supabase session provisions a missing Neon profile', async () => {
+test('valid Supabase session provisions a missing Supabase account profile', async () => {
   const harness = createContextHarness({
     auth: { data: { user: authUser }, error: null },
     reads: [[]],
