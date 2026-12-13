@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router'
+import { Routes, Route, Navigate } from 'react-router'
 import { lazy, Suspense } from 'react'
 import AppLayout from './components/AppLayout'
 import AdminRoute from './components/AdminRoute'
@@ -16,13 +16,12 @@ const DevotionalDetail = lazy(() => import('./pages/DevotionalDetail'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Community = lazy(() => import('./pages/Community'))
 const Login = lazy(() => import('./pages/Login'))
-const NotFound = lazy(() => import('./pages/NotFound'))
 const DevotionalAdmin = lazy(() => import('./pages/admin/DevotionalAdmin'))
 
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<AppLayout />}>
+      <Route path="/" element={<AppLayout />} errorElement={<Navigate to="/" replace />}>
         <Route index element={<Suspense fallback={<Loading />}><Home /></Suspense>} />
         <Route
           path="dashboard"
@@ -62,9 +61,9 @@ function App() {
           }
         />
       </Route>
-      <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} />
-      {/* Unknown URLs return visitors to the homepage instead of a dead-end 404 screen. */}
-      <Route path="*" element={<Suspense fallback={<Loading />}><NotFound /></Suspense>} />
+      <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} errorElement={<Navigate to="/" replace />} />
+      {/* Unknown URLs and route render failures return visitors to the homepage. */}
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }
