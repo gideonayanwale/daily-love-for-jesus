@@ -311,7 +311,7 @@ export default function BibleReader() {
 
   // Retry queued events after sign-in, session refresh, or network restoration.
   useEffect(() => {
-    if (!isAuthenticated || !user?.id) return;
+    if (!isAuthenticated || !user?.id || !session?.access_token) return;
     let active = true;
     const flushQueue = () => {
       if (!active) return;
