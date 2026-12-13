@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { getSupabaseAccessToken } from "@/lib/supabase";
+import { useAuth } from "@/hooks/useAuth";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -33,7 +34,11 @@ import {
   getOfflineChapter,
   isTranslationDownloaded,
   markTranslationDownloaded,
+  queueReadingLog,
+  getPendingReadingLogs,
+  deletePendingReadingLogs,
   type OfflineVerse,
+  type ReadingLogSyncItem,
 } from "@/lib/bibleOffline";
 import {
   lookupYorubaAudio,
@@ -57,6 +62,7 @@ export default function BibleReader() {
   }>();
   const navigate = useNavigate();
   const [, setSearchParams] = useSearchParams();
+  const { user, isAuthenticated, session } = useAuth();
   const bNum = parseInt(bookNumber ?? "1");
   const chNum = parseInt(chapter ?? "1");
 
@@ -235,74 +241,116 @@ export default function BibleReader() {
     }
   }, [bNum, chNum, book?.name, bookNum]);
 
-  // Reading tracking & Sunday School accountability
+  // Reading tracking is account-scoped. Authenticated events are queued in IndexedDB
+  // and removed only after the backend confirms successful synchronization.
   const [isChapterCompleted, setIsChapterCompleted] = useState<boolean>(false);
   const readingStartTimeRef = useRef<number>(0);
   const hasTriggeredReadRef = useRef<boolean>(false);
+  const readingProgressKey = user?.id ?? "guest";
 
-  // Reset tracking state whenever the chapter changes (React Router reuses the component)
+  const syncPendingReadingLogs = useCallback(async (): Promise<boolean> => {
+    if (!isAuthenticated || !user?.id) return false;
+    const authToken = await getSupabaseAccessToken();
+    if (!authToken) return false;
+
+    const pendingLogs = await getPendingReadingLogs(user.id);
+    if (pendingLogs.length === 0) return true;
+
+    const response = await fetch("/api/tracking/sync", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ logs: pendingLogs }),
+    });
+    if (!response.ok) {
+      throw new Error(`Reading log sync returned HTTP ${response.status}`);
+    }
+    const result = await response.json() as { success?: boolean };
+    if (!result.success) throw new Error("The reading log service did not confirm synchronization.");
+
+    await deletePendingReadingLogs(user.id, pendingLogs.map((log) => log.clientLogId));
+    return true;
+  }, [isAuthenticated, user?.id, session?.access_token]);
+
+  // Retry queued events after sign-in, session refresh, or network restoration.
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) return;
+    let active = true;
+    const flushQueue = () => {
+      if (!active) return;
+      void syncPendingReadingLogs().catch((error: unknown) => {
+        console.warn("Reading progress remains queued for retry:", error);
+      });
+    };
+    flushQueue();
+    window.addEventListener("online", flushQueue);
+    return () => {
+      active = false;
+      window.removeEventListener("online", flushQueue);
+    };
+  }, [isAuthenticated, user?.id, session?.access_token, syncPendingReadingLogs]);
+
+  // Hydrate completion state for this account and chapter when the route changes.
   useEffect(() => {
     let stored = false;
     try {
-      stored = localStorage.getItem(`chapter_read:${bNum}:${chNum}`) === "true";
+      stored = localStorage.getItem(`chapter_read:${readingProgressKey}:${bookNum}:${chNum}`) === "true";
     } catch {
       // Storage may be unavailable in private browsing.
     }
-    // Hydrate route-specific completion state after the URL changes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsChapterCompleted(stored);
     hasTriggeredReadRef.current = stored;
     readingStartTimeRef.current = Date.now();
-  }, [bNum, chNum]);
+  }, [bookNum, chNum, readingProgressKey]);
 
   const markChapterAsRead = useCallback(async () => {
     if (hasTriggeredReadRef.current || isChapterCompleted) return;
     hasTriggeredReadRef.current = true;
     setIsChapterCompleted(true);
     try {
-      localStorage.setItem(`chapter_read:${bNum}:${chNum}`, "true");
+      localStorage.setItem(`chapter_read:${readingProgressKey}:${bookNum}:${chNum}`, "true");
     } catch {
-      // Local persistence is optional; server sync is attempted below.
+      // Local persistence is optional; authenticated sync is attempted below.
     }
 
-    const timeSpent = Math.max(15, Math.round((Date.now() - readingStartTimeRef.current) / 1000));
-    const contentId = `bible:${bNum}:${chNum}`;
+    // Record observed time and scroll depth rather than inventing completion metrics.
+    const timeSpent = Math.max(0, Math.round((Date.now() - readingStartTimeRef.current) / 1000));
+    const scrollableHeight = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const scrollDepth = scrollableHeight > 0
+      ? Math.min(100, Math.round((window.scrollY / scrollableHeight) * 100))
+      : 100;
 
-    // Attach the Supabase-managed current token so the server can identify the user.
-    const authToken = await getSupabaseAccessToken();
+    // Public/guest reading stays local. Do not send anonymous requests to an auth-only endpoint.
+    if (!isAuthenticated || !user?.id) return;
+
+    const randomId = window.crypto.randomUUID ? window.crypto.randomUUID() : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const log: ReadingLogSyncItem = {
+      contentId: `bible:${bookNum}:${chNum}`,
+      contentType: "bible_chapter",
+      bookNumber: bookNum,
+      chapter: chNum,
+      timeSpent,
+      scrollDepth,
+      completedAt: new Date().toISOString(),
+      clientLogId: `web_${randomId}`,
+    };
 
     try {
-      const res = await fetch("/api/tracking/sync", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(authToken ? { "Authorization": `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify({
-          logs: [
-            {
-              contentId,
-              contentType: "bible_chapter",
-              bookNumber: bookNum,
-              chapter: chNum,
-              timeSpent,
-              scrollDepth: 100,
-              completedAt: new Date().toISOString(),
-              clientLogId: `web_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
-            },
-          ],
-        }),
-      });
-      if (res.ok) {
-        toast.success(`✓ ${book?.name ?? "Chapter"} ${chNum} reading recorded!`);
+      await queueReadingLog(user.id, log);
+      const synced = await syncPendingReadingLogs();
+      if (synced) {
+        toast.success(`${book?.name ?? "Chapter"} ${chNum} reading recorded!`);
       } else {
-        console.warn("Reading log sync returned", res.status);
+        toast.info("Reading progress is saved on this device and will sync after sign-in or reconnection.");
       }
-    } catch (err) {
-      console.warn("Could not sync reading log immediately:", err);
+    } catch (error) {
+      console.warn("Could not queue reading progress for synchronization:", error);
+      toast.error("Reading progress was marked on this device, but could not be queued for account sync.");
     }
-  }, [bNum, chNum, bookNum, isChapterCompleted, book]);
-
+  }, [bookNum, chNum, isChapterCompleted, readingProgressKey, isAuthenticated, user?.id, syncPendingReadingLogs, book]);
   // Scroll listener for 85% depth
   useEffect(() => {
     const onScroll = () => {
