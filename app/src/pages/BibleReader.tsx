@@ -165,6 +165,9 @@ export default function BibleReader() {
   const {
     data: fetchedVerses,
     isLoading: isQueryLoading,
+    isError: isVersesError,
+    error: versesError,
+    refetch: refetchVerses,
   } = trpc.bible.verses.useQuery(
     {
       bookNumber: bookNum,
@@ -920,14 +923,18 @@ export default function BibleReader() {
             <h3 className="text-sm font-bold text-gray-800 mb-1">
               {translation === "DABIBLE_YO" && daBibleError
                 ? "Yorùbá text is temporarily unavailable"
-                : `Chapter not found in ${translationLabel}`}
+                : isVersesError
+                  ? "This translation could not be loaded"
+                  : `Chapter not found in ${translationLabel}`}
             </h3>
             <p className="text-xs text-gray-500 max-w-xs mx-auto mb-4">
               {translation === "DABIBLE_YO" && daBibleError
                 ? "DaBible could not load this chapter. Check your connection and try again, or choose another translation."
-                : "This chapter is not available in the selected translation. Try another version or check your internet connection."}
+                : isVersesError
+                  ? "The Bible service could not retrieve this chapter. Your saved offline copy, if available, remains usable. Please retry."
+                  : "This chapter is not available in the selected translation. Try another version or check your internet connection."}
             </p>
-            {translation === "DABIBLE_YO" && daBibleError && (
+            {translation === "DABIBLE_YO" && daBibleError ? (
               <button
                 onClick={() => {
                   setDaBibleResult(null);
@@ -937,7 +944,11 @@ export default function BibleReader() {
               >
                 Retry Yorùbá text
               </button>
-            )}
+            ) : isVersesError ? (
+              <button onClick={() => void refetchVerses()} className="px-4 py-2 mb-2 border border-amber-300 text-amber-800 rounded-xl text-xs font-semibold hover:bg-amber-50 transition-colors">
+                Retry translation
+              </button>
+            ) : null}
             <button
               onClick={() => handleSelectTranslation("KJV")}
               className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
