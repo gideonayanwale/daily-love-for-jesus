@@ -171,7 +171,7 @@ export default function BibleReader() {
     if (!isBookLoading && book && chNum > book.chapters) {
       navigate(`/bible/${bNum}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`, { replace: true });
     }
-  }, [bNum, chNum, isBookLoading, isBookError, book, navigate]);
+  }, [bNum, chNum, isBookLoading, isBookError, book, navigate, searchParams]);
 
   const bookNum = book?.bookNumber ?? bNum;
 
@@ -307,7 +307,7 @@ export default function BibleReader() {
     } finally {
       isSyncingReadingLogsRef.current = false;
     }
-  }, [isAuthenticated, user?.id, session?.access_token]);
+  }, [isAuthenticated, user?.id]);
 
   // Retry queued events after sign-in, session refresh, or network restoration.
   useEffect(() => {
@@ -396,7 +396,7 @@ export default function BibleReader() {
       console.warn("Could not queue reading progress for synchronization:", error);
       toast.error("Reading progress was marked on this device, but could not be queued for account sync.");
     }
-  }, [bookNum, chNum, isChapterCompleted, readingProgressKey, isAuthenticated, user?.id, syncPendingReadingLogs, book, readingGroupId, readingAssignmentId]);
+  }, [bookNum, chNum, isChapterCompleted, readingProgressKey, isAuthenticated, user, syncPendingReadingLogs, book, readingGroupId, readingAssignmentId]);
   // Scroll listener for 85% depth
   useEffect(() => {
     const onScroll = () => {
