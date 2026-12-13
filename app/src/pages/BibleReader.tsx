@@ -183,14 +183,14 @@ export default function BibleReader() {
       }
     })();
     return () => { active = false; controller.abort(); };
-  }, [translation, bNum, chNum, book?.name, bookNum]);
+  }, [translation, bNum, chNum, book?.name, bookNum, daBibleChapterKey]);
 
   // Load a locally cached chapter without briefly showing the previous chapter's verses.
   useEffect(() => {
     getOfflineChapter(translation, bNum, chNum).then((cached) => {
       setOfflineCache({ key: offlineCacheKey, verses: cached && cached.length > 0 ? cached : null });
     });
-  }, [translation, bNum, chNum]);
+  }, [translation, bNum, chNum, offlineCacheKey]);
 
   const offlineVerses = offlineCache?.key === offlineCacheKey ? offlineCache.verses : null;
   const daBibleVerses = daBibleResult?.key === daBibleChapterKey ? daBibleResult.verses ?? null : null;
