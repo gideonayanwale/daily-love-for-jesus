@@ -104,7 +104,9 @@ export default function BibleReader() {
   const yorubaAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Offline Download State
-  const [isCurrentTranslationDownloaded, setIsCurrentTranslationDownloaded] = useState(false);
+  const [offlineChapterStatus, setOfflineChapterStatus] = useState({ key: "", downloaded: false });
+  const currentOfflineKey = `${translation}:${bNum}:${chNum}`;
+  const isCurrentTranslationDownloaded = offlineChapterStatus.key === currentOfflineKey && offlineChapterStatus.downloaded;
   const [isDownloading, setIsDownloading] = useState(false);
   const [offlineCache, setOfflineCache] = useState<{ key: string; verses: OfflineVerse[] | null } | null>(null);
 
@@ -139,10 +141,10 @@ export default function BibleReader() {
   useEffect(() => {
     let active = true;
     void getOfflineChapter(translation, bNum, chNum).then((cached) => {
-      if (active) setIsCurrentTranslationDownloaded(Boolean(cached?.length));
+      if (active) setOfflineChapterStatus({ key: currentOfflineKey, downloaded: Boolean(cached?.length) });
     });
     return () => { active = false; };
-  }, [translation, bNum, chNum]);
+  }, [translation, bNum, chNum, currentOfflineKey]);
 
   // Load Book metadata
   const { data: book, isLoading: isBookLoading, isError: isBookError } = trpc.bible.bookById.useQuery({
@@ -522,7 +524,7 @@ export default function BibleReader() {
     setIsDownloading(true);
     try {
       await saveOfflineChapter(translation, bNum, chNum, verses as OfflineVerse[]);
-      setIsCurrentTranslationDownloaded(true);
+      setOfflineChapterStatus({ key: currentOfflineKey, downloaded: true });
       toast.success(`${book?.name ?? "Chapter"} ${chNum} saved for offline reading.`);
     } catch {
       toast.error("Could not save this chapter. Check available device storage and try again.");
@@ -534,7 +536,7 @@ export default function BibleReader() {
   const handleDeleteCurrentChapter = async () => {
     try {
       await deleteOfflineChapter(translation, bNum, chNum);
-      setIsCurrentTranslationDownloaded(false);
+      setOfflineChapterStatus({ key: currentOfflineKey, downloaded: false });
       toast.success("The saved chapter was removed from this device.");
     } catch {
       toast.error("Could not remove the saved chapter. Please try again.");
