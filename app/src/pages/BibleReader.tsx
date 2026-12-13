@@ -276,7 +276,7 @@ export default function BibleReader() {
   const readingProgressKey = user?.id ?? "guest";
 
   const syncPendingReadingLogs = useCallback(async (): Promise<boolean> => {
-    if (!isAuthenticated || !user?.id || isSyncingReadingLogsRef.current) return false;
+    if (!isAuthenticated || !user?.id || !navigator.onLine || isSyncingReadingLogsRef.current) return false;
     isSyncingReadingLogsRef.current = true;
     try {
       const authToken = await getSupabaseAccessToken();
@@ -392,7 +392,7 @@ export default function BibleReader() {
       if (synced) {
         toast.success(`${book?.name ?? "Chapter"} ${chNum} reading recorded!`);
       } else {
-        toast.info("Reading progress is saved on this device and will sync after sign-in or reconnection.");
+        toast.info("Reading progress is saved on this device and will sync when your account replication or network connection is ready.");
       }
     } catch (error) {
       console.warn("Could not queue reading progress for synchronization:", error);
