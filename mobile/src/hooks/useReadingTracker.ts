@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { NativeSyntheticEvent, NativeScrollEvent } from "react-native";
+import { AppState, NativeSyntheticEvent, NativeScrollEvent } from "react-native";
+import { supabase } from "../lib/supabase";
 import { ReadingTrackerService } from "../lib/readingTracker";
 
 interface UseReadingTrackerOptions {
@@ -33,15 +34,49 @@ export function useReadingTracker({
     setIsCompleted(false);
     setScrollDepth(0);
 
-    // Refresh pending offline queue count
-    ReadingTrackerService.getQueue().then((q) => {
-      setPendingQueueCount(q.length);
-      const isAlreadyInQueue = q.some((item) => item.contentId === contentId);
-      if (isAlreadyInQueue) {
-        setIsCompleted(true);
-        hasTriggeredRef.current = true;
-      }
+    let active = true;
+    const refreshCurrentUserState = async () => {
+      const [queue, completed] = await Promise.all([
+        ReadingTrackerService.getCurrentUserQueue(),
+        ReadingTrackerService.isCompletedForCurrentUser(contentId),
+      ]);
+      if (!active) return;
+      setPendingQueueCount(queue.length);
+      setIsCompleted(completed);
+      hasTriggeredRef.current = completed;
+    };
+    void refreshCurrentUserState();
+    return () => { active = false; };
+  }, [contentId]);
+
+  // Retry the current account's queue when the app resumes, auth changes, or a deferred profile sync completes.
+  useEffect(() => {
+    let active = true;
+    const syncAndRefresh = async () => {
+      await ReadingTrackerService.syncQueue();
+      const [queue, completed] = await Promise.all([
+        ReadingTrackerService.getCurrentUserQueue(),
+        ReadingTrackerService.isCompletedForCurrentUser(contentId),
+      ]);
+      if (!active) return;
+      setPendingQueueCount(queue.length);
+      setIsCompleted(completed);
+      hasTriggeredRef.current = completed;
+    };
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncAndRefresh();
     });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+      setTimeout(() => { void syncAndRefresh(); }, 0);
+    });
+    const retryInterval = setInterval(() => { void syncAndRefresh(); }, 5 * 60 * 1000);
+    void syncAndRefresh();
+    return () => {
+      active = false;
+      appStateSubscription.remove();
+      subscription.unsubscribe();
+      clearInterval(retryInterval);
+    };
   }, [contentId]);
 
   /**
@@ -67,7 +102,7 @@ export function useReadingTracker({
         groupId,
       });
 
-      const queue = await ReadingTrackerService.getQueue();
+      const queue = await ReadingTrackerService.getCurrentUserQueue();
       setPendingQueueCount(queue.length);
 
       if (onReadCompleted) {
