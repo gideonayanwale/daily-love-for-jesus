@@ -10,6 +10,10 @@ import { TrpcService } from './modules/trpc/trpc.service';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import { createHmac } from 'node:crypto';
+import * as cookie from 'cookie';
+import { DatabaseService } from './database/database.service';
+import { auditLogs } from '@db/schema';
 
 let cachedServer: express.Express | null = null;
 
@@ -24,8 +28,6 @@ export async function createApp(): Promise<{ app: NestExpressApplication; expres
     new ExpressAdapter(expressApp),
     { bodyParser: false },
   );
-  // Mount tRPC directly on Express; Nest's Express 5 route matcher calls the deprecated app.router getter.
-  expressApp.use('/api/trpc', app.get(TrpcService).getExpressMiddleware());
   const configService = app.get(ConfigService);
 
   // Global filters & pipes
@@ -97,6 +99,86 @@ export async function createApp(): Promise<{ app: NestExpressApplication; expres
   });
 
   if (isProduction) app.set('trust proxy', 1);
+
+  // Anonymous page analytics must run in the NestJS production entrypoint.
+  // The legacy Hono middleware is not part of the Vercel multi-service runtime.
+  const databaseService = app.get(DatabaseService);
+  const analyticsSecret = configService.get<string>('security.appSecret') || '';
+  const recentAnonymousVisits = new Map<string, number>();
+  const anonymousVisitWindowMs = 60_000;
+  const anonymousVisitMaxEntries = 20_000;
+
+  expressApp.use((req, _res, next) => {
+    if (req.method !== 'GET') return next();
+
+    const authorization = req.headers.authorization || '';
+    const cookies = cookie.parse(req.headers.cookie || '');
+    const hasToken =
+      authorization.toLowerCase().startsWith('bearer ') ||
+      Boolean(cookies['sb-access-token']) ||
+      Boolean(cookies['daily_love_token']);
+    const hasConsent = req.headers['x-analytics-consent'] === 'granted';
+    const rawSessionId = req.headers['x-anonymous-session'];
+    const sessionId = typeof rawSessionId === 'string' && /^[0-9a-f-]{36}$/i.test(rawSessionId)
+      ? rawSessionId
+      : null;
+
+    if (!hasToken && hasConsent && sessionId && analyticsSecret) {
+      const ip = req.ip || req.socket.remoteAddress || null;
+      const rawClientPath = req.headers['x-client-path'];
+      const clientPath = (typeof rawClientPath === 'string' ? rawClientPath : '').split('?')[0];
+      const requestPath = req.path || '/';
+      const pagePath = /^\\/[a-zA-Z0-9/_-]{0,99}$/.test(clientPath) ? clientPath : requestPath;
+      const isStaticAsset =
+        pagePath.startsWith('/assets/') ||
+        pagePath.startsWith('/_next/') ||
+        /\\.(js|css|ico|png|jpg|jpeg|woff|woff2|map)$/i.test(pagePath);
+
+      if (!isStaticAsset) {
+        const rateKey = `${ip ?? 'unknown'}:${pagePath}`;
+        const now = Date.now();
+        const previousVisit = recentAnonymousVisits.get(rateKey);
+        if (previousVisit === undefined || now - previousVisit >= anonymousVisitWindowMs) {
+          if (recentAnonymousVisits.size >= anonymousVisitMaxEntries) {
+            for (const [key, timestamp] of recentAnonymousVisits) {
+              if (now - timestamp >= anonymousVisitWindowMs) recentAnonymousVisits.delete(key);
+              if (recentAnonymousVisits.size < anonymousVisitMaxEntries) break;
+            }
+            if (recentAnonymousVisits.size >= anonymousVisitMaxEntries) {
+              const oldestKey = recentAnonymousVisits.keys().next().value;
+              if (oldestKey !== undefined) recentAnonymousVisits.delete(oldestKey);
+            }
+          }
+          recentAnonymousVisits.set(rateKey, now);
+          const visitorHash = ip
+            ? createHmac('sha256', analyticsSecret).update(ip).digest('hex').slice(0, 40)
+            : null;
+          const userAgent = typeof req.headers['user-agent'] === 'string'
+            ? req.headers['user-agent'].slice(0, 1000)
+            : null;
+
+          void (async () => {
+            await databaseService.getDb().insert(auditLogs).values({
+              action: 'anonymous_visit',
+              resourceType: 'page',
+              resourceId: pagePath,
+              actorId: null,
+              ipAddress: visitorHash,
+              userAgent,
+              metadata: { method: 'GET', timestamp: new Date().toISOString(), sessionId, consentVersion: 'v1' },
+            });
+          })().catch((error: unknown) => {
+            console.error('[anonymous-tracking] Failed to log visit:', error);
+          });
+        }
+      }
+    }
+    return next();
+  });
+
+  // Mount tRPC directly on Express after analytics middleware so opted-in guest GETs are recorded.
+  // Nest's Express 5 route matcher calls the deprecated app.router getter.
+  expressApp.use('/api/trpc', app.get(TrpcService).getExpressMiddleware());
 
   // Swagger OpenAPI Documentation
   const swaggerConfig = new DocumentBuilder()
