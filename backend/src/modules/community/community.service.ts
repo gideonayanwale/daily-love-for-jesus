@@ -365,6 +365,40 @@ export class CommunityService {
     const syncedIds: string[] = [];
     const skippedDuplicateIds: string[] = [];
 
+    const markBibleProgress = async (bookNumber: number, chapter: number, completedAt: Date) => {
+      const books = await db
+        .select({ id: schema.bibleBooks.id })
+        .from(schema.bibleBooks)
+        .where(eq(schema.bibleBooks.bookNumber, bookNumber))
+        .limit(1);
+      if (!books[0]) throw new BadRequestException('The Bible book for this reading record does not exist.');
+
+      const progressWhere = and(
+        eq(schema.userReadingProgress.userId, userId),
+        eq(schema.userReadingProgress.bookId, books[0].id),
+        eq(schema.userReadingProgress.chapter, chapter),
+      );
+      const existingProgress = await db
+        .select({ id: schema.userReadingProgress.id })
+        .from(schema.userReadingProgress)
+        .where(progressWhere);
+
+      if (existingProgress.length > 0) {
+        await db.update(schema.userReadingProgress)
+          .set({ completed: true, updatedAt: completedAt })
+          .where(progressWhere);
+      } else {
+        await db.insert(schema.userReadingProgress).values({
+          userId,
+          bookId: books[0].id,
+          chapter,
+          lastVerse: 0,
+          completed: true,
+          updatedAt: completedAt,
+        });
+      }
+    };
+
     const markAssignmentSubmitted = async (assignmentId: number, groupId: number, completedAt: Date) => {
       const existing = await db
         .select()
@@ -477,6 +511,9 @@ export class CommunityService {
           throw new ConflictException('This reading log identifier has already been used.');
         }
         skippedDuplicateIds.push(log.clientLogId);
+        if (log.bookNumber !== undefined && log.chapter !== undefined) {
+          await markBibleProgress(log.bookNumber, log.chapter, completedAt);
+        }
         if (log.assignmentId && log.groupId) {
           await markAssignmentSubmitted(log.assignmentId, log.groupId, completedAt);
         }
@@ -497,6 +534,9 @@ export class CommunityService {
         syncedAt: new Date(),
       });
 
+      if (log.bookNumber !== undefined && log.chapter !== undefined) {
+        await markBibleProgress(log.bookNumber, log.chapter, completedAt);
+      }
       if (log.assignmentId && log.groupId) {
         await markAssignmentSubmitted(log.assignmentId, log.groupId, completedAt);
       }
