@@ -93,40 +93,48 @@ const EMPTY_FORM: DevotionForm = {
 
 function parsePastedDevotional(raw: string): Partial<DevotionForm> {
   const aliases: Record<string, keyof DevotionForm> = {
-    title: 'title', subject: 'title', scripture: 'scripture', 'scripture reference': 'scripture',
-    'scripture text': 'scriptureText', 'bible text': 'scriptureText', topic: 'topic', theme: 'topic',
-    body: 'body', message: 'body', devotional: 'body', 'devotional body': 'body',
+    topic: 'topic', theme: 'topic', 'àkòrí': 'topic',
     'declaration of faith': 'declarationOfFaith', declaration: 'declarationOfFaith',
-    reflection: 'reflection', meditation: 'reflection', prayer: 'prayer', 'let us pray': 'prayer',
     'daily capsule': 'dailyCapsule', "be your brother's keeper": 'brothersKeeper', 'brothers keeper': 'brothersKeeper',
-    'daily bible reading': 'dailyBibleReading', 'other information': 'otherInfo', 'other info': 'otherInfo',
+    'daily bible reading': 'dailyBibleReading', 'other info': 'otherInfo', 'other information': 'otherInfo',
+    prayer: 'prayer', 'let us pray': 'prayer', 'àdúrà': 'prayer',
+    reflection: 'reflection', meditation: 'reflection', 'ìrònú': 'reflection',
+    scripture: 'scripture', 'scripture reference': 'scripture', 'ẹsẹ bibeli': 'scripture',
+    'scripture text': 'scriptureText', 'bible text': 'scriptureText',
     author: 'author', minister: 'author',
   };
   const result: Partial<DevotionForm> = {};
   const lines = raw.replace(/\r/g, '').split('\n');
-  let current: keyof DevotionForm | null = null;
+  const first = lines.findIndex((line) => line.trim());
+  if (first < 0) return result;
+  const firstLine = lines[first].trim();
+  const titleMatch = firstLine.match(/^title\s*[:：]\s*(.*)$/i);
+  result.title = (titleMatch?.[1] || firstLine).trim().slice(0, 500);
   const sections: Partial<Record<keyof DevotionForm, string[]>> = {};
-  const unlabelled: string[] = [];
-  for (const line of lines) {
+  let current: keyof DevotionForm = 'body';
+  let beforeFirstMarker: string[] = [];
+  let foundMarker = false;
+  for (const line of lines.slice(first + 1)) {
     const match = line.match(/^\s*([^:：]{2,50})\s*[:：]\s*(.*)$/);
-    const field = match?.[1].trim().toLowerCase();
-    const target = field ? aliases[field] : undefined;
+    const label = match?.[1].trim().toLowerCase();
+    const target = label ? aliases[label] : undefined;
     if (target) {
+      foundMarker = true;
       current = target;
       sections[target] ??= [];
       if (match?.[2]) sections[target]!.push(match[2]);
-    } else if (current) {
+    } else if (!foundMarker) {
+      beforeFirstMarker.push(line);
+    } else {
       sections[current]!.push(line);
-    } else if (line.trim()) {
-      unlabelled.push(line);
     }
   }
+  const body = beforeFirstMarker.join('\n').trim();
+  if (body) result.body = body;
   for (const [field, values] of Object.entries(sections)) {
     const value = values?.join('\n').trim();
     if (value) (result as Record<string, string>)[field] = value;
   }
-  if (!result.title && unlabelled.length) result.title = unlabelled.shift()!.slice(0, 500);
-  if (!result.body) result.body = unlabelled.join('\n').trim();
   return result;
 }
 
