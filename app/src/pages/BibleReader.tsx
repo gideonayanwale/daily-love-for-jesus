@@ -150,6 +150,8 @@ export default function BibleReader() {
   // Load Book metadata
   const { data: book, isLoading: isBookLoading, isError: isBookError } = trpc.bible.bookById.useQuery({
     id: bNum,
+  }, {
+    enabled: Number.isSafeInteger(bNum) && bNum >= 1 && bNum <= 66,
   });
 
   // The URL param holds the book PK (id). Once loaded, use the actual bookNumber
@@ -174,6 +176,8 @@ export default function BibleReader() {
   // Load chapters for book
   const { data: chaptersList } = trpc.bible.chapters.useQuery({
     bookNumber: bookNum,
+  }, {
+    enabled: Number.isSafeInteger(bookNum) && bookNum >= 1 && bookNum <= 66,
   });
 
   // Load Verses from tRPC (which queries local DB or Bolls Life API)
@@ -191,7 +195,7 @@ export default function BibleReader() {
     {
       retry: 1,
       staleTime: 1000 * 60 * 30, // 30 minutes
-      enabled: translation !== "DABIBLE_YO",
+      enabled: translation !== "DABIBLE_YO" && Number.isSafeInteger(bookNum) && bookNum >= 1 && bookNum <= 66 && Number.isSafeInteger(chNum) && chNum >= 1 && chNum <= 150,
     }
   );
 
