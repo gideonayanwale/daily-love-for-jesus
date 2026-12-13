@@ -166,7 +166,6 @@ export default function BibleReader() {
     data: fetchedVerses,
     isLoading: isQueryLoading,
     isError: isVersesError,
-    error: versesError,
     refetch: refetchVerses,
   } = trpc.bible.verses.useQuery(
     {
