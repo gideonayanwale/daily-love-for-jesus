@@ -15,9 +15,9 @@ interface TranslationSelectorModalProps {
   onClose: () => void;
   currentTranslation: string;
   onSelectTranslation: (translation: string) => void;
-  onStartDownload?: (translation: string) => void;
+  onStartDownload?: () => void;
   currentChapterDownloaded: boolean;
-  onDeleteCurrentChapter?: (translation: string) => void;
+  onDeleteCurrentChapter?: () => void;
 }
 
 export function TranslationSelectorModal({
@@ -71,9 +71,9 @@ export function TranslationSelectorModal({
     return true;
   });
 
-  const handleDeleteOffline = (e: React.MouseEvent, shortName: string) => {
+  const handleDeleteOffline = (e: React.MouseEvent) => {
     e.stopPropagation();
-    onDeleteCurrentChapter?.(shortName);
+    onDeleteCurrentChapter?.();
   };
 
   return (
@@ -198,17 +198,17 @@ export function TranslationSelectorModal({
                     {isDownloaded ? (
                       <button
                         title="Delete saved chapter"
-                        onClick={(e) => handleDeleteOffline(e, item.shortName)}
+                        onClick={(e) => handleDeleteOffline(e)}
                         className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                    ) : item.shortName.toUpperCase() !== "DABIBLE_YO" && onStartDownload ? (
+                    ) : isSelected && item.shortName.toUpperCase() !== "DABIBLE_YO" && onStartDownload ? (
                       <button
                         title="Save this chapter for offline reading"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onStartDownload(item.shortName);
+                          onStartDownload();
                         }}
                         className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
                       >
@@ -231,7 +231,7 @@ export function TranslationSelectorModal({
         {/* Footer */}
         <div className="p-3 bg-gray-50 border-t border-gray-100 text-center">
           <p className="text-[11px] text-gray-500">
-            Save individual chapters for offline reading. DaBible Yorùbá text streams online; audio can be saved by chapter.
+            Select a translation to save the current chapter offline. DaBible Yorùbá text streams online; audio can be saved by chapter.
           </p>
         </div>
       </DialogContent>
