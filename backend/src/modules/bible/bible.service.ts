@@ -155,6 +155,9 @@ export class BibleService {
 
   async getChapter(translation: string, bookNumber: number, chapter: number): Promise<VerseResult[]> {
     const normTranslation = (translation || 'KJV').toUpperCase();
+    if (normTranslation === 'DABIBLE_YO') {
+      return this.getDaBibleYorubaChapter(bookNumber, chapter);
+    }
 
     // If KJV, check local DB first
     if (normTranslation === 'KJV') {
@@ -355,6 +358,9 @@ export class BibleService {
 
   async search(translation: string, query: string): Promise<VerseResult[]> {
     const normTranslation = (translation || 'KJV').toUpperCase();
+    if (normTranslation === 'DABIBLE_YO') {
+      throw new BadRequestException('Full-text search is not currently available for DaBible Yorùbá.');
+    }
 
     if (normTranslation === 'KJV') {
       try {
