@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
 const STORAGE_PREFIX = '@dailylove_dabible_audio:';
-const AUDIO_DIRECTORY = `${FileSystem.documentDirectory ?? ''}dabible-audio/`;
+const AUDIO_DIRECTORY = FileSystem.documentDirectory ? `${FileSystem.documentDirectory}dabible-audio/` : null;
 const BOOK_OVERRIDES: Record<string, string> = {
   'Song of Solomon': 'Songs_Of_Solomon',
   'Songs of Solomon': 'Songs_Of_Solomon',
@@ -30,10 +30,12 @@ export function getDaBibleAudioUrl(bookName: string, chapter: number): string {
 }
 
 function localFileUri(bookNumber: number, chapter: number): string {
+  if (!AUDIO_DIRECTORY) throw new Error('Device application storage is unavailable.');
   return `${AUDIO_DIRECTORY}${bookNumber}_${String(chapter).padStart(3, '0')}.mp3`;
 }
 
 async function ensureDirectory(): Promise<void> {
+  if (!AUDIO_DIRECTORY) throw new Error('Device application storage is unavailable.');
   const info = await FileSystem.getInfoAsync(AUDIO_DIRECTORY);
   if (!info.exists) await FileSystem.makeDirectoryAsync(AUDIO_DIRECTORY, { intermediates: true });
 }
