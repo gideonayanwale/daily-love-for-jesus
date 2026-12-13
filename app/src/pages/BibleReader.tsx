@@ -61,10 +61,17 @@ export default function BibleReader() {
     chapter: string;
   }>();
   const navigate = useNavigate();
-  const [, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, isAuthenticated, session } = useAuth();
   const bNum = parseInt(bookNumber ?? "1");
   const chNum = parseInt(chapter ?? "1");
+  const groupIdValue = Number(searchParams.get("groupId"));
+  const assignmentIdValue = Number(searchParams.get("assignmentId"));
+  const readingGroupId = Number.isSafeInteger(groupIdValue) && groupIdValue > 0 ? groupIdValue : undefined;
+  const readingAssignmentId =
+    readingGroupId && Number.isSafeInteger(assignmentIdValue) && assignmentIdValue > 0
+      ? assignmentIdValue
+      : undefined;
 
   // Translation State
   const [translation, setTranslation] = useState<string>(() => {
@@ -334,14 +341,18 @@ export default function BibleReader() {
 
     const randomId = window.crypto.randomUUID ? window.crypto.randomUUID() : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     const log: ReadingLogSyncItem = {
-      contentId: `bible:${bookNum}:${chNum}`,
-      contentType: "bible_chapter",
+      contentId: readingAssignmentId
+        ? `reading-assignment:${readingAssignmentId}:bible:${bookNum}:${chNum}`
+        : `bible:${bookNum}:${chNum}`,
+      contentType: readingAssignmentId ? "reading_assignment" : "bible_chapter",
       bookNumber: bookNum,
       chapter: chNum,
       timeSpent,
       scrollDepth,
       completedAt: new Date().toISOString(),
       clientLogId: `web_${randomId}`,
+      ...(readingGroupId ? { groupId: readingGroupId } : {}),
+      ...(readingAssignmentId ? { assignmentId: readingAssignmentId } : {}),
     };
 
     try {
@@ -356,7 +367,7 @@ export default function BibleReader() {
       console.warn("Could not queue reading progress for synchronization:", error);
       toast.error("Reading progress was marked on this device, but could not be queued for account sync.");
     }
-  }, [bookNum, chNum, isChapterCompleted, readingProgressKey, isAuthenticated, user?.id, syncPendingReadingLogs, book]);
+  }, [bookNum, chNum, isChapterCompleted, readingProgressKey, isAuthenticated, user?.id, syncPendingReadingLogs, book, readingGroupId, readingAssignmentId]);
   // Scroll listener for 85% depth
   useEffect(() => {
     const onScroll = () => {
@@ -549,7 +560,7 @@ export default function BibleReader() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
-              onClick={() => navigate(`/bible/${bNum}`)}
+              onClick={() => navigate(`/bible/${bNum}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`)}
               className="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors text-zinc-700 dark:text-zinc-300"
               title="Back to chapters"
             >
@@ -923,7 +934,7 @@ export default function BibleReader() {
         <div className="flex items-center justify-between pt-8 pb-6 border-t border-gray-100 mt-8">
           {hasPrevChapter ? (
             <button
-              onClick={() => navigate(`/bible/${bNum}/${chNum - 1}`)}
+              onClick={() => navigate(`/bible/${bNum}/${chNum - 1}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`)}
               className="flex items-center gap-1.5 px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors shadow-xs"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -935,7 +946,7 @@ export default function BibleReader() {
 
           {hasNextChapter ? (
             <button
-              onClick={() => navigate(`/bible/${bNum}/${chNum + 1}`)}
+              onClick={() => navigate(`/bible/${bNum}/${chNum + 1}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`)}
               className="flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold transition-colors shadow-sm"
             >
               Chapter {chNum + 1}
