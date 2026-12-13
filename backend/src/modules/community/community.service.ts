@@ -444,6 +444,10 @@ export class CommunityService {
       if (log.contentType !== undefined && !['bible_chapter', 'devotional', 'reading_assignment'].includes(log.contentType)) {
         throw new BadRequestException('Reading log content type is invalid.');
       }
+      const contentType = log.contentType ?? 'bible_chapter';
+      if (contentType === 'bible_chapter' && (log.bookNumber === undefined || log.chapter === undefined)) {
+        throw new BadRequestException('Bible reading logs must include a book and chapter.');
+      }
       if (log.bookNumber !== undefined && (!Number.isSafeInteger(log.bookNumber) || log.bookNumber < 1 || log.bookNumber > 66)) {
         throw new BadRequestException('Reading log book number is invalid.');
       }
@@ -519,7 +523,7 @@ export class CommunityService {
           throw new ConflictException('This reading log identifier has already been used.');
         }
         skippedDuplicateIds.push(log.clientLogId);
-        if (log.bookNumber !== undefined && log.chapter !== undefined) {
+        if ((contentType === 'bible_chapter' || contentType === 'reading_assignment') && log.bookNumber !== undefined && log.chapter !== undefined) {
           await markBibleProgress(log.bookNumber, log.chapter, completedAt);
         }
         if (log.assignmentId && log.groupId) {
@@ -542,7 +546,7 @@ export class CommunityService {
         syncedAt: new Date(),
       });
 
-      if (log.bookNumber !== undefined && log.chapter !== undefined) {
+      if ((contentType === 'bible_chapter' || contentType === 'reading_assignment') && log.bookNumber !== undefined && log.chapter !== undefined) {
         await markBibleProgress(log.bookNumber, log.chapter, completedAt);
       }
       if (log.assignmentId && log.groupId) {
