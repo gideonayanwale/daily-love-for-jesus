@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 export interface SyncResult {
   tableName: string;
@@ -35,8 +35,8 @@ export class SyncService {
     this.running = true;
     try {
       const users = await this.syncUsersToNeon();
-      const devotionals = await this.syncPublishedDevotionalsToSupabase();
-      return [users, devotionals];
+      const content = await this.syncPublicContentToSupabase();
+      return [users, ...content];
     } finally {
       this.running = false;
     }
@@ -77,34 +77,81 @@ export class SyncService {
     return { tableName: 'users', direction: 'supabase→neon', rowsSynced, durationMs: Date.now() - started, errors };
   }
 
-  private async syncPublishedDevotionalsToSupabase(): Promise<SyncResult> {
-    const started = Date.now();
-    let rowsSynced = 0;
-    const errors: string[] = [];
+  private async syncPublicContentToSupabase(): Promise<SyncResult[]> {
     const source = this.dbService.getNeonDb();
     const target = this.dbService.getSupabaseDb();
     if (!source || !target) {
-      return { tableName: 'devotionals', direction: 'neon→supabase', rowsSynced, durationMs: Date.now() - started, errors: ['Both content databases must be configured.'] };
+      return ['bible_books', 'bible_verses', 'hymns', 'devotionals'].map((tableName) => ({
+        tableName, direction: 'neon→supabase', rowsSynced: 0, durationMs: 0,
+        errors: ['Both content databases must be configured.'],
+      }));
     }
-    try {
-      const rows = await source.select().from(schema.devotionals)
-        .where(eq(schema.devotionals.isPublished, true)).limit(5000);
-      for (const row of rows) {
-        await target.insert(schema.devotionals).values(row).onConflictDoUpdate({
-          target: schema.devotionals.id,
-          set: {
-            title: row.title, scripture: row.scripture, scriptureText: row.scriptureText,
-            body: row.body, reflection: row.reflection, prayer: row.prayer,
-            author: row.author, source: row.source, devotionalDate: row.devotionalDate,
-            isPublished: row.isPublished, updatedAt: row.updatedAt,
-          },
-        });
-        rowsSynced += 1;
+
+    const results: SyncResult[] = [];
+    const replicate = async (tableName: string, load: () => Promise<any[]>, write: (batch: any[]) => Promise<void>) => {
+      const started = Date.now();
+      let rowsSynced = 0;
+      const errors: string[] = [];
+      try {
+        const rows = await load();
+        for (let offset = 0; offset < rows.length; offset += 500) {
+          const batch = rows.slice(offset, offset + 500);
+          await write(batch);
+          rowsSynced += batch.length;
+        }
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : 'Unknown replication error');
+        this.logger.error(`Neon-to-Supabase ${tableName} replication failed`, error instanceof Error ? error.stack : undefined);
       }
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : 'Unknown devotional synchronization error');
-      this.logger.error('Neon-to-Supabase devotional replication failed', error instanceof Error ? error.stack : undefined);
-    }
-    return { tableName: 'devotionals', direction: 'neon→supabase', rowsSynced, durationMs: Date.now() - started, errors };
+      results.push({ tableName, direction: 'neon→supabase', rowsSynced, durationMs: Date.now() - started, errors });
+    };
+
+    await replicate('bible_books',
+      () => source.select().from(schema.bibleBooks).limit(100),
+      (batch) => target.insert(schema.bibleBooks).values(batch).onConflictDoUpdate({
+        target: schema.bibleBooks.id,
+        set: {
+          bookNumber: sql`excluded.book_number`, name: sql`excluded.name`,
+          shortName: sql`excluded.short_name`, testament: sql`excluded.testament`,
+          genre: sql`excluded.genre`, chapters: sql`excluded.chapters`, order: sql`excluded."order"`,
+        },
+      }));
+    await replicate('bible_verses',
+      () => source.select().from(schema.bibleVerses).limit(50000),
+      (batch) => target.insert(schema.bibleVerses).values(batch).onConflictDoUpdate({
+        target: schema.bibleVerses.id,
+        set: {
+          bookId: sql`excluded.book_id`, bookNumber: sql`excluded.book_number`,
+          chapter: sql`excluded.chapter`, verse: sql`excluded.verse`, text: sql`excluded.text`,
+        },
+      }));
+    await replicate('hymns',
+      () => source.select().from(schema.hymns).limit(10000),
+      (batch) => target.insert(schema.hymns).values(batch).onConflictDoUpdate({
+        target: schema.hymns.id,
+        set: {
+          hymnNumber: sql`excluded.hymn_number`, title: sql`excluded.title`,
+          author: sql`excluded.author`, composer: sql`excluded.composer`,
+          meter: sql`excluded.meter`, key: sql`excluded.key`,
+          stanzas: sql`excluded.stanzas`, chorus: sql`excluded.chorus`,
+          category: sql`excluded.category`,
+        },
+      }));
+    await replicate('devotionals',
+      () => source.select().from(schema.devotionals).where(eq(schema.devotionals.isPublished, true)).limit(5000),
+      (batch) => target.insert(schema.devotionals).values(batch).onConflictDoUpdate({
+        target: schema.devotionals.id,
+        set: {
+          title: sql`excluded.title`, scripture: sql`excluded.scripture`,
+          scriptureText: sql`excluded.scripture_text`, body: sql`excluded.body`,
+          reflection: sql`excluded.reflection`, prayer: sql`excluded.prayer`,
+          author: sql`excluded.author`, source: sql`excluded.source`,
+          devotionalDate: sql`excluded.devotional_date`, isPublished: sql`excluded.is_published`,
+          updatedAt: sql`excluded.updated_at`,
+        },
+      }));
+    return results;
   }
+
+
 }
