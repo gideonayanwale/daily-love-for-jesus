@@ -7,7 +7,6 @@ export default function Bible() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'old' | 'new'>('all');
-  const [bibleLanguage, setBibleLanguage] = useState<'en' | 'yo'>('en');
 
   const { data: books, isLoading } = trpc.bible.books.useQuery();
 
@@ -51,18 +50,6 @@ export default function Bible() {
             className="w-full pl-10 pr-4 py-2 bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
           />
         </div>
-      </div>
-
-      {/* Choose a distinct English or Yorùbá Bible reading view. */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <button type="button" onClick={() => setBibleLanguage('en')} className={`rounded-2xl border p-4 text-left transition-colors ${bibleLanguage === 'en' ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0c0c0f]'}`}>
-          <span className="block text-sm font-bold text-zinc-950 dark:text-zinc-50">English Bible</span>
-          <span className="block mt-1 text-xs text-zinc-500 dark:text-zinc-400">Read the existing English translations.</span>
-        </button>
-        <button type="button" onClick={() => setBibleLanguage('yo')} className={`rounded-2xl border p-4 text-left transition-colors ${bibleLanguage === 'yo' ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0c0c0f]'}`}>
-          <span className="block text-sm font-bold text-zinc-950 dark:text-zinc-50">Bíbélì Yorùbá</span>
-          <span className="block mt-1 text-xs text-zinc-500 dark:text-zinc-400">Read Yorùbá chapters served directly by DaBible.</span>
-        </button>
       </div>
 
       {/* ── Testament Filter Tabs ───────────────────────────────────────────── */}
@@ -114,7 +101,7 @@ export default function Bible() {
           {filteredBooks.map((book) => (
             <div
               key={book.id}
-              onClick={() => navigate(`/bible/${book.id}?language=${bibleLanguage}`)}
+              onClick={() => navigate(`/bible/${book.id}`)}
               className="bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 hover:border-amber-400 dark:hover:border-amber-600 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all cursor-pointer group flex items-center justify-between"
             >
               <div className="flex items-center gap-3">
