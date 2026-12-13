@@ -232,16 +232,19 @@ export default function BibleReader() {
   // When remote verses arrive, auto-cache to IndexedDB
   useEffect(() => {
     if (fetchedVerses && fetchedVerses.length > 0) {
-      void saveOfflineChapter(translation, bNum, chNum, fetchedVerses as OfflineVerse[]).catch((error) => console.warn("Could not cache Bible chapter:", error));
+      void saveOfflineChapter(translation, bNum, chNum, fetchedVerses as OfflineVerse[])
+        .then(() => setOfflineChapterStatus({ key: currentOfflineKey, downloaded: true }))
+        .catch((error) => console.warn("Could not cache Bible chapter:", error));
     }
-  }, [fetchedVerses, translation, bNum, chNum]);
+  }, [fetchedVerses, translation, bNum, chNum, currentOfflineKey]);
 
   useEffect(() => {
     if (translation === "DABIBLE_YO" && daBibleFetchedVerses?.length) {
       void saveOfflineChapter("DABIBLE_YO", bNum, chNum, daBibleFetchedVerses as OfflineVerse[])
+        .then(() => setOfflineChapterStatus({ key: currentOfflineKey, downloaded: true }))
         .catch((error) => console.warn("Could not cache DaBible Yorùbá chapter:", error));
     }
-  }, [daBibleFetchedVerses, translation, bNum, chNum]);
+  }, [daBibleFetchedVerses, translation, bNum, chNum, currentOfflineKey]);
 
   const verses = translation === "DABIBLE_YO" ? daBibleVerses ?? offlineVerses : fetchedVerses ?? offlineVerses;
   const isLoading = isBookLoading || (translation === "DABIBLE_YO" ? isDaBibleLoading && !offlineVerses : isQueryLoading && !offlineVerses);
