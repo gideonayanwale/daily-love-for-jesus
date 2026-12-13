@@ -15,6 +15,13 @@
       "when": 1795626519182,
       "tag": "0001_acoustic_pyro",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797169000000,
+      "tag": "0004_devotional_languages",
+      "breakpoints": true
     }
   ]
 }
