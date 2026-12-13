@@ -163,7 +163,7 @@ export function TranslationSelectorModal({
             filtered.map((item) => {
               const isSelected =
                 item.shortName.toUpperCase() === currentTranslation.toUpperCase();
-              const isDownloaded = downloadedSet.has(item.shortName.toUpperCase());
+              const isDownloaded = item.shortName.toUpperCase() !== "DABIBLE_YO" && downloadedSet.has(item.shortName.toUpperCase());
 
               return (
                 <div
@@ -215,8 +215,7 @@ export function TranslationSelectorModal({
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                    ) : (
-                      onStartDownload && (
+                    ) : item.shortName.toUpperCase() !== "DABIBLE_YO" && onStartDownload && (
                         <button
                           title="Download for 100% offline reading"
                           onClick={(e) => {
@@ -245,7 +244,7 @@ export function TranslationSelectorModal({
         {/* Footer */}
         <div className="p-3 bg-gray-50 border-t border-gray-100 text-center">
           <p className="text-[11px] text-gray-500">
-            Downloaded translations work anywhere without internet connection.
+            Downloaded translations work offline. DaBible Yorùbá text streams online; audio can be saved by chapter.
           </p>
         </div>
       </DialogContent>
