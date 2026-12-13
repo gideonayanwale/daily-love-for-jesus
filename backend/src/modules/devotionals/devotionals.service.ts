@@ -5,6 +5,7 @@ import { eq, desc, and, gte, sql } from 'drizzle-orm';
 
 export interface CreateDevotionalDto {
   title: string;
+  language?: 'en' | 'yo';
   scripture?: string;
   scriptureText?: string;
   body: string;
@@ -19,7 +20,7 @@ export interface CreateDevotionalDto {
 export class DevotionalsService {
   constructor(private readonly dbService: DatabaseService) {}
 
-  async getToday() {
+  async getToday(language: 'en' | 'yo' = 'en') {
     const db = this.dbService.getContentDb();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -31,6 +32,7 @@ export class DevotionalsService {
         and(
           gte(schema.devotionals.devotionalDate, today),
           eq(schema.devotionals.isPublished, true),
+          eq(schema.devotionals.language, language),
         ),
       )
       .orderBy(schema.devotionals.devotionalDate)
@@ -42,7 +44,7 @@ export class DevotionalsService {
     const fallback = await db
       .select()
       .from(schema.devotionals)
-      .where(eq(schema.devotionals.isPublished, true))
+      .where(and(eq(schema.devotionals.isPublished, true), eq(schema.devotionals.language, language)))
       .orderBy(desc(schema.devotionals.devotionalDate))
       .limit(1);
 
@@ -59,13 +61,13 @@ export class DevotionalsService {
     return rows[0] ?? null;
   }
 
-  async list(limit: number = 20, offset: number = 0) {
+  async list(limit: number = 20, offset: number = 0, language: 'en' | 'yo' = 'en') {
     const db = this.dbService.getContentDb();
 
     const items = await db
       .select()
       .from(schema.devotionals)
-      .where(eq(schema.devotionals.isPublished, true))
+      .where(and(eq(schema.devotionals.isPublished, true), eq(schema.devotionals.language, language)))
       .orderBy(desc(schema.devotionals.devotionalDate))
       .limit(limit)
       .offset(offset);
@@ -73,7 +75,7 @@ export class DevotionalsService {
     const countResult = await db
       .select({ count: sql<number>`count(*)` })
       .from(schema.devotionals)
-      .where(eq(schema.devotionals.isPublished, true));
+      .where(and(eq(schema.devotionals.isPublished, true), eq(schema.devotionals.language, language)));
 
     return {
       items,
@@ -88,6 +90,7 @@ export class DevotionalsService {
       .insert(schema.devotionals)
       .values({
         title: dto.title,
+        language: dto.language ?? 'en',
         scripture: dto.scripture ?? null,
         scriptureText: dto.scriptureText ?? null,
         body: dto.body,
