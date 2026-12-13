@@ -30,6 +30,7 @@ export interface ReadingLogItemDto {
   completedAt: string;
   clientLogId: string;
   groupId?: number;
+  assignmentId?: number;
 }
 
 @Injectable()
@@ -363,16 +364,64 @@ export class CommunityService {
     const syncedIds: string[] = [];
     const skippedDuplicateIds: string[] = [];
 
+    const markAssignmentSubmitted = async (assignmentId: number, groupId: number, completedAt: Date) => {
+      const existing = await db
+        .select()
+        .from(schema.assignmentSubmissions)
+        .where(and(
+          eq(schema.assignmentSubmissions.assignmentId, assignmentId),
+          eq(schema.assignmentSubmissions.userId, userId),
+        ))
+        .limit(1);
+
+      if (existing[0]) {
+        // Preserve teacher grading; otherwise keep the student's submission timestamp current.
+        if (existing[0].status !== 'graded') {
+          await db.update(schema.assignmentSubmissions)
+            .set({ status: 'submitted', submittedAt: completedAt })
+            .where(eq(schema.assignmentSubmissions.id, existing[0].id));
+        }
+        return;
+      }
+
+      await db.insert(schema.assignmentSubmissions).values({
+        assignmentId,
+        userId,
+        groupId,
+        status: 'submitted',
+        submittedAt: completedAt,
+      });
+    };
+
     for (const log of logs) {
-      if (!log || typeof log.clientLogId !== 'string' || log.clientLogId.length > 128 ||
-          typeof log.contentId !== 'string' || log.contentId.length > 200) {
-        throw new BadRequestException('Reading log identifiers are invalid.');
+      if (!log || typeof log.clientLogId !== 'string' || log.clientLogId.length < 1 || log.clientLogId.length > 100 ||
+          typeof log.contentId !== 'string' || log.contentId.length < 1 || log.contentId.length > 100) {
+        throw new BadRequestException('Reading log identifiers must be between 1 and 100 characters.');
+      }
+      if (log.contentType !== undefined && !['bible_chapter', 'devotional', 'reading_assignment'].includes(log.contentType)) {
+        throw new BadRequestException('Reading log content type is invalid.');
+      }
+      if (log.bookNumber !== undefined && (!Number.isSafeInteger(log.bookNumber) || log.bookNumber < 1 || log.bookNumber > 66)) {
+        throw new BadRequestException('Reading log book number is invalid.');
+      }
+      if (log.chapter !== undefined && (!Number.isSafeInteger(log.chapter) || log.chapter < 1 || log.chapter > 150)) {
+        throw new BadRequestException('Reading log chapter number is invalid.');
+      }
+      if (log.timeSpent !== undefined && (!Number.isFinite(log.timeSpent) || log.timeSpent < 0)) {
+        throw new BadRequestException('Reading log duration is invalid.');
+      }
+      if (log.scrollDepth !== undefined && (!Number.isFinite(log.scrollDepth) || log.scrollDepth < 0 || log.scrollDepth > 100)) {
+        throw new BadRequestException('Reading log scroll depth is invalid.');
       }
       const completedAt = new Date(log.completedAt);
       if (Number.isNaN(completedAt.getTime()) || completedAt.getTime() > Date.now() + 5 * 60 * 1000) {
         throw new BadRequestException('Reading log completion time is invalid.');
       }
+
       if (log.groupId !== undefined && log.groupId !== null) {
+        if (!Number.isSafeInteger(log.groupId) || log.groupId < 1) {
+          throw new BadRequestException('Reading log group ID is invalid.');
+        }
         const membership = await db
           .select({ id: schema.groupMembers.id })
           .from(schema.groupMembers)
@@ -387,6 +436,29 @@ export class CommunityService {
         }
       }
 
+      if (log.assignmentId !== undefined) {
+        if (!Number.isSafeInteger(log.assignmentId) || log.assignmentId < 1 || !log.groupId ||
+            log.contentType !== 'reading_assignment' || log.bookNumber === undefined || log.chapter === undefined) {
+          throw new BadRequestException('Reading assignment context is incomplete or invalid.');
+        }
+        const assignment = await db
+          .select({ id: schema.readingAssignments.id })
+          .from(schema.readingAssignments)
+          .where(and(
+            eq(schema.readingAssignments.id, log.assignmentId),
+            eq(schema.readingAssignments.groupId, log.groupId),
+            eq(schema.readingAssignments.bookNumber, log.bookNumber),
+            eq(schema.readingAssignments.chapter, log.chapter),
+            eq(schema.readingAssignments.status, 'published'),
+          ))
+          .limit(1);
+        if (!assignment.length) {
+          throw new ForbiddenException('This reading assignment is not available in the selected group.');
+        }
+      } else if (log.contentType === 'reading_assignment') {
+        throw new BadRequestException('A reading assignment ID is required for assignment progress.');
+      }
+
       const existing = await db
         .select()
         .from(schema.readingLogs)
@@ -398,6 +470,9 @@ export class CommunityService {
 
       if (existing.length > 0) {
         skippedDuplicateIds.push(log.clientLogId);
+        if (log.assignmentId && log.groupId) {
+          await markAssignmentSubmitted(log.assignmentId, log.groupId, completedAt);
+        }
         continue;
       }
 
@@ -415,6 +490,9 @@ export class CommunityService {
         syncedAt: new Date(),
       });
 
+      if (log.assignmentId && log.groupId) {
+        await markAssignmentSubmitted(log.assignmentId, log.groupId, completedAt);
+      }
       syncedIds.push(log.clientLogId);
     }
 
