@@ -164,6 +164,7 @@ export async function downloadWholeVersion(
   const trans = translation.toUpperCase();
   const totalChapters = BIBLE_BOOKS.reduce((acc, b) => acc + b.chapters, 0); // 1,189 chapters
   let completedChapters = 0;
+  let errors = 0;
 
   for (const book of BIBLE_BOOKS) {
     onProgress?.({
@@ -180,21 +181,23 @@ export async function downloadWholeVersion(
         if (!isAlreadySaved) {
           const url = `https://bolls.life/get-chapter/${trans}/${book.id}/${ch}/`;
           const res = await fetch(url);
-          if (res.ok) {
-            const rows = (await res.json()) as Array<{ pk: number; verse: number; text: string }>;
-            const verses: MobileVerse[] = rows.map((r) => ({
-              id: r.pk,
-              bookNumber: book.id,
-              chapter: ch,
-              verse: r.verse,
-              text: r.text.replace(/<[^>]*>/g, '').trim(),
-              translation: trans,
-            }));
-            await saveOfflineChapter(trans, book.id, ch, verses);
-          }
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const rows = (await res.json()) as Array<{ pk: number; verse: number; text: string }>;
+          if (!Array.isArray(rows) || rows.length === 0) throw new Error('No verses returned');
+          const verses: MobileVerse[] = rows.map((r) => ({
+            id: r.pk,
+            bookNumber: book.id,
+            chapter: ch,
+            verse: r.verse,
+            text: r.text.replace(/<[^>]*>/g, '').trim(),
+            translation: trans,
+          }));
+          await saveOfflineChapter(trans, book.id, ch, verses);
+          if (!(await isChapterDownloaded(trans, book.id, ch))) throw new Error('Chapter was not saved');
         }
         completedChapters++;
       } catch (err) {
+        errors++;
         console.warn(`[MobileStorage] Error downloading ${book.name} ${ch}:`, err);
       }
 
@@ -208,19 +211,24 @@ export async function downloadWholeVersion(
     }
   }
 
-  await markVersionDownloaded(trans, {
-    downloadedAt: Date.now(),
-    totalChapters: completedChapters,
-  });
+  if (errors === 0) {
+    await markVersionDownloaded(trans, {
+      downloadedAt: Date.now(),
+      totalChapters: completedChapters,
+    });
+  } else {
+    // Do not label a partially downloaded translation as a complete offline copy.
+    await AsyncStorage.removeItem(makeMetaKey(trans));
+  }
 
   onProgress?.({
     completedChapters,
     totalChapters,
-    percentage: 100,
-    status: 'completed',
+    percentage: Math.round((completedChapters / totalChapters) * 100),
+    status: errors === 0 ? 'completed' : 'error',
   });
 
-  return { success: true, completedChapters, totalChapters };
+  return { success: errors === 0, completedChapters, totalChapters };
 }
 
 /**
