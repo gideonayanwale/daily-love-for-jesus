@@ -9,11 +9,11 @@ export default function BibleChapter() {
   const readerQuery = searchParams.toString();
   const bNum = parseInt(bookNumber ?? '1');
 
-  const { data: book } = trpc.bible.bookById.useQuery({
+  const { data: book, isError: bookError, refetch: refetchBook } = trpc.bible.bookById.useQuery({
     id: bNum,
   });
 
-  const { data: chapters, isLoading } = trpc.bible.chapters.useQuery({
+  const { data: chapters, isLoading, isError: chaptersError, refetch: refetchChapters } = trpc.bible.chapters.useQuery({
     bookNumber: book?.bookNumber ?? bNum,
   }, {
     enabled: book !== undefined,
@@ -67,9 +67,20 @@ export default function BibleChapter() {
               />
             ))}
           </div>
-        ) : (
+        ) : bookError || chaptersError ? (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-6 text-center dark:border-amber-900/60 dark:bg-amber-950/20">
+            <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Chapters could not be loaded</h3>
+            <p className="mt-2 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
+              The Bible catalogue is temporarily unavailable. We will not show placeholder chapters that could lead to broken pages.
+            </p>
+            <div className="mt-4 flex justify-center gap-2">
+              <button onClick={() => { void refetchBook(); void refetchChapters(); }} className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-600">Retry</button>
+              <button onClick={() => navigate('/bible')} className="rounded-lg border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">Back to Bible</button>
+            </div>
+          </div>
+        ) : chapters && chapters.length > 0 ? (
           <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2.5">
-            {chapters?.map((chapter) => (
+            {chapters.map((chapter) => (
               <button
                 key={chapter}
                 onClick={() => navigate(`/bible/${bNum}/${chapter}${readerQuery ? `?${readerQuery}` : ''}`)}
@@ -79,6 +90,8 @@ export default function BibleChapter() {
               </button>
             ))}
           </div>
+        ) : (
+          <div className="py-10 text-center text-xs text-zinc-500">No chapters are currently listed for this book.</div>
         )}
       </div>
     </div>
