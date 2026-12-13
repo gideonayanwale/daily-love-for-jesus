@@ -58,7 +58,12 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
 
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onblocked = () => reject(new Error("Close other open Bible tabs to finish updating offline storage."));
     req.onerror = () => reject(req.error);
   });
 }
