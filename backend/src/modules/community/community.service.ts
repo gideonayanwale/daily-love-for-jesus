@@ -373,6 +373,14 @@ export class CommunityService {
         .limit(1);
       if (!books[0]) throw new BadRequestException('The Bible book for this reading record does not exist.');
 
+      const verseRows = await db
+        .select({ lastVerse: sql<number>`COALESCE(MAX(${schema.bibleVerses.verse}), 0)::int` })
+        .from(schema.bibleVerses)
+        .where(and(
+          eq(schema.bibleVerses.bookNumber, bookNumber),
+          eq(schema.bibleVerses.chapter, chapter),
+        ));
+      const lastVerse = Number(verseRows[0]?.lastVerse ?? 0);
       const progressWhere = and(
         eq(schema.userReadingProgress.userId, userId),
         eq(schema.userReadingProgress.bookId, books[0].id),
@@ -385,14 +393,14 @@ export class CommunityService {
 
       if (existingProgress.length > 0) {
         await db.update(schema.userReadingProgress)
-          .set({ completed: true, updatedAt: completedAt })
+          .set({ lastVerse, completed: true, updatedAt: completedAt })
           .where(progressWhere);
       } else {
         await db.insert(schema.userReadingProgress).values({
           userId,
           bookId: books[0].id,
           chapter,
-          lastVerse: 0,
+          lastVerse,
           completed: true,
           updatedAt: completedAt,
         });
