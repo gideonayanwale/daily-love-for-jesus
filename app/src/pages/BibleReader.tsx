@@ -79,6 +79,7 @@ export default function BibleReader() {
     return language === "yo" ? "DABIBLE_YO" : localStorage.getItem("preferred_bible_translation") || "KJV";
   });
   const [isTranslationModalOpen, setIsTranslationModalOpen] = useState(false);
+  const translationLabel = translation === "DABIBLE_YO" ? "Yorùbá (DaBible)" : translation;
 
   // Compare Verses State
   const [compareVerseNumber, setCompareVerseNumber] = useState<number | null>(null);
@@ -137,7 +138,7 @@ export default function BibleReader() {
       else next.set("language", "en");
       return next;
     }, { replace: true });
-    toast.success(`Switched to ${newTrans} translation`);
+    toast.success(`Switched to ${newTrans === "DABIBLE_YO" ? "Yorùbá (DaBible)" : newTrans} translation`);
   };
 
   // Check offline status
@@ -574,7 +575,7 @@ export default function BibleReader() {
                 <span className="text-zinc-400 dark:text-zinc-500 text-xs">Ch. {chNum}</span>
               </div>
               <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold tracking-wide">
-                {translation} Translation
+                {translationLabel} Translation
               </p>
             </div>
           </div>
@@ -916,7 +917,7 @@ export default function BibleReader() {
               <Globe className="w-6 h-6" />
             </div>
             <h3 className="text-sm font-bold text-gray-800 mb-1">
-              Chapter not found in {translation}
+              Chapter not found in {translationLabel}
             </h3>
             <p className="text-xs text-gray-500 max-w-xs mx-auto mb-4">
               Try switching back to KJV or check your internet connection.
