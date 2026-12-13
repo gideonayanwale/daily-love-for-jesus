@@ -215,19 +215,18 @@ export function TranslationSelectorModal({
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                    ) : item.shortName.toUpperCase() !== "DABIBLE_YO" && onStartDownload && (
-                        <button
-                          title="Download for 100% offline reading"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onStartDownload(item.shortName);
-                          }}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
-                      )
-                    )}
+                    ) : item.shortName.toUpperCase() !== "DABIBLE_YO" && onStartDownload ? (
+                      <button
+                        title="Download for 100% offline reading"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onStartDownload(item.shortName);
+                        }}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    ) : null}
 
                     {isSelected && (
                       <div className="w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center">
