@@ -34,6 +34,7 @@ function App() {
             </PrivateRoute>
           }
         />
+        {/* Bible, hymns, and published devotionals intentionally remain public. */}
         <Route path="bible" element={<Suspense fallback={<Loading />}><Bible /></Suspense>} />
         <Route path="bible/:bookNumber" element={<Suspense fallback={<Loading />}><BibleChapter /></Suspense>} />
         <Route path="bible/:bookNumber/:chapter" element={<Suspense fallback={<Loading />}><BibleReader /></Suspense>} />
@@ -41,7 +42,14 @@ function App() {
         <Route path="hymns/:id" element={<Suspense fallback={<Loading />}><HymnDetail /></Suspense>} />
         <Route path="devotionals" element={<Suspense fallback={<Loading />}><Devotionals /></Suspense>} />
         <Route path="devotionals/:id" element={<Suspense fallback={<Loading />}><DevotionalDetail /></Suspense>} />
-        <Route path="community" element={<Suspense fallback={<Loading />}><Community /></Suspense>} />
+        <Route
+          path="community"
+          element={
+            <PrivateRoute>
+              <Suspense fallback={<Loading />}><Community /></Suspense>
+            </PrivateRoute>
+          }
+        />
         <Route path="settings" element={<PrivateRoute><Suspense fallback={<Loading />}><Settings /></Suspense></PrivateRoute>} />
         <Route
           path="admin/devotionals"
@@ -55,6 +63,7 @@ function App() {
         />
       </Route>
       <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} />
+      {/* Unknown URLs return visitors to the homepage instead of a dead-end 404 screen. */}
       <Route path="*" element={<Suspense fallback={<Loading />}><NotFound /></Suspense>} />
     </Routes>
   )
