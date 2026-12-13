@@ -157,7 +157,7 @@ export class ReadingTrackerService {
     if (queue.length === 0) return { synced: 0, remaining: 0 };
 
     this.isSyncing = true;
-    const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000').replace(/\\/$/, '');
+    const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
     let synced = 0;
 
     try {
@@ -176,7 +176,7 @@ export class ReadingTrackerService {
 
         // Remove only the batch confirmed by the API; preserve new entries and other users' queues.
         const allCurrent = await this.getQueue();
-        const remainingAll = allCurrent.filter((item) => !batchIds.has(item.clientLogId));
+        const remainingAll = allCurrent.filter((item) => !(item.userId === userId && batchIds.has(item.clientLogId)));
         await storage.setItem(STORAGE_KEY, JSON.stringify(remainingAll));
         synced += batch.length;
       }
