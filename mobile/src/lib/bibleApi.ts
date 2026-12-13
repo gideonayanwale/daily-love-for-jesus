@@ -175,7 +175,7 @@ export async function fetchChapterVerses(
 
   // 3. Try fetching from NestJS Backend
   try {
-    const backendUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000';
+    const backendUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
     const res = await fetch(
       `${backendUrl}/api/bible/verses?bookNumber=${bookId}&chapter=${chapter}&translation=${trans}`,
       { headers: { Accept: 'application/json' } }
