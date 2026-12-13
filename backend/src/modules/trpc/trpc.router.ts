@@ -1,4 +1,5 @@
 import { initTRPC, TRPCError } from '@trpc/server';
+import { HttpException } from '@nestjs/common';
 import superjson from 'superjson';
 import { z } from 'zod';
 import { desc, eq, sql } from 'drizzle-orm';
@@ -32,6 +33,28 @@ const rejectInvalidCredential = t.middleware(async ({ ctx, next }) => {
   return next();
 });
 export const publicProcedure = t.procedure.use(rejectInvalidCredential);
+
+async function withBibleErrors<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof TRPCError) throw error;
+    if (error instanceof HttpException) {
+      const status = error.getStatus();
+      const code = status === 400 ? 'BAD_REQUEST'
+        : status === 401 ? 'UNAUTHORIZED'
+        : status === 403 ? 'FORBIDDEN'
+        : status === 404 ? 'NOT_FOUND'
+        : 'TIMEOUT';
+      throw new TRPCError({ code, message: error.message });
+    }
+    console.error('[bible] Bible data request failed:', error);
+    throw new TRPCError({
+      code: 'TIMEOUT',
+      message: 'The Bible service is temporarily unavailable. Please try again.',
+    });
+  }
+}
 
 const requireAuth = t.middleware(async (opts) => {
   const { ctx, next } = opts;
@@ -140,17 +163,17 @@ export function buildAppRouter(
         return bibleService.getPopularTranslations();
       }),
       books: publicProcedure.query(async () => {
-        return bibleService.getBooks();
+        return withBibleErrors(() => bibleService.getBooks());
       }),
       bookById: publicProcedure
         .input(z.object({ id: z.number() }))
         .query(async ({ input }) => {
-          return bibleService.getBookById(input.id);
+          return withBibleErrors(() => bibleService.getBookById(input.id));
         }),
       chapters: publicProcedure
         .input(z.object({ bookNumber: z.number() }))
         .query(async ({ input }) => {
-          return bibleService.getChapters(input.bookNumber);
+          return withBibleErrors(() => bibleService.getChapters(input.bookNumber));
         }),
       verses: publicProcedure
         .input(
@@ -161,7 +184,7 @@ export function buildAppRouter(
           }),
         )
         .query(async ({ input }) => {
-          return bibleService.getChapter(input.translation, input.bookNumber, input.chapter);
+          return withBibleErrors(() => bibleService.getChapter(input.translation, input.bookNumber, input.chapter));
         }),
       verse: publicProcedure
         .input(
@@ -173,12 +196,12 @@ export function buildAppRouter(
           }),
         )
         .query(async ({ input }) => {
-          return bibleService.getVerse(
+          return withBibleErrors(() => bibleService.getVerse(
             input.translation,
             input.bookNumber,
             input.chapter,
             input.verse,
-          );
+          ));
         }),
       compareVerse: publicProcedure
         .input(
@@ -190,12 +213,12 @@ export function buildAppRouter(
           }),
         )
         .query(async ({ input }) => {
-          return bibleService.compareVerse(
+          return withBibleErrors(() => bibleService.compareVerse(
             input.bookNumber,
             input.chapter,
             input.verse,
             input.translations,
-          );
+          ));
         }),
       search: publicProcedure
         .input(
@@ -205,7 +228,7 @@ export function buildAppRouter(
           }),
         )
         .query(async ({ input }) => {
-          return bibleService.search(input.translation, input.query);
+          return withBibleErrors(() => bibleService.search(input.translation, input.query));
         }),
       randomVerse: publicProcedure
         .input(
@@ -216,7 +239,7 @@ export function buildAppRouter(
             .optional(),
         )
         .query(async ({ input }) => {
-          return bibleService.getRandomVerse(input?.translation || 'KJV');
+          return withBibleErrors(() => bibleService.getRandomVerse(input?.translation || 'KJV'));
         }),
     }),
 
