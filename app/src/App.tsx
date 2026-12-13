@@ -3,8 +3,9 @@ import { lazy, Suspense } from 'react'
 import AppLayout from './components/AppLayout'
 import AdminRoute from './components/AdminRoute'
 import PrivateRoute from './components/PrivateRoute'
-const Dashboard = lazy(() => import('./pages/Dashboard'))
+import AppErrorBoundary from './components/AppErrorBoundary'
 
+const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Home = lazy(() => import('./pages/Home'))
 const Bible = lazy(() => import('./pages/Bible'))
 const BibleChapter = lazy(() => import('./pages/BibleChapter'))
@@ -20,51 +21,53 @@ const DevotionalAdmin = lazy(() => import('./pages/admin/DevotionalAdmin'))
 
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<AppLayout />} errorElement={<Navigate to="/" replace />}>
-        <Route index element={<Suspense fallback={<Loading />}><Home /></Suspense>} />
-        <Route
-          path="dashboard"
-          element={
-            <PrivateRoute>
-              <Suspense fallback={<Loading />}>
-                <Dashboard />
-              </Suspense>
-            </PrivateRoute>
-          }
-        />
-        {/* Bible, hymns, and published devotionals intentionally remain public. */}
-        <Route path="bible" element={<Suspense fallback={<Loading />}><Bible /></Suspense>} />
-        <Route path="bible/:bookNumber" element={<Suspense fallback={<Loading />}><BibleChapter /></Suspense>} />
-        <Route path="bible/:bookNumber/:chapter" element={<Suspense fallback={<Loading />}><BibleReader /></Suspense>} />
-        <Route path="hymns" element={<Suspense fallback={<Loading />}><Hymns /></Suspense>} />
-        <Route path="hymns/:id" element={<Suspense fallback={<Loading />}><HymnDetail /></Suspense>} />
-        <Route path="devotionals" element={<Suspense fallback={<Loading />}><Devotionals /></Suspense>} />
-        <Route path="devotionals/:id" element={<Suspense fallback={<Loading />}><DevotionalDetail /></Suspense>} />
-        <Route
-          path="community"
-          element={
-            <PrivateRoute>
-              <Suspense fallback={<Loading />}><Community /></Suspense>
-            </PrivateRoute>
-          }
-        />
-        <Route path="settings" element={<PrivateRoute><Suspense fallback={<Loading />}><Settings /></Suspense></PrivateRoute>} />
-        <Route
-          path="admin/devotionals"
-          element={
-            <AdminRoute>
-              <Suspense fallback={<Loading />}>
-                <DevotionalAdmin />
-              </Suspense>
-            </AdminRoute>
-          }
-        />
-      </Route>
-      <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} errorElement={<Navigate to="/" replace />} />
-      {/* Unknown URLs and route render failures return visitors to the homepage. */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <AppErrorBoundary>
+      <Routes>
+        <Route path="/" element={<AppLayout />}>
+          <Route index element={<Suspense fallback={<Loading />}><Home /></Suspense>} />
+          <Route
+            path="dashboard"
+            element={
+              <PrivateRoute>
+                <Suspense fallback={<Loading />}>
+                  <Dashboard />
+                </Suspense>
+              </PrivateRoute>
+            }
+          />
+          {/* Bible, hymns, and published devotionals intentionally remain public. */}
+          <Route path="bible" element={<Suspense fallback={<Loading />}><Bible /></Suspense>} />
+          <Route path="bible/:bookNumber" element={<Suspense fallback={<Loading />}><BibleChapter /></Suspense>} />
+          <Route path="bible/:bookNumber/:chapter" element={<Suspense fallback={<Loading />}><BibleReader /></Suspense>} />
+          <Route path="hymns" element={<Suspense fallback={<Loading />}><Hymns /></Suspense>} />
+          <Route path="hymns/:id" element={<Suspense fallback={<Loading />}><HymnDetail /></Suspense>} />
+          <Route path="devotionals" element={<Suspense fallback={<Loading />}><Devotionals /></Suspense>} />
+          <Route path="devotionals/:id" element={<Suspense fallback={<Loading />}><DevotionalDetail /></Suspense>} />
+          <Route
+            path="community"
+            element={
+              <PrivateRoute>
+                <Suspense fallback={<Loading />}><Community /></Suspense>
+              </PrivateRoute>
+            }
+          />
+          <Route path="settings" element={<PrivateRoute><Suspense fallback={<Loading />}><Settings /></Suspense></PrivateRoute>} />
+          <Route
+            path="admin/devotionals"
+            element={
+              <AdminRoute>
+                <Suspense fallback={<Loading />}>
+                  <DevotionalAdmin />
+                </Suspense>
+              </AdminRoute>
+            }
+          />
+        </Route>
+        <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} />
+        {/* Unknown URLs return visitors to the homepage. */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AppErrorBoundary>
   )
 }
 
