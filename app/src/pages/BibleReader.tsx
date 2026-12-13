@@ -314,7 +314,7 @@ export default function BibleReader() {
     if (!isAuthenticated || !user?.id || !session?.access_token) return;
     let active = true;
     const flushQueue = () => {
-      if (!active) return;
+      if (!active || !navigator.onLine) return;
       void syncPendingReadingLogs().catch((error: unknown) => {
         console.warn("Reading progress remains queued for retry:", error);
       });
@@ -326,11 +326,13 @@ export default function BibleReader() {
       if (document.visibilityState === "visible") flushQueue();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
+    const retryInterval = window.setInterval(flushQueue, 5 * 60 * 1000);
     return () => {
       active = false;
       window.removeEventListener("online", flushQueue);
       window.removeEventListener("focus", flushQueue);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.clearInterval(retryInterval);
     };
   }, [isAuthenticated, user?.id, session?.access_token, syncPendingReadingLogs]);
 
