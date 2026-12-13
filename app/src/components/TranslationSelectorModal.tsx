@@ -184,7 +184,7 @@ export function TranslationSelectorModal({
                         </h4>
                         {isDownloaded && (
                           <span className="px-1.5 py-0.2 text-[9px] font-bold bg-emerald-100 text-emerald-700 rounded-md">
-                            Offline
+                            Chapter saved
                           </span>
                         )}
                       </div>
