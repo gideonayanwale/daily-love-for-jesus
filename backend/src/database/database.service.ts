@@ -14,15 +14,21 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private neonDb: any = null;
   private supabaseClient: ReturnType<typeof postgres> | null = null;
   private supabaseDb: any = null;
+  private activeContentDb: any = null;
+  private healthTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly configService: ConfigService) {}
 
   onModuleInit() {
     this.initNeon();
     this.initSupabase();
+    this.activeContentDb = this.neonDb ?? this.supabaseDb;
+    void this.checkHealth();
+    this.healthTimer = setInterval(() => { void this.checkHealth(); }, 15000);
   }
 
   onModuleDestroy() {
+    if (this.healthTimer) clearInterval(this.healthTimer);
     if (this.neonClient) void this.neonClient.end().catch(() => undefined);
     if (this.supabaseClient) void this.supabaseClient.end().catch(() => undefined);
   }
@@ -66,7 +72,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   /** Content is Neon-owned. Supabase is used only when Neon is not configured. */
   getContentDb(): any {
-    const db = this.neonDb ?? this.supabaseDb;
+    const db = this.activeContentDb ?? this.neonDb ?? this.supabaseDb;
     if (!db) throw new ServiceUnavailableException('No content database is configured.');
     return db;
   }
@@ -112,6 +118,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         result.supabase = { connected: false, error: typeof error?.code === 'string' ? error.code : 'connection_failed' };
       }
     } else result.supabase = { connected: false, error: 'not_configured' };
+    // Prefer Neon whenever healthy. Fall back to Supabase only for content reads;
+    // account and application writes remain pinned to their owning database.
+    this.activeContentDb = result.neon.connected ? this.neonDb : result.supabase.connected ? this.supabaseDb : null;
     return result;
   }
 }
