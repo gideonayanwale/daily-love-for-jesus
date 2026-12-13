@@ -117,6 +117,10 @@ export async function downloadYorubaAudioChapter(
       onProgress?.(blob.size, total || blob.size);
     }
     if (blob.size < 1024 || blob.type.includes("text")) throw new Error("The returned file is empty, incomplete or not audio.");
+    const signature = new Uint8Array(await blob.slice(0, 3).arrayBuffer());
+    const hasId3Header = signature[0] === 0x49 && signature[1] === 0x44 && signature[2] === 0x33;
+    const hasMpegFrameHeader = signature[0] === 0xff && (signature[1] & 0xe0) === 0xe0;
+    if (!hasId3Header && !hasMpegFrameHeader) throw new Error("DaBible's response does not contain a recognisable MP3 audio stream.");
     const db = await openAudioDB();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction([AUDIO_STORE, META_STORE], "readwrite");
