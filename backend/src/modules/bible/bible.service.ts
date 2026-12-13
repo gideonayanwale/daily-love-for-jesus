@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
 import { eq, and, sql, like } from 'drizzle-orm';
@@ -75,6 +75,7 @@ export class BibleService {
     try {
       const res = await fetch('https://bolls.life/static/bolls/app/views/languages.json', {
         headers: { 'User-Agent': 'DailyLoveForJesus/1.0' },
+        signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) return POPULAR_TRANSLATIONS;
 
@@ -148,7 +149,7 @@ export class BibleService {
 
       return result.map((r: any) => r.chapter);
     } catch {
-      return Array.from({ length: 50 }, (_, i) => i + 1);
+      throw new ServiceUnavailableException('Bible chapter information is temporarily unavailable. Please try again.');
     }
   }
 
@@ -192,25 +193,44 @@ export class BibleService {
       return cached.data;
     }
 
-    const url = `https://bolls.life/get-chapter/${normTranslation}/${bookNumber}/${chapter}/`;
-    const res = await fetch(url, { headers: { 'User-Agent': 'DailyLoveForJesus/1.0' } });
-
-    if (!res.ok) {
-      throw new Error(`Failed to fetch chapter from Bible API: HTTP ${res.status}`);
+    if (!Number.isSafeInteger(bookNumber) || bookNumber < 1 || bookNumber > 66 ||
+        !Number.isSafeInteger(chapter) || chapter < 1 || chapter > 150 ||
+        !/^[A-Z0-9_-]{2,20}$/.test(normTranslation)) {
+      throw new NotFoundException('The requested Bible chapter or translation is invalid.');
     }
 
-    const rows = (await res.json()) as Array<{ pk: number; verse: number; text: string }>;
-    const verses: VerseResult[] = rows.map((r) => ({
-      id: r.pk,
-      bookNumber,
-      chapter,
-      verse: r.verse,
-      text: this.cleanVerseText(r.text),
-      translation: normTranslation,
-    }));
+    const url = `https://bolls.life/get-chapter/${normTranslation}/${bookNumber}/${chapter}/`;
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'DailyLoveForJesus/1.0' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.status === 404) {
+        throw new NotFoundException('This chapter is not available in the selected Bible translation.');
+      }
+      if (!res.ok) {
+        throw new ServiceUnavailableException('The Bible translation provider is temporarily unavailable. Please try again.');
+      }
 
-    this.chapterCache.set(cacheKey, { data: verses, expiresAt: now + this.CACHE_TTL_MS });
-    return verses;
+      const rows = await res.json() as Array<{ pk: number; verse: number; text: string }>;
+      if (!Array.isArray(rows) || rows.length === 0) {
+        throw new NotFoundException('No verses were found for this chapter in the selected translation.');
+      }
+      const verses: VerseResult[] = rows.map((r) => ({
+        id: r.pk,
+        bookNumber,
+        chapter,
+        verse: r.verse,
+        text: this.cleanVerseText(r.text),
+        translation: normTranslation,
+      }));
+
+      this.chapterCache.set(cacheKey, { data: verses, expiresAt: now + this.CACHE_TTL_MS });
+      return verses;
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException('Unable to reach the Bible translation provider. Please try again.');
+    }
   }
 
   async getVerse(translation: string, bookNumber: number, chapter: number, verse: number): Promise<VerseResult | null> {
@@ -276,8 +296,17 @@ export class BibleService {
     }
 
     const url = `https://bolls.life/search/${normTranslation}/?search=${encodeURIComponent(query)}`;
-    const res = await fetch(url, { headers: { 'User-Agent': 'DailyLoveForJesus/1.0' } });
-    if (!res.ok) return [];
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers: { 'User-Agent': 'DailyLoveForJesus/1.0' },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+      throw new ServiceUnavailableException('The Bible search provider is temporarily unavailable. Please try again.');
+    }
+    if (res.status === 404) return [];
+    if (!res.ok) throw new ServiceUnavailableException('The Bible search provider is temporarily unavailable. Please try again.');
 
     const rows = (await res.json()) as Array<{
       pk: number;
