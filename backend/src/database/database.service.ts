@@ -104,6 +104,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         await this.neonClient`SELECT 1`;
         result.neon = { connected: true, latencyMs: Date.now() - start };
       } catch (err: any) {
+        const code = typeof err?.code === 'string' ? err.code : 'unknown';
+        const name = typeof err?.name === 'string' ? err.name : 'Error';
+        this.logger.warn(`Neon health check failed (code=${code}, name=${name})`);
         result.neon = { connected: false, error: err.message };
       }
     } else {
@@ -116,6 +119,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         await this.supabaseClient`SELECT 1`;
         result.supabase = { connected: true, latencyMs: Date.now() - start };
       } catch (err: any) {
+        const code = typeof err?.code === 'string' ? err.code : 'unknown';
+        const name = typeof err?.name === 'string' ? err.name : 'Error';
+        this.logger.warn(`Supabase health check failed (code=${code}, name=${name})`);
         result.supabase = { connected: false, error: err.message };
       }
     } else {
