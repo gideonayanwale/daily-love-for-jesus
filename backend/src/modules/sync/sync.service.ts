@@ -142,7 +142,7 @@ export class SyncService {
         },
       }));
     await replicate('devotionals',
-      () => source.select().from(schema.devotionals).where(eq(schema.devotionals.isPublished, true)).limit(5000),
+      () => source.select().from(schema.devotionals).limit(5000),
       (batch) => target.insert(schema.devotionals).values(batch).onConflictDoUpdate({
         target: schema.devotionals.id,
         set: {
