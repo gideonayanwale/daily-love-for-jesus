@@ -289,21 +289,24 @@ export default function BibleReader() {
       const pendingLogs = await getPendingReadingLogs(user.id);
       if (pendingLogs.length === 0) return true;
 
-      const response = await fetch("/api/tracking/sync", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ logs: pendingLogs }),
-      });
-      if (!response.ok) {
-        throw new Error(`Reading log sync returned HTTP ${response.status}`);
+      // The API accepts at most 100 records per request. Drain larger offline queues in batches.
+      for (let offset = 0; offset < pendingLogs.length; offset += 100) {
+        const batch = pendingLogs.slice(offset, offset + 100);
+        const response = await fetch("/api/tracking/sync", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ logs: batch }),
+        });
+        if (!response.ok) {
+          throw new Error(`Reading log sync returned HTTP ${response.status}`);
+        }
+        const result = await response.json() as { success?: boolean };
+        if (!result.success) throw new Error("The reading log service did not confirm synchronization.");
+        await deletePendingReadingLogs(user.id, batch.map((log) => log.clientLogId));
       }
-      const result = await response.json() as { success?: boolean };
-      if (!result.success) throw new Error("The reading log service did not confirm synchronization.");
-
-      await deletePendingReadingLogs(user.id, pendingLogs.map((log) => log.clientLogId));
       return true;
     } finally {
       isSyncingReadingLogsRef.current = false;
