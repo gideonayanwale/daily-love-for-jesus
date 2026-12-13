@@ -16,9 +16,11 @@ import { GlassCard } from '../components/GlassCard';
 import {
   BIBLE_BOOKS,
   POPULAR_TRANSLATIONS,
+  fetchAvailableTranslations,
   fetchChapterVerses,
   MobileVerse,
   BibleBook,
+  MobileTranslation,
 } from '../lib/bibleApi';
 import { useReadingTracker } from '../hooks/useReadingTracker';
 import { mobileNarrator } from '../lib/mobileAudio';
@@ -34,14 +36,13 @@ import {
   deleteMobileDaBibleAudio,
   MobileDaBibleAudio,
 } from '../lib/dabibleAudio';
-import { fetchDaBibleChapter } from '../lib/dabibleBible';
-import { getOfflineChapter, saveOfflineChapter } from '../lib/mobileBibleStorage';
 
 export function BibleScreen() {
   const navigation = useNavigation<any>();
   const [selectedBook, setSelectedBook] = useState<BibleBook>(BIBLE_BOOKS[0]);
   const [selectedChapter, setSelectedChapter] = useState<number>(1);
   const [translation, setTranslation] = useState<string>('KJV');
+  const [availableTranslations, setAvailableTranslations] = useState<MobileTranslation[]>(POPULAR_TRANSLATIONS);
   const [verses, setVerses] = useState<MobileVerse[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -80,24 +81,21 @@ export function BibleScreen() {
   const [isChapterModalVisible, setIsChapterModalVisible] = useState<boolean>(false);
   const [isTransModalVisible, setIsTransModalVisible] = useState<boolean>(false);
 
+  useEffect(() => {
+    let active = true;
+    void fetchAvailableTranslations().then((items) => {
+      if (active) setAvailableTranslations(items);
+    });
+    return () => { active = false; };
+  }, []);
+
   // Load verses
   const loadVerses = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      if (translation === 'DABIBLE_YO') {
-        const cached = await getOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter);
-        if (cached?.length) {
-          setVerses(cached);
-        } else {
-          const remote = await fetchDaBibleChapter(selectedBook.name, selectedBook.id, selectedChapter, 'yo');
-          await saveOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter, remote);
-          setVerses(remote);
-        }
-      } else {
-        const data = await fetchChapterVerses(translation, selectedBook.id, selectedChapter);
-        setVerses(data);
-      }
+      const data = await fetchChapterVerses(translation, selectedBook.id, selectedChapter);
+      setVerses(data);
     } catch (err) {
       setError('Unable to load chapter. Please check connection or try another translation.');
     } finally {
@@ -604,10 +602,11 @@ export function BibleScreen() {
             )}
 
             <FlatList
-              data={POPULAR_TRANSLATIONS}
+              data={availableTranslations}
               keyExtractor={(item) => item.shortName}
               renderItem={({ item }) => {
                 const isInbuilt = item.shortName === 'KJV';
+                const isYoruba = item.shortName === 'DABIBLE_YO';
                 const isDownloaded = downloadedVersions.includes(item.shortName);
                 const isSelected = translation === item.shortName;
 
@@ -641,6 +640,11 @@ export function BibleScreen() {
                             </Text>
                           </View>
                         )}
+                        {isYoruba && (
+                          <View className="px-1.5 py-0.5 rounded bg-amber-500/20">
+                            <Text className="text-amber-300 text-[9px] font-bold">DaBible · Yorùbá</Text>
+                          </View>
+                        )}
                         {isDownloaded && !isInbuilt && (
                           <View className="px-1.5 py-0.5 rounded bg-emerald-500/20">
                             <Text className="text-emerald-400 text-[9px] font-bold">
@@ -653,7 +657,7 @@ export function BibleScreen() {
                       <Text className="text-amber-400/60 text-[10px]">{item.language}</Text>
                     </TouchableOpacity>
 
-                    {!isInbuilt && !isDownloaded && (
+                    {!isInbuilt && !isYoruba && !isDownloaded && (
                       <TouchableOpacity
                         onPress={() => handleDownloadTranslation(item.shortName)}
                         className="px-2.5 py-1.5 rounded-lg bg-amber-500 active:bg-amber-600"
