@@ -195,12 +195,13 @@ export default function AppLayout() {
                 </span>
               </button>
             ) : (
-              <button
-                onClick={() => navigate('/login')}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-semibold shadow-sm transition-colors"
+              <Link
+                to="/login"
+                aria-label="Sign in or create an account"
+                className="inline-flex min-h-10 items-center justify-center rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-sm transition-colors hover:bg-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2"
               >
                 Sign In
-              </button>
+              </Link>
             )}
           </div>
         </div>
