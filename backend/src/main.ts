@@ -128,11 +128,11 @@ export async function createApp(): Promise<{ app: NestExpressApplication; expres
       const rawClientPath = req.headers['x-client-path'];
       const clientPath = (typeof rawClientPath === 'string' ? rawClientPath : '').split('?')[0];
       const requestPath = req.path || '/';
-      const pagePath = /^\\/[a-zA-Z0-9/_-]{0,99}$/.test(clientPath) ? clientPath : requestPath;
+      const pagePath = /^\/[a-zA-Z0-9/_-]{0,99}$/.test(clientPath) ? clientPath : requestPath;
       const isStaticAsset =
         pagePath.startsWith('/assets/') ||
         pagePath.startsWith('/_next/') ||
-        /\\.(js|css|ico|png|jpg|jpeg|woff|woff2|map)$/i.test(pagePath);
+        /\.(js|css|ico|png|jpg|jpeg|woff|woff2|map)$/i.test(pagePath);
 
       if (!isStaticAsset) {
         const rateKey = `${ip ?? 'unknown'}:${pagePath}`;
