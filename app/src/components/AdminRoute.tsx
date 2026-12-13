@@ -9,7 +9,7 @@ interface AdminRouteProps {
 const ADMIN_ROLES = ['admin', 'elevated_admin', 'superadmin'];
 
 export default function AdminRoute({ children }: AdminRouteProps) {
-  const { user, isAuthenticated, isLoading, error } = useAuth();
+  const { user, isAuthenticated, hasProfile, isLoading, error } = useAuth();
 
   if (isLoading) {
     return (
@@ -19,8 +19,9 @@ export default function AdminRoute({ children }: AdminRouteProps) {
     );
   }
 
-  // A failed profile lookup is not proof of an administrator role.
-  if (!isAuthenticated || error || !user || !ADMIN_ROLES.includes(user.role)) {
+  // Role authorization requires a verified application profile, not the
+  // presentation-only user fallback created from a Supabase session.
+  if (!isAuthenticated || !hasProfile || error || !user || !ADMIN_ROLES.includes(user.role)) {
     return <Navigate to="/" replace />;
   }
 
