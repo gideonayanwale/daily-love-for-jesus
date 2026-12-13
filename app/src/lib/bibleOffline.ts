@@ -10,6 +10,7 @@ export interface ReadingLogSyncItem {
   completedAt: string;
   clientLogId: string;
   groupId?: number;
+  assignmentId?: number;
 }
 
 interface PendingReadingLog {
