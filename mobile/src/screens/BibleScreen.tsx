@@ -145,11 +145,14 @@ export function BibleScreen() {
       currentBookName: 'Starting...',
     });
     try {
-      await downloadWholeVersion(transCode, (prog) => {
+      const result = await downloadWholeVersion(transCode, (prog) => {
         setDownloadProgress({ ...prog });
       });
       const updated = await getDownloadedVersions();
       setDownloadedVersions(updated);
+      if (!result.success) {
+        Alert.alert('Download incomplete', `${result.completedChapters} of ${result.totalChapters} chapters were saved. The translation will not be marked as fully available offline.`);
+      }
     } catch {
       setDownloadProgress(null);
     }
