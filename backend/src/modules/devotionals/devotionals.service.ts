@@ -11,7 +11,15 @@ export interface CreateDevotionalDto {
   body: string;
   reflection?: string;
   prayer?: string;
+  topic?: string;
+  declarationOfFaith?: string;
+  dailyCapsule?: string;
+  brothersKeeper?: string;
+  dailyBibleReading?: string;
+  otherInfo?: string;
   author?: string;
+  mediaUrl?: string;
+  isPublished?: boolean;
   source?: 'telegram' | 'manual' | 'api';
   devotionalDate?: Date | string;
 }
@@ -96,10 +104,17 @@ export class DevotionalsService {
         body: dto.body,
         reflection: dto.reflection ?? null,
         prayer: dto.prayer ?? null,
+        topic: dto.topic ?? null,
+        declarationOfFaith: dto.declarationOfFaith ?? null,
+        dailyCapsule: dto.dailyCapsule ?? null,
+        brothersKeeper: dto.brothersKeeper ?? null,
+        dailyBibleReading: dto.dailyBibleReading ?? null,
+        otherInfo: dto.otherInfo ?? null,
         author: dto.author ?? null,
+        mediaUrl: dto.mediaUrl ?? null,
         source: dto.source ?? 'manual',
         devotionalDate: dto.devotionalDate ? new Date(dto.devotionalDate) : new Date(),
-        isPublished: true,
+        isPublished: dto.isPublished ?? true,
       })
       .returning();
 
