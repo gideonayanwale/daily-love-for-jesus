@@ -231,7 +231,7 @@ export function TranslationSelectorModal({
         {/* Footer */}
         <div className="p-3 bg-gray-50 border-t border-gray-100 text-center">
           <p className="text-[11px] text-gray-500">
-            Select a translation to save the current chapter offline. DaBible Yorùbá text streams online; audio can be saved by chapter.
+            The current chapter is cached locally as you read and can be removed here. DaBible Yorùbá audio can be saved by chapter.
           </p>
         </div>
       </DialogContent>
