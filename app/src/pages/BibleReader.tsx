@@ -548,11 +548,6 @@ export default function BibleReader() {
               <span className="hidden sm:inline">AI Study</span>
             </button>
 
-            {/* English / Yorùbá language selector */}
-            <div className="flex items-center rounded-xl border border-amber-200/60 overflow-hidden text-[11px] font-semibold">
-              <button onClick={() => handleSelectTranslation("KJV")} className={`px-2 py-1.5 transition-colors ${translation === "KJV" ? "bg-amber-500 text-white" : "bg-white text-gray-600 hover:bg-amber-50"}`}>English</button>
-              <button onClick={() => handleSelectTranslation("DABIBLE_YO")} className={`px-2 py-1.5 transition-colors ${translation === "DABIBLE_YO" ? "bg-amber-500 text-white" : "bg-white text-gray-600 hover:bg-amber-50"}`}>Yorùbá</button>
-            </div>
             <button
               onClick={() => setIsTranslationModalOpen(true)}
               className="flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200/60 rounded-xl text-xs font-bold text-amber-800 transition-colors shadow-xs"
