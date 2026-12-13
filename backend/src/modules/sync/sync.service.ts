@@ -101,7 +101,7 @@ export class SyncService {
         }
         const sequenceName = ({ bible_books: 'bible_books', bible_verses: 'bible_verses', hymns: 'hymns', devotionals: 'devotionals' } as Record<string, string>)[tableName];
         if (sequenceName) {
-          await target.execute(sql.raw(\`SELECT setval(pg_get_serial_sequence('public.\${sequenceName}', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM public.\${sequenceName}), 1), 1), true)\`));
+          await target.execute(sql.raw("SELECT setval(pg_get_serial_sequence('public." + sequenceName + "', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM public." + sequenceName + "), 1), 1), true)"));
         }
       } catch (error) {
         errors.push(error instanceof Error ? error.message : 'Unknown replication error');
