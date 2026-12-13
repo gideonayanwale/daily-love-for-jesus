@@ -11,6 +11,7 @@ type HarnessOptions = {
   assignments?: Array<{ id: number }>;
   existingLogs?: Array<{ userId: string; clientLogId: string }>;
   existingSubmissions?: Array<{ id: number; status: string }>;
+  existingProgress?: Array<{ id: number }>;
 };
 
 function createHarness(options: HarnessOptions = {}) {
@@ -23,6 +24,8 @@ function createHarness(options: HarnessOptions = {}) {
         where() { return this; },
         limit: async () => {
           if (selectedTable === schema.groupMembers) return options.memberships ?? [{ id: 1 }];
+          if (selectedTable === schema.bibleBooks) return [{ id: 1 }];
+          if (selectedTable === schema.userReadingProgress) return options.existingProgress ?? [];
           if (selectedTable === schema.readingAssignments) return options.assignments ?? [{ id: 12 }];
           if (selectedTable === schema.readingLogs) return options.existingLogs ?? [];
           if (selectedTable === schema.assignmentSubmissions) return options.existingSubmissions ?? [];
@@ -63,10 +66,26 @@ test('assigned Bible reading sync stores a reading log and submits the assignmen
   const result = await harness.service.syncTracking('student-1', [assignmentLog()]);
   assert.equal(result.success, true);
   assert.equal(result.syncedCount, 1);
+  assert.equal(harness.inserts.length, 3);
+  assert.equal(harness.inserts[0].table, schema.readingLogs);
+  assert.equal(harness.inserts[1].table, schema.userReadingProgress);
+  assert.equal(harness.inserts[2].table, schema.assignmentSubmissions);
+  assert.equal((harness.inserts[2].values as { status: string }).status, 'submitted');
+});
+
+test('ordinary Bible chapter sync updates personal reading progress without a class group', async () => {
+  const harness = createHarness();
+  const log = assignmentLog({
+    contentId: 'bible:1:1',
+    contentType: 'bible_chapter',
+    groupId: undefined,
+    assignmentId: undefined,
+  });
+  const result = await harness.service.syncTracking('student-1', [log]);
+  assert.equal(result.syncedCount, 1);
   assert.equal(harness.inserts.length, 2);
   assert.equal(harness.inserts[0].table, schema.readingLogs);
-  assert.equal(harness.inserts[1].table, schema.assignmentSubmissions);
-  assert.equal((harness.inserts[1].values as { status: string }).status, 'submitted');
+  assert.equal(harness.inserts[1].table, schema.userReadingProgress);
 });
 
 test('assigned reading cannot be recorded for a group the user has left', async () => {
