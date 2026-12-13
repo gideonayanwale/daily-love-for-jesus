@@ -635,7 +635,7 @@ export default function Community() {
                       <div
                         key={assignment.id}
                         onClick={() =>
-                          navigate(`/bible/${assignment.bookNumber}/${assignment.chapter}`)
+                          navigate(`/bible/${assignment.bookNumber}/${assignment.chapter}?groupId=${activeGroupId}&assignmentId=${assignment.id}`)
                         }
                         className="bg-white rounded-xl p-3.5 border border-gray-200/80 hover:border-amber-400 transition-all cursor-pointer shadow-sm flex items-center justify-between"
                       >

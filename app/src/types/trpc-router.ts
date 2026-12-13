@@ -37,6 +37,9 @@ export const appRouter = t.router({
     chapters: t.procedure
       .input(z.object({ bookNumber: z.number() }))
       .query(async () => [] as number[]),
+    daBibleYorubaChapter: t.procedure
+      .input(z.object({ bookNumber: z.number(), chapter: z.number() }))
+      .query(async () => [] as Array<{ id: number; bookNumber: number; chapter: number; verse: number; text: string; translation: string }>),
     verses: t.procedure
       .input(
         z.object({

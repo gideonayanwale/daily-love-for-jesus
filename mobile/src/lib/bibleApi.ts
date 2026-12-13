@@ -23,6 +23,7 @@ export interface MobileTranslation {
   shortName: string;
   fullName: string;
   language: string;
+  isPopular?: boolean;
 }
 
 export const POPULAR_TRANSLATIONS: MobileTranslation[] = [
@@ -37,7 +38,35 @@ export const POPULAR_TRANSLATIONS: MobileTranslation[] = [
   { shortName: 'SUV', fullName: 'Swahili Union Version', language: 'Swahili Kiswahili' },
   { shortName: 'LUT', fullName: 'Luther Bibel', language: 'German Deutsch' },
   { shortName: 'CUV', fullName: 'Chinese Union Version', language: 'Chinese 中文' },
+  { shortName: 'DABIBLE_YO', fullName: 'Bibeli Mímọ́ — Yorùbá', language: 'Yorùbá', isPopular: true },
 ];
+
+export async function fetchAvailableTranslations(): Promise<MobileTranslation[]> {
+  const backendUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+  try {
+    const response = await fetch(`${backendUrl}/api/bible/translations`, { headers: { Accept: 'application/json' } });
+    if (!response.ok) return POPULAR_TRANSLATIONS;
+    const rows = await response.json() as Array<{ shortName?: string; fullName?: string; language?: string; isPopular?: boolean }>;
+    if (!Array.isArray(rows)) return POPULAR_TRANSLATIONS;
+    const merged = new Map<string, MobileTranslation>();
+    for (const item of POPULAR_TRANSLATIONS) merged.set(item.shortName.toUpperCase(), item);
+    for (const row of rows) {
+      if (!row.shortName || !row.fullName) continue;
+      const code = row.shortName.toUpperCase();
+      if (!merged.has(code)) {
+        merged.set(code, {
+          shortName: code,
+          fullName: row.fullName,
+          language: row.language || 'Other',
+          isPopular: Boolean(row.isPopular),
+        });
+      }
+    }
+    return [...merged.values()];
+  } catch {
+    return POPULAR_TRANSLATIONS;
+  }
+}
 
 export const BIBLE_BOOKS: BibleBook[] = [
   // Old Testament
@@ -146,7 +175,7 @@ export async function fetchChapterVerses(
 
   // 3. Try fetching from NestJS Backend
   try {
-    const backendUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000';
+    const backendUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
     const res = await fetch(
       `${backendUrl}/api/bible/verses?bookNumber=${bookId}&chapter=${chapter}&translation=${trans}`,
       { headers: { Accept: 'application/json' } }
@@ -169,6 +198,11 @@ export async function fetchChapterVerses(
     }
   } catch {
     // Backend fetch failed or offline; continue to fallback
+  }
+
+  // DaBible Yorùbá is served through our same-origin backend proxy, not the Bolls API.
+  if (trans === 'DABIBLE_YO') {
+    throw new Error('DaBible could not load this Yorùbá chapter. Please retry when connected.');
   }
 
   // 4. Direct Fallback to Bolls Life API (zero-cost, multilingual)

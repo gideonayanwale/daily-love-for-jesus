@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { NativeSyntheticEvent, NativeScrollEvent } from "react-native";
+import { AppState, NativeSyntheticEvent, NativeScrollEvent } from "react-native";
+import { supabase } from "../lib/supabase";
 import { ReadingTrackerService } from "../lib/readingTracker";
 
 interface UseReadingTrackerOptions {
@@ -33,15 +34,62 @@ export function useReadingTracker({
     setIsCompleted(false);
     setScrollDepth(0);
 
-    // Refresh pending offline queue count
-    ReadingTrackerService.getQueue().then((q) => {
-      setPendingQueueCount(q.length);
-      const isAlreadyInQueue = q.some((item) => item.contentId === contentId);
-      if (isAlreadyInQueue) {
-        setIsCompleted(true);
-        hasTriggeredRef.current = true;
-      }
+    let active = true;
+    const refreshCurrentUserState = async () => {
+      const [queue, completed] = await Promise.all([
+        ReadingTrackerService.getCurrentUserQueue(),
+        ReadingTrackerService.isCompletedForCurrentUser(contentId),
+      ]);
+      if (!active) return;
+      setPendingQueueCount(queue.length);
+      setIsCompleted(completed);
+      hasTriggeredRef.current = completed;
+    };
+    void refreshCurrentUserState();
+    return () => { active = false; };
+  }, [contentId]);
+
+  // Retry the current account's queue when the app resumes, auth changes, or a deferred profile sync completes.
+  useEffect(() => {
+    let active = true;
+    const syncAndRefresh = async () => {
+      await ReadingTrackerService.syncQueue();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!active || !session?.user.id) return;
+      const [queue, completed] = await Promise.all([
+        ReadingTrackerService.getCurrentUserQueue(),
+        ReadingTrackerService.isCompletedForCurrentUser(contentId),
+      ]);
+      if (!active) return;
+      setPendingQueueCount(queue.length);
+      setIsCompleted(completed);
+      hasTriggeredRef.current = completed;
+    };
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncAndRefresh();
     });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setTimeout(() => {
+        if (!session?.user.id) {
+          setPendingQueueCount(0);
+          void ReadingTrackerService.isCompletedForCurrentUser(contentId).then((completed) => {
+            if (!active) return;
+            setIsCompleted(completed);
+            hasTriggeredRef.current = completed;
+          });
+          return;
+        }
+        void syncAndRefresh();
+      }, 0);
+    });
+    const retryInterval = setInterval(() => { void syncAndRefresh(); }, 5 * 60 * 1000);
+    void syncAndRefresh();
+    return () => {
+      active = false;
+      appStateSubscription.remove();
+      subscription.unsubscribe();
+      clearInterval(retryInterval);
+    };
   }, [contentId]);
 
   /**
@@ -67,7 +115,7 @@ export function useReadingTracker({
         groupId,
       });
 
-      const queue = await ReadingTrackerService.getQueue();
+      const queue = await ReadingTrackerService.getCurrentUserQueue();
       setPendingQueueCount(queue.length);
 
       if (onReadCompleted) {
@@ -87,7 +135,9 @@ export function useReadingTracker({
       const totalHeight = contentSize.height - layoutMeasurement.height;
 
       if (totalHeight <= 0) {
-        // Short chapter — full content fits in viewport, auto-mark after 2s if needed
+        // A short chapter fits in the viewport; record full scroll depth for manual completion.
+        scrollDepthRef.current = 100;
+        setScrollDepth(100);
         return;
       }
 

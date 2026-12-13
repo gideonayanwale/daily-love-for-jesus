@@ -4,6 +4,8 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { ConfigService } from '@nestjs/config';
@@ -30,6 +32,7 @@ export interface ReadingLogItemDto {
   completedAt: string;
   clientLogId: string;
   groupId?: number;
+  assignmentId?: number;
 }
 
 @Injectable()
@@ -360,19 +363,127 @@ export class CommunityService {
       throw new BadRequestException('A maximum of 100 reading logs can be synced per request.');
     }
     const db = this.dbService.getDb();
+    // Supabase owns new account profiles; the Neon replica is populated by the scheduled identity sync.
+    // Do not attempt FK-backed progress writes until that same user ID exists in Neon.
+    let replicatedProfile: Array<{ id: string }>;
+    try {
+      replicatedProfile = await db
+        .select({ id: schema.users.id })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .limit(1);
+    } catch {
+      throw new ServiceUnavailableException('The reading database is temporarily unavailable. Progress has been kept on this device for retry.');
+    }
+    if (replicatedProfile.length === 0) {
+      throw new ServiceUnavailableException('Your account is still syncing to the reading database. Progress has been kept on this device and will sync after account replication.');
+    }
     const syncedIds: string[] = [];
     const skippedDuplicateIds: string[] = [];
 
+    const markBibleProgress = async (bookNumber: number, chapter: number, completedAt: Date) => {
+      const books = await db
+        .select({ id: schema.bibleBooks.id, chapters: schema.bibleBooks.chapters })
+        .from(schema.bibleBooks)
+        .where(eq(schema.bibleBooks.bookNumber, bookNumber))
+        .limit(1);
+      if (!books[0] || chapter > books[0].chapters) {
+        throw new BadRequestException('The Bible book or chapter for this reading record does not exist.');
+      }
+
+      const verseRows = await db
+        .select({ lastVerse: sql<number>`COALESCE(MAX(${schema.bibleVerses.verse}), 0)::int` })
+        .from(schema.bibleVerses)
+        .where(and(
+          eq(schema.bibleVerses.bookNumber, bookNumber),
+          eq(schema.bibleVerses.chapter, chapter),
+        ));
+      const lastVerse = Number(verseRows[0]?.lastVerse ?? 0);
+      const progressWhere = and(
+        eq(schema.userReadingProgress.userId, userId),
+        eq(schema.userReadingProgress.bookId, books[0].id),
+        eq(schema.userReadingProgress.chapter, chapter),
+      );
+      const existingProgress = await db
+        .select({ id: schema.userReadingProgress.id })
+        .from(schema.userReadingProgress)
+        .where(progressWhere);
+
+      if (existingProgress.length > 0) {
+        await db.update(schema.userReadingProgress)
+          .set({ lastVerse, completed: true, updatedAt: completedAt })
+          .where(progressWhere);
+      } else {
+        await db.insert(schema.userReadingProgress).values({
+          userId,
+          bookId: books[0].id,
+          chapter,
+          lastVerse,
+          completed: true,
+          updatedAt: completedAt,
+        });
+      }
+    };
+
+    const markAssignmentSubmitted = async (assignmentId: number, groupId: number, completedAt: Date) => {
+      const existing = await db
+        .select()
+        .from(schema.assignmentSubmissions)
+        .where(and(
+          eq(schema.assignmentSubmissions.assignmentId, assignmentId),
+          eq(schema.assignmentSubmissions.userId, userId),
+        ))
+        .limit(1);
+
+      if (existing[0]) {
+        // Preserve teacher grading; otherwise keep the student's submission timestamp current.
+        if (existing[0].status !== 'graded') {
+          await db.update(schema.assignmentSubmissions)
+            .set({ status: 'submitted', submittedAt: completedAt })
+            .where(eq(schema.assignmentSubmissions.id, existing[0].id));
+        }
+        return;
+      }
+
+      await db.insert(schema.assignmentSubmissions).values({
+        assignmentId,
+        userId,
+        groupId,
+        status: 'submitted',
+        submittedAt: completedAt,
+      });
+    };
+
     for (const log of logs) {
-      if (!log || typeof log.clientLogId !== 'string' || log.clientLogId.length > 128 ||
-          typeof log.contentId !== 'string' || log.contentId.length > 200) {
-        throw new BadRequestException('Reading log identifiers are invalid.');
+      if (!log || typeof log.clientLogId !== 'string' || log.clientLogId.length < 1 || log.clientLogId.length > 100 ||
+          typeof log.contentId !== 'string' || log.contentId.length < 1 || log.contentId.length > 100) {
+        throw new BadRequestException('Reading log identifiers must be between 1 and 100 characters.');
+      }
+      if (log.contentType !== undefined && !['bible_chapter', 'devotional', 'reading_assignment'].includes(log.contentType)) {
+        throw new BadRequestException('Reading log content type is invalid.');
+      }
+      const contentType = log.contentType ?? 'bible_chapter';
+      if (log.bookNumber !== undefined && (!Number.isSafeInteger(log.bookNumber) || log.bookNumber < 1 || log.bookNumber > 66)) {
+        throw new BadRequestException('Reading log book number is invalid.');
+      }
+      if (log.chapter !== undefined && (!Number.isSafeInteger(log.chapter) || log.chapter < 1 || log.chapter > 150)) {
+        throw new BadRequestException('Reading log chapter number is invalid.');
+      }
+      if (log.timeSpent !== undefined && (!Number.isFinite(log.timeSpent) || log.timeSpent < 0)) {
+        throw new BadRequestException('Reading log duration is invalid.');
+      }
+      if (log.scrollDepth !== undefined && (!Number.isFinite(log.scrollDepth) || log.scrollDepth < 0 || log.scrollDepth > 100)) {
+        throw new BadRequestException('Reading log scroll depth is invalid.');
       }
       const completedAt = new Date(log.completedAt);
       if (Number.isNaN(completedAt.getTime()) || completedAt.getTime() > Date.now() + 5 * 60 * 1000) {
         throw new BadRequestException('Reading log completion time is invalid.');
       }
+
       if (log.groupId !== undefined && log.groupId !== null) {
+        if (!Number.isSafeInteger(log.groupId) || log.groupId < 1) {
+          throw new BadRequestException('Reading log group ID is invalid.');
+        }
         const membership = await db
           .select({ id: schema.groupMembers.id })
           .from(schema.groupMembers)
@@ -387,17 +498,52 @@ export class CommunityService {
         }
       }
 
+      if (log.assignmentId !== undefined) {
+        if (!Number.isSafeInteger(log.assignmentId) || log.assignmentId < 1 || !log.groupId ||
+            log.contentType !== 'reading_assignment' || log.bookNumber === undefined || log.chapter === undefined) {
+          throw new BadRequestException('Reading assignment context is incomplete or invalid.');
+        }
+        const assignment = await db
+          .select({ id: schema.readingAssignments.id })
+          .from(schema.readingAssignments)
+          .where(and(
+            eq(schema.readingAssignments.id, log.assignmentId),
+            eq(schema.readingAssignments.groupId, log.groupId),
+            eq(schema.readingAssignments.bookNumber, log.bookNumber),
+            eq(schema.readingAssignments.chapter, log.chapter),
+            eq(schema.readingAssignments.status, 'published'),
+          ))
+          .limit(1);
+        if (!assignment.length) {
+          throw new ForbiddenException('This reading assignment is not available in the selected group.');
+        }
+        const expectedContentId = `reading-assignment:${log.assignmentId}:bible:${log.bookNumber}:${log.chapter}`;
+        if (log.contentId !== expectedContentId) {
+          throw new BadRequestException('Reading assignment content does not match the selected passage.');
+        }
+      } else if (log.contentType === 'reading_assignment') {
+        throw new BadRequestException('A reading assignment ID is required for assignment progress.');
+      }
+
+      // client_log_id is globally unique in the existing database schema.
+      // Detect cross-account collisions explicitly instead of leaking a database 500.
       const existing = await db
         .select()
         .from(schema.readingLogs)
-        .where(and(
-          eq(schema.readingLogs.userId, userId),
-          eq(schema.readingLogs.clientLogId, log.clientLogId),
-        ))
+        .where(eq(schema.readingLogs.clientLogId, log.clientLogId))
         .limit(1);
 
       if (existing.length > 0) {
+        if (existing[0].userId !== userId) {
+          throw new ConflictException('This reading log identifier has already been used.');
+        }
         skippedDuplicateIds.push(log.clientLogId);
+        if ((contentType === 'bible_chapter' || contentType === 'reading_assignment') && log.bookNumber !== undefined && log.chapter !== undefined) {
+          await markBibleProgress(log.bookNumber, log.chapter, completedAt);
+        }
+        if (log.assignmentId && log.groupId) {
+          await markAssignmentSubmitted(log.assignmentId, log.groupId, completedAt);
+        }
         continue;
       }
 
@@ -415,6 +561,12 @@ export class CommunityService {
         syncedAt: new Date(),
       });
 
+      if ((contentType === 'bible_chapter' || contentType === 'reading_assignment') && log.bookNumber !== undefined && log.chapter !== undefined) {
+        await markBibleProgress(log.bookNumber, log.chapter, completedAt);
+      }
+      if (log.assignmentId && log.groupId) {
+        await markAssignmentSubmitted(log.assignmentId, log.groupId, completedAt);
+      }
       syncedIds.push(log.clientLogId);
     }
 
@@ -1110,6 +1262,12 @@ export class CommunityService {
     const activeWeekResult = await db
       .select({ count: sql<number>`count(distinct ${schema.readingLogs.userId})::int` })
       .from(schema.readingLogs)
+      .innerJoin(schema.groupMembers, and(
+        eq(schema.groupMembers.userId, schema.readingLogs.userId),
+        eq(schema.groupMembers.groupId, groupId),
+        eq(schema.groupMembers.status, 'active'),
+        eq(schema.groupMembers.role, 'student'),
+      ))
       .where(
         and(
           eq(schema.readingLogs.groupId, groupId),
@@ -1136,11 +1294,18 @@ export class CommunityService {
 
     if (latestAssignment && totalStudents > 0) {
       const completedSubs = await db
-        .select({ count: sql<number>`count(*)::int` })
+        .select({ count: sql<number>`count(distinct ${schema.assignmentSubmissions.userId})::int` })
         .from(schema.assignmentSubmissions)
+        .innerJoin(schema.groupMembers, and(
+          eq(schema.groupMembers.userId, schema.assignmentSubmissions.userId),
+          eq(schema.groupMembers.groupId, groupId),
+          eq(schema.groupMembers.status, 'active'),
+          eq(schema.groupMembers.role, 'student'),
+        ))
         .where(
           and(
             eq(schema.assignmentSubmissions.assignmentId, latestAssignment.id),
+            eq(schema.assignmentSubmissions.groupId, groupId),
             eq(schema.assignmentSubmissions.status, 'submitted'),
           ),
         );

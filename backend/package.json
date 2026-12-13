@@ -17,7 +17,7 @@
     "test": "npm run test:types && npm run test:unit",
     "db:seed": "tsx src/database/seed.ts",
     "test:types": "tsc --project tsconfig.json --noEmit",
-    "test:unit": "tsx --tsconfig tsconfig.json --test src/modules/trpc/trpc.service.test.ts"
+    "test:unit": "tsx --tsconfig tsconfig.json --test src/modules/trpc/trpc.service.test.ts src/modules/community/community.service.test.ts src/modules/bible/bible.service.test.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.12",

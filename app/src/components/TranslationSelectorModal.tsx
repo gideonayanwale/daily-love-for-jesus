@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { trpc } from "@/providers/trpc";
 import {
   Dialog,
@@ -8,18 +8,16 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Search, Globe, Check, Download, Trash2, Loader2 } from "lucide-react";
-import {
-  getDownloadedTranslations,
-  isTranslationDownloaded,
-  deleteDownloadedTranslation,
-} from "@/lib/bibleOffline";
+
 
 interface TranslationSelectorModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentTranslation: string;
   onSelectTranslation: (translation: string) => void;
-  onStartDownload?: (translation: string) => void;
+  onStartDownload?: () => void;
+  currentChapterDownloaded: boolean;
+  onDeleteCurrentChapter?: () => void;
 }
 
 export function TranslationSelectorModal({
@@ -28,10 +26,11 @@ export function TranslationSelectorModal({
   currentTranslation,
   onSelectTranslation,
   onStartDownload,
+  currentChapterDownloaded,
+  onDeleteCurrentChapter,
 }: TranslationSelectorModalProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<"popular" | "en" | "es" | "fr" | "all">("popular");
-  const [downloadedSet, setDownloadedSet] = useState<Set<string>>(new Set());
+  const [activeTab, setActiveTab] = useState<"popular" | "en" | "es" | "fr" | "yo" | "all">("popular");
 
   const { data: allTranslations, isLoading } = trpc.bible.translations.useQuery(undefined, {
     enabled: isOpen,
@@ -42,18 +41,17 @@ export function TranslationSelectorModal({
     enabled: isOpen,
   });
 
-  const refreshDownloaded = async () => {
-    const list = await getDownloadedTranslations();
-    setDownloadedSet(new Set(list.map((t) => t.toUpperCase())));
-  };
 
-  useEffect(() => {
-    if (isOpen) {
-      refreshDownloaded();
-    }
-  }, [isOpen]);
-
-  const listToFilter = allTranslations ?? popularList ?? [];
+  const remoteTranslations = allTranslations ?? popularList ?? [];
+  const listToFilter = [
+    ...remoteTranslations.filter((item) => item.shortName.toUpperCase() !== "DABIBLE_YO"),
+    {
+      shortName: "DABIBLE_YO",
+      fullName: "DaBible Yorùbá Bible",
+      language: "Yorùbá",
+      isPopular: true,
+    },
+  ];
 
   const filtered = listToFilter.filter((t) => {
     const matchesSearch =
@@ -69,13 +67,13 @@ export function TranslationSelectorModal({
     if (activeTab === "en") return t.language.toLowerCase().includes("english");
     if (activeTab === "es") return t.language.toLowerCase().includes("spanish") || t.language.toLowerCase().includes("español");
     if (activeTab === "fr") return t.language.toLowerCase().includes("french") || t.language.toLowerCase().includes("français");
+    if (activeTab === "yo") return t.shortName.toUpperCase() === "DABIBLE_YO" || t.language.toLowerCase().includes("yoruba") || t.language.toLowerCase().includes("yorùbá");
     return true;
   });
 
-  const handleDeleteOffline = async (e: React.MouseEvent, shortName: string) => {
+  const handleDeleteOffline = (e: React.MouseEvent) => {
     e.stopPropagation();
-    await deleteDownloadedTranslation(shortName);
-    await refreshDownloaded();
+    onDeleteCurrentChapter?.();
   };
 
   return (
@@ -117,6 +115,7 @@ export function TranslationSelectorModal({
                   { id: "en", label: "English" },
                   { id: "es", label: "Español" },
                   { id: "fr", label: "Français" },
+                  { id: "yo", label: "Yorùbá" },
                   { id: "all", label: "All Languages" },
                 ] as const
               ).map((tab) => (
@@ -138,12 +137,13 @@ export function TranslationSelectorModal({
 
         {/* Translation List */}
         <div className="flex-1 overflow-y-auto p-3 space-y-1.5 max-h-[50vh]">
-          {isLoading ? (
-            <div className="flex flex-col items-center justify-center py-12 gap-2 text-gray-400">
-              <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
-              <p className="text-xs">Loading Bible translations...</p>
+          {isLoading && (
+            <div className="flex items-center justify-center gap-2 py-2 text-gray-400">
+              <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+              <p className="text-[11px]">Loading additional translations...</p>
             </div>
-          ) : filtered.length === 0 ? (
+          )}
+          {filtered.length === 0 ? (
             <div className="text-center py-10 text-gray-400 text-xs">
               No translations found matching "{searchQuery}"
             </div>
@@ -151,7 +151,7 @@ export function TranslationSelectorModal({
             filtered.map((item) => {
               const isSelected =
                 item.shortName.toUpperCase() === currentTranslation.toUpperCase();
-              const isDownloaded = downloadedSet.has(item.shortName.toUpperCase());
+              const isDownloaded = isSelected && currentChapterDownloaded;
 
               return (
                 <div
@@ -184,7 +184,7 @@ export function TranslationSelectorModal({
                         </h4>
                         {isDownloaded && (
                           <span className="px-1.5 py-0.2 text-[9px] font-bold bg-emerald-100 text-emerald-700 rounded-md">
-                            Offline
+                            Chapter saved
                           </span>
                         )}
                       </div>
@@ -197,26 +197,24 @@ export function TranslationSelectorModal({
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     {isDownloaded ? (
                       <button
-                        title="Delete downloaded offline copy"
-                        onClick={(e) => handleDeleteOffline(e, item.shortName)}
+                        title="Delete saved chapter"
+                        onClick={(e) => handleDeleteOffline(e)}
                         className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                    ) : (
-                      onStartDownload && (
-                        <button
-                          title="Download for 100% offline reading"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onStartDownload(item.shortName);
-                          }}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
-                      )
-                    )}
+                    ) : isSelected && item.shortName.toUpperCase() !== "DABIBLE_YO" && onStartDownload ? (
+                      <button
+                        title="Save this chapter for offline reading"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onStartDownload();
+                        }}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    ) : null}
 
                     {isSelected && (
                       <div className="w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center">
@@ -233,7 +231,7 @@ export function TranslationSelectorModal({
         {/* Footer */}
         <div className="p-3 bg-gray-50 border-t border-gray-100 text-center">
           <p className="text-[11px] text-gray-500">
-            Downloaded translations work anywhere without internet connection.
+            The current chapter is cached locally as you read and can be removed here. DaBible Yorùbá audio can be saved by chapter.
           </p>
         </div>
       </DialogContent>

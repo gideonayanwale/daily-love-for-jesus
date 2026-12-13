@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { getSupabaseAccessToken } from "@/lib/supabase";
+import { useAuth } from "@/hooks/useAuth";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -27,13 +28,15 @@ import { TranslationSelectorModal } from "@/components/TranslationSelectorModal"
 import { CompareVersesModal } from "@/components/CompareVersesModal";
 import { AiStudyModal } from "@/components/AiStudyModal";
 import { bibleNarrator } from "@/lib/bibleAudio";
-import { fetchDaBibleChapter } from "@/lib/dabible";
 import {
   saveOfflineChapter,
   getOfflineChapter,
-  isTranslationDownloaded,
-  markTranslationDownloaded,
+  deleteOfflineChapter,
+  queueReadingLog,
+  getPendingReadingLogs,
+  deletePendingReadingLogs,
   type OfflineVerse,
+  type ReadingLogSyncItem,
 } from "@/lib/bibleOffline";
 import {
   lookupYorubaAudio,
@@ -56,16 +59,28 @@ export default function BibleReader() {
     chapter: string;
   }>();
   const navigate = useNavigate();
-  const [, setSearchParams] = useSearchParams();
-  const bNum = parseInt(bookNumber ?? "1");
-  const chNum = parseInt(chapter ?? "1");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user, isAuthenticated, session } = useAuth();
+  const bNum = Number(bookNumber ?? "1");
+  const chNum = Number(chapter ?? "1");
+  const groupIdValue = Number(searchParams.get("groupId"));
+  const assignmentIdValue = Number(searchParams.get("assignmentId"));
+  const readingGroupId = Number.isSafeInteger(groupIdValue) && groupIdValue > 0 ? groupIdValue : undefined;
+  const readingAssignmentId =
+    readingGroupId && Number.isSafeInteger(assignmentIdValue) && assignmentIdValue > 0
+      ? assignmentIdValue
+      : undefined;
 
   // Translation State
   const [translation, setTranslation] = useState<string>(() => {
     const language = new URLSearchParams(window.location.search).get("language");
-    return language === "yo" ? "DABIBLE_YO" : localStorage.getItem("preferred_bible_translation") || "KJV";
+    const preferred = localStorage.getItem("preferred_bible_translation") || "KJV";
+    if (language === "yo") return "DABIBLE_YO";
+    if (language === "en" && preferred === "DABIBLE_YO") return "KJV";
+    return preferred;
   });
   const [isTranslationModalOpen, setIsTranslationModalOpen] = useState(false);
+  const translationLabel = translation === "DABIBLE_YO" ? "Yorùbá (DaBible)" : translation;
 
   // Compare Verses State
   const [compareVerseNumber, setCompareVerseNumber] = useState<number | null>(null);
@@ -92,14 +107,12 @@ export default function BibleReader() {
   const yorubaAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Offline Download State
-  const [isCurrentTranslationDownloaded, setIsCurrentTranslationDownloaded] = useState(false);
+  const [offlineChapterStatus, setOfflineChapterStatus] = useState({ key: "", downloaded: false });
+  const currentOfflineKey = `${translation}:${bNum}:${chNum}`;
+  const isCurrentTranslationDownloaded = offlineChapterStatus.key === currentOfflineKey && offlineChapterStatus.downloaded;
   const [isDownloading, setIsDownloading] = useState(false);
   const [offlineCache, setOfflineCache] = useState<{ key: string; verses: OfflineVerse[] | null } | null>(null);
-  const [daBibleResult, setDaBibleResult] = useState<
-    | { key: string; verses: OfflineVerse[]; error?: never }
-    | { key: string; error: string; verses?: never }
-    | null
-  >(null);
+
   const [yorubaDownloadProgress, setYorubaDownloadProgress] = useState(0);
 
   // Highlights state: { [verseNum]: colorId }
@@ -124,32 +137,57 @@ export default function BibleReader() {
       else next.set("language", "en");
       return next;
     }, { replace: true });
-    toast.success(`Switched to ${newTrans} translation`);
+    toast.success(`Switched to ${newTrans === "DABIBLE_YO" ? "Yorùbá (DaBible)" : newTrans} translation`);
   };
 
   // Check offline status
   useEffect(() => {
-    isTranslationDownloaded(translation).then(setIsCurrentTranslationDownloaded);
-  }, [translation]);
+    let active = true;
+    void getOfflineChapter(translation, bNum, chNum).then((cached) => {
+      if (active) setOfflineChapterStatus({ key: currentOfflineKey, downloaded: Boolean(cached?.length) });
+    });
+    return () => { active = false; };
+  }, [translation, bNum, chNum, currentOfflineKey]);
 
   // Load Book metadata
-  const { data: book } = trpc.bible.bookById.useQuery({
+  const { data: book, isLoading: isBookLoading, isError: isBookError } = trpc.bible.bookById.useQuery({
     id: bNum,
+  }, {
+    enabled: Number.isSafeInteger(bNum) && bNum >= 1 && bNum <= 66,
   });
 
   // The URL param holds the book PK (id). Once loaded, use the actual bookNumber
   // field for chapter/verse queries which are keyed on the sequential book number.
+  useEffect(() => {
+    if (!Number.isSafeInteger(bNum) || bNum < 1 || bNum > 66 ||
+        !Number.isSafeInteger(chNum) || chNum < 1 || chNum > 150) {
+      navigate('/bible', { replace: true });
+      return;
+    }
+    if (!isBookLoading && (isBookError || !book)) {
+      navigate('/bible', { replace: true });
+      return;
+    }
+    if (!isBookLoading && book && chNum > book.chapters) {
+      navigate(`/bible/${bNum}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`, { replace: true });
+    }
+  }, [bNum, chNum, isBookLoading, isBookError, book, navigate, searchParams]);
+
   const bookNum = book?.bookNumber ?? bNum;
 
   // Load chapters for book
   const { data: chaptersList } = trpc.bible.chapters.useQuery({
     bookNumber: bookNum,
+  }, {
+    enabled: Number.isSafeInteger(bookNum) && bookNum >= 1 && bookNum <= 66,
   });
 
   // Load Verses from tRPC (which queries local DB or Bolls Life API)
   const {
     data: fetchedVerses,
     isLoading: isQueryLoading,
+    isError: isVersesError,
+    refetch: refetchVerses,
   } = trpc.bible.verses.useQuery(
     {
       bookNumber: bookNum,
@@ -159,39 +197,26 @@ export default function BibleReader() {
     {
       retry: 1,
       staleTime: 1000 * 60 * 30, // 30 minutes
-      enabled: translation !== "DABIBLE_YO",
+      enabled: translation !== "DABIBLE_YO" && Number.isSafeInteger(bookNum) && bookNum >= 1 && bookNum <= 66 && Number.isSafeInteger(chNum) && chNum >= 1 && chNum <= 150,
     }
   );
 
   const offlineCacheKey = `${translation}:${bNum}:${chNum}`;
-  const daBibleChapterKey = `DABIBLE_YO:${bNum}:${chNum}`;
 
-  // DaBible Yoruba text is fetched directly; only the active chapter is cached in this browser.
-  useEffect(() => {
-    if (translation !== "DABIBLE_YO" || !book?.name) return;
-    const controller = new AbortController();
-    let active = true;
-    (async () => {
-      const cached = await getOfflineChapter("DABIBLE_YO", bNum, chNum);
-      if (!active) return;
-      if (cached?.length) {
-        setDaBibleResult({ key: daBibleChapterKey, verses: cached });
-        return;
-      }
-      try {
-        const remote = await fetchDaBibleChapter(book.name, bookNum, chNum, "yo", controller.signal);
-        if (!active) return;
-        await saveOfflineChapter("DABIBLE_YO", bNum, chNum, remote);
-        if (active) setDaBibleResult({ key: daBibleChapterKey, verses: remote });
-      } catch (error) {
-        if (!active || controller.signal.aborted) return;
-        const message = error instanceof Error ? error.message : "Unable to load Yorùbá text from DaBible.";
-        setDaBibleResult({ key: daBibleChapterKey, error: message });
-        toast.error(message);
-      }
-    })();
-    return () => { active = false; controller.abort(); };
-  }, [translation, bNum, chNum, book?.name, bookNum, daBibleChapterKey]);
+
+  const {
+    data: daBibleFetchedVerses,
+    isLoading: isDaBibleLoading,
+    isError: isDaBibleError,
+    refetch: refetchDaBible,
+  } = trpc.bible.daBibleYorubaChapter.useQuery(
+    { bookNumber: bookNum, chapter: chNum },
+    {
+      enabled: translation === "DABIBLE_YO" && !!book && Number.isSafeInteger(bookNum) && Number.isSafeInteger(chNum),
+      retry: 1,
+      staleTime: 1000 * 60 * 30,
+    },
+  );
 
   // Load a locally cached chapter without briefly showing the previous chapter's verses.
   useEffect(() => {
@@ -201,18 +226,28 @@ export default function BibleReader() {
   }, [translation, bNum, chNum, offlineCacheKey]);
 
   const offlineVerses = offlineCache?.key === offlineCacheKey ? offlineCache.verses : null;
-  const daBibleVerses = daBibleResult?.key === daBibleChapterKey ? daBibleResult.verses ?? null : null;
-  const daBibleError = daBibleResult?.key === daBibleChapterKey ? daBibleResult.error ?? null : null;
+  const daBibleVerses = daBibleFetchedVerses ?? null;
+  const daBibleError = isDaBibleError ? "DaBible could not retrieve this chapter." : null;
 
   // When remote verses arrive, auto-cache to IndexedDB
   useEffect(() => {
     if (fetchedVerses && fetchedVerses.length > 0) {
-      saveOfflineChapter(translation, bNum, chNum, fetchedVerses as OfflineVerse[]);
+      void saveOfflineChapter(translation, bNum, chNum, fetchedVerses as OfflineVerse[])
+        .then(() => setOfflineChapterStatus({ key: currentOfflineKey, downloaded: true }))
+        .catch((error) => console.warn("Could not cache Bible chapter:", error));
     }
-  }, [fetchedVerses, translation, bNum, chNum]);
+  }, [fetchedVerses, translation, bNum, chNum, currentOfflineKey]);
+
+  useEffect(() => {
+    if (translation === "DABIBLE_YO" && daBibleFetchedVerses?.length) {
+      void saveOfflineChapter("DABIBLE_YO", bNum, chNum, daBibleFetchedVerses as OfflineVerse[])
+        .then(() => setOfflineChapterStatus({ key: currentOfflineKey, downloaded: true }))
+        .catch((error) => console.warn("Could not cache DaBible Yorùbá chapter:", error));
+    }
+  }, [daBibleFetchedVerses, translation, bNum, chNum, currentOfflineKey]);
 
   const verses = translation === "DABIBLE_YO" ? daBibleVerses ?? offlineVerses : fetchedVerses ?? offlineVerses;
-  const isLoading = translation === "DABIBLE_YO" ? !daBibleVerses && !daBibleError : isQueryLoading && !offlineVerses;
+  const isLoading = isBookLoading || (translation === "DABIBLE_YO" ? isDaBibleLoading && !offlineVerses : isQueryLoading && !offlineVerses);
 
   // Cleanup audio on unmount or navigation
   useEffect(() => {
@@ -235,74 +270,138 @@ export default function BibleReader() {
     }
   }, [bNum, chNum, book?.name, bookNum]);
 
-  // Reading tracking & Sunday School accountability
+  // Reading tracking is account-scoped. Authenticated events are queued in IndexedDB
+  // and removed only after the backend confirms successful synchronization.
   const [isChapterCompleted, setIsChapterCompleted] = useState<boolean>(false);
   const readingStartTimeRef = useRef<number>(0);
   const hasTriggeredReadRef = useRef<boolean>(false);
+  const isSyncingReadingLogsRef = useRef(false);
+  const readingProgressKey = user?.id ?? "guest";
 
-  // Reset tracking state whenever the chapter changes (React Router reuses the component)
+  const syncPendingReadingLogs = useCallback(async (): Promise<boolean> => {
+    if (!isAuthenticated || !user?.id || !navigator.onLine || isSyncingReadingLogsRef.current) return false;
+    isSyncingReadingLogsRef.current = true;
+    try {
+      const authToken = await getSupabaseAccessToken();
+      if (!authToken) return false;
+
+      const pendingLogs = await getPendingReadingLogs(user.id);
+      if (pendingLogs.length === 0) return true;
+
+      // The API accepts at most 100 records per request. Drain larger offline queues in batches.
+      for (let offset = 0; offset < pendingLogs.length; offset += 100) {
+        const batch = pendingLogs.slice(offset, offset + 100);
+        const response = await fetch("/api/tracking/sync", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ logs: batch }),
+        });
+        if (!response.ok) {
+          throw new Error(`Reading log sync returned HTTP ${response.status}`);
+        }
+        const result = await response.json() as { success?: boolean };
+        if (!result.success) throw new Error("The reading log service did not confirm synchronization.");
+        await deletePendingReadingLogs(user.id, batch.map((log) => log.clientLogId));
+      }
+      return true;
+    } finally {
+      isSyncingReadingLogsRef.current = false;
+    }
+  }, [isAuthenticated, user?.id]);
+
+  // Retry queued events after sign-in, session refresh, or network restoration.
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id || !session?.access_token) return;
+    let active = true;
+    const flushQueue = () => {
+      if (!active || !navigator.onLine) return;
+      void syncPendingReadingLogs().catch((error: unknown) => {
+        console.warn("Reading progress remains queued for retry:", error);
+      });
+    };
+    flushQueue();
+    window.addEventListener("online", flushQueue);
+    window.addEventListener("focus", flushQueue);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") flushQueue();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const retryInterval = window.setInterval(flushQueue, 5 * 60 * 1000);
+    return () => {
+      active = false;
+      window.removeEventListener("online", flushQueue);
+      window.removeEventListener("focus", flushQueue);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.clearInterval(retryInterval);
+    };
+  }, [isAuthenticated, user?.id, session?.access_token, syncPendingReadingLogs]);
+
+  // Hydrate completion state for this account and chapter when the route changes.
   useEffect(() => {
     let stored = false;
     try {
-      stored = localStorage.getItem(`chapter_read:${bNum}:${chNum}`) === "true";
+      stored = localStorage.getItem(`chapter_read:${readingProgressKey}:${bookNum}:${chNum}`) === "true";
     } catch {
       // Storage may be unavailable in private browsing.
     }
-    // Hydrate route-specific completion state after the URL changes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsChapterCompleted(stored);
     hasTriggeredReadRef.current = stored;
     readingStartTimeRef.current = Date.now();
-  }, [bNum, chNum]);
+  }, [bookNum, chNum, readingProgressKey]);
 
   const markChapterAsRead = useCallback(async () => {
     if (hasTriggeredReadRef.current || isChapterCompleted) return;
     hasTriggeredReadRef.current = true;
     setIsChapterCompleted(true);
     try {
-      localStorage.setItem(`chapter_read:${bNum}:${chNum}`, "true");
+      localStorage.setItem(`chapter_read:${readingProgressKey}:${bookNum}:${chNum}`, "true");
     } catch {
-      // Local persistence is optional; server sync is attempted below.
+      // Local persistence is optional; authenticated sync is attempted below.
     }
 
-    const timeSpent = Math.max(15, Math.round((Date.now() - readingStartTimeRef.current) / 1000));
-    const contentId = `bible:${bNum}:${chNum}`;
+    // Record observed time and scroll depth rather than inventing completion metrics.
+    const timeSpent = Math.max(0, Math.round((Date.now() - readingStartTimeRef.current) / 1000));
+    const scrollableHeight = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const scrollDepth = scrollableHeight > 0
+      ? Math.min(100, Math.round((window.scrollY / scrollableHeight) * 100))
+      : 100;
 
-    // Attach the Supabase-managed current token so the server can identify the user.
-    const authToken = await getSupabaseAccessToken();
+    // Public/guest reading stays local. Do not send anonymous requests to an auth-only endpoint.
+    if (!isAuthenticated || !user?.id) return;
+
+    const randomId = window.crypto.randomUUID ? window.crypto.randomUUID() : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const log: ReadingLogSyncItem = {
+      contentId: readingAssignmentId
+        ? `reading-assignment:${readingAssignmentId}:bible:${bookNum}:${chNum}`
+        : `bible:${bookNum}:${chNum}`,
+      contentType: readingAssignmentId ? "reading_assignment" : "bible_chapter",
+      bookNumber: bookNum,
+      chapter: chNum,
+      timeSpent,
+      scrollDepth,
+      completedAt: new Date().toISOString(),
+      clientLogId: `web_${randomId}`,
+      ...(readingGroupId ? { groupId: readingGroupId } : {}),
+      ...(readingAssignmentId ? { assignmentId: readingAssignmentId } : {}),
+    };
 
     try {
-      const res = await fetch("/api/tracking/sync", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(authToken ? { "Authorization": `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify({
-          logs: [
-            {
-              contentId,
-              contentType: "bible_chapter",
-              bookNumber: bookNum,
-              chapter: chNum,
-              timeSpent,
-              scrollDepth: 100,
-              completedAt: new Date().toISOString(),
-              clientLogId: `web_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
-            },
-          ],
-        }),
-      });
-      if (res.ok) {
-        toast.success(`✓ ${book?.name ?? "Chapter"} ${chNum} reading recorded!`);
+      await queueReadingLog(user.id, log);
+      const synced = await syncPendingReadingLogs();
+      if (synced) {
+        toast.success(`${book?.name ?? "Chapter"} ${chNum} reading recorded!`);
       } else {
-        console.warn("Reading log sync returned", res.status);
+        toast.info("Reading progress is saved on this device and will sync when your account replication or network connection is ready.");
       }
-    } catch (err) {
-      console.warn("Could not sync reading log immediately:", err);
+    } catch (error) {
+      console.warn("Could not queue reading progress for synchronization:", error);
+      toast.error("Reading progress was marked on this device, but could not be queued for account sync.");
     }
-  }, [bNum, chNum, bookNum, isChapterCompleted, book]);
-
+  }, [bookNum, chNum, isChapterCompleted, readingProgressKey, isAuthenticated, user, syncPendingReadingLogs, book, readingGroupId, readingAssignmentId]);
   // Scroll listener for 85% depth
   useEffect(() => {
     const onScroll = () => {
@@ -423,26 +522,32 @@ export default function BibleReader() {
     }
   };
 
-  // Download translation for offline use
+  // Save only the current chapter. Offline storage and deletion are chapter-scoped.
   const handleDownloadTranslation = async () => {
     if (isDownloading) return;
+    if (!verses || verses.length === 0) {
+      toast.error("This chapter is not loaded yet and cannot be saved offline.");
+      return;
+    }
     setIsDownloading(true);
-    toast.info(`Downloading ${translation} translation for offline use...`);
-
     try {
-      if (verses && verses.length > 0) {
-        await saveOfflineChapter(translation, bNum, chNum, verses as OfflineVerse[]);
-      }
-      await markTranslationDownloaded(translation, {
-        downloadedAt: Date.now(),
-        name: translation,
-      });
-      setIsCurrentTranslationDownloaded(true);
-      toast.success(`${translation} is now saved for offline reading!`);
+      await saveOfflineChapter(translation, bNum, chNum, verses as OfflineVerse[]);
+      setOfflineChapterStatus({ key: currentOfflineKey, downloaded: true });
+      toast.success(`${book?.name ?? "Chapter"} ${chNum} saved for offline reading.`);
     } catch {
-      toast.error("Failed to complete offline download");
+      toast.error("Could not save this chapter. Check available device storage and try again.");
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const handleDeleteCurrentChapter = async () => {
+    try {
+      await deleteOfflineChapter(translation, bNum, chNum);
+      setOfflineChapterStatus({ key: currentOfflineKey, downloaded: false });
+      toast.success("The saved chapter was removed from this device.");
+    } catch {
+      toast.error("Could not remove the saved chapter. Please try again.");
     }
   };
 
@@ -460,7 +565,7 @@ export default function BibleReader() {
 
   // Share action
   const handleShare = (text: string, reference: string) => {
-    const shareText = `"${text}" — ${reference} (${translation})`;
+    const shareText = `"${text}" — ${reference} (${translationLabel})`;
     if (navigator.share) {
       navigator.share({
         title: reference,
@@ -472,7 +577,7 @@ export default function BibleReader() {
     }
   };
 
-  const maxChapter = chaptersList && chaptersList.length > 0 ? Math.max(...chaptersList) : 50;
+  const maxChapter = chaptersList && chaptersList.length > 0 ? Math.max(...chaptersList) : (book?.chapters ?? 0);
   const hasNextChapter = chNum < maxChapter;
   const hasPrevChapter = chNum > 1;
 
@@ -495,7 +600,7 @@ export default function BibleReader() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
-              onClick={() => navigate(`/bible/${bNum}`)}
+              onClick={() => navigate(`/bible/${bNum}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`)}
               className="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors text-zinc-700 dark:text-zinc-300"
               title="Back to chapters"
             >
@@ -509,7 +614,7 @@ export default function BibleReader() {
                 <span className="text-zinc-400 dark:text-zinc-500 text-xs">Ch. {chNum}</span>
               </div>
               <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold tracking-wide">
-                {translation} Translation
+                {translationLabel} Translation
               </p>
             </div>
           </div>
@@ -548,11 +653,6 @@ export default function BibleReader() {
               <span className="hidden sm:inline">AI Study</span>
             </button>
 
-            {/* English / Yorùbá language selector */}
-            <div className="flex items-center rounded-xl border border-amber-200/60 overflow-hidden text-[11px] font-semibold">
-              <button onClick={() => handleSelectTranslation("KJV")} className={`px-2 py-1.5 transition-colors ${translation === "KJV" ? "bg-amber-500 text-white" : "bg-white text-gray-600 hover:bg-amber-50"}`}>English</button>
-              <button onClick={() => handleSelectTranslation("DABIBLE_YO")} className={`px-2 py-1.5 transition-colors ${translation === "DABIBLE_YO" ? "bg-amber-500 text-white" : "bg-white text-gray-600 hover:bg-amber-50"}`}>Yorùbá</button>
-            </div>
             <button
               onClick={() => setIsTranslationModalOpen(true)}
               className="flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200/60 rounded-xl text-xs font-bold text-amber-800 transition-colors shadow-xs"
@@ -856,11 +956,33 @@ export default function BibleReader() {
               <Globe className="w-6 h-6" />
             </div>
             <h3 className="text-sm font-bold text-gray-800 mb-1">
-              Chapter not found in {translation}
+              {translation === "DABIBLE_YO" && daBibleError
+                ? "Yorùbá text is temporarily unavailable"
+                : isVersesError
+                  ? "This translation could not be loaded"
+                  : `Chapter not found in ${translationLabel}`}
             </h3>
             <p className="text-xs text-gray-500 max-w-xs mx-auto mb-4">
-              Try switching back to KJV or check your internet connection.
+              {translation === "DABIBLE_YO" && daBibleError
+                ? "DaBible could not load this chapter. Check your connection and try again, or choose another translation."
+                : isVersesError
+                  ? "The Bible service could not retrieve this chapter. Your saved offline copy, if available, remains usable. Please retry."
+                  : "This chapter is not available in the selected translation. Try another version or check your internet connection."}
             </p>
+            {translation === "DABIBLE_YO" && daBibleError ? (
+              <button
+                onClick={() => {
+                  void refetchDaBible();
+                }}
+                className="px-4 py-2 mb-2 border border-amber-300 text-amber-800 rounded-xl text-xs font-semibold hover:bg-amber-50 transition-colors"
+              >
+                Retry Yorùbá text
+              </button>
+            ) : isVersesError ? (
+              <button onClick={() => void refetchVerses()} className="px-4 py-2 mb-2 border border-amber-300 text-amber-800 rounded-xl text-xs font-semibold hover:bg-amber-50 transition-colors">
+                Retry translation
+              </button>
+            ) : null}
             <button
               onClick={() => handleSelectTranslation("KJV")}
               className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
@@ -874,7 +996,7 @@ export default function BibleReader() {
         <div className="flex items-center justify-between pt-8 pb-6 border-t border-gray-100 mt-8">
           {hasPrevChapter ? (
             <button
-              onClick={() => navigate(`/bible/${bNum}/${chNum - 1}`)}
+              onClick={() => navigate(`/bible/${bNum}/${chNum - 1}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`)}
               className="flex items-center gap-1.5 px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors shadow-xs"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -886,7 +1008,7 @@ export default function BibleReader() {
 
           {hasNextChapter ? (
             <button
-              onClick={() => navigate(`/bible/${bNum}/${chNum + 1}`)}
+              onClick={() => navigate(`/bible/${bNum}/${chNum + 1}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`)}
               className="flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold transition-colors shadow-sm"
             >
               Chapter {chNum + 1}
@@ -903,11 +1025,10 @@ export default function BibleReader() {
         isOpen={isTranslationModalOpen}
         onClose={() => setIsTranslationModalOpen(false)}
         currentTranslation={translation}
+        currentChapterDownloaded={isCurrentTranslationDownloaded}
+        onDeleteCurrentChapter={handleDeleteCurrentChapter}
         onSelectTranslation={handleSelectTranslation}
-        onStartDownload={(trans) => {
-          setTranslation(trans);
-          handleDownloadTranslation();
-        }}
+        onStartDownload={handleDownloadTranslation}
       />
 
       {/* Compare Verses Modal */}

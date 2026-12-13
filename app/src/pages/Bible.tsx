@@ -7,9 +7,8 @@ export default function Bible() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'old' | 'new'>('all');
-  const [bibleLanguage, setBibleLanguage] = useState<'en' | 'yo'>('en');
 
-  const { data: books, isLoading } = trpc.bible.books.useQuery();
+  const { data: books, isLoading, isError, refetch } = trpc.bible.books.useQuery();
 
   const filteredBooks = books?.filter((book) => {
     const matchesTestament = activeTab === 'all' || book.testament === activeTab;
@@ -53,18 +52,6 @@ export default function Bible() {
         </div>
       </div>
 
-      {/* Choose a distinct English or Yorùbá Bible reading view. */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <button type="button" onClick={() => setBibleLanguage('en')} className={`rounded-2xl border p-4 text-left transition-colors ${bibleLanguage === 'en' ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0c0c0f]'}`}>
-          <span className="block text-sm font-bold text-zinc-950 dark:text-zinc-50">English Bible</span>
-          <span className="block mt-1 text-xs text-zinc-500 dark:text-zinc-400">Read the existing English translations.</span>
-        </button>
-        <button type="button" onClick={() => setBibleLanguage('yo')} className={`rounded-2xl border p-4 text-left transition-colors ${bibleLanguage === 'yo' ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0c0c0f]'}`}>
-          <span className="block text-sm font-bold text-zinc-950 dark:text-zinc-50">Bíbélì Yorùbá</span>
-          <span className="block mt-1 text-xs text-zinc-500 dark:text-zinc-400">Read Yorùbá chapters served directly by DaBible.</span>
-        </button>
-      </div>
-
       {/* ── Testament Filter Tabs ───────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -100,7 +87,19 @@ export default function Bible() {
       </div>
 
       {/* ── Books Grid ──────────────────────────────────────────────────────── */}
-      {isLoading ? (
+      {isError ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-6 text-center dark:border-amber-900/60 dark:bg-amber-950/20">
+          <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Bible catalogue unavailable</h3>
+          <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">
+            We could not load the book list. Please retry; no placeholder book data will be shown.
+          </p>
+          <button onClick={() => void refetch()} className="mt-4 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-600">
+            Retry
+          </button>
+        </div>
+      ) : null}
+
+      {isError ? null : isLoading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
           {Array.from({ length: 12 }).map((_, i) => (
             <div
@@ -114,7 +113,7 @@ export default function Bible() {
           {filteredBooks.map((book) => (
             <div
               key={book.id}
-              onClick={() => navigate(`/bible/${book.id}?language=${bibleLanguage}`)}
+              onClick={() => navigate(`/bible/${book.id}`)}
               className="bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 hover:border-amber-400 dark:hover:border-amber-600 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all cursor-pointer group flex items-center justify-between"
             >
               <div className="flex items-center gap-3">
