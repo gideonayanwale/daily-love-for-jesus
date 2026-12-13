@@ -13,6 +13,7 @@ import {
   Pause,
   Play,
   Download,
+  Trash2,
   Check,
   Columns,
   Highlighter,
@@ -26,6 +27,7 @@ import { TranslationSelectorModal } from "@/components/TranslationSelectorModal"
 import { CompareVersesModal } from "@/components/CompareVersesModal";
 import { AiStudyModal } from "@/components/AiStudyModal";
 import { bibleNarrator } from "@/lib/bibleAudio";
+import { fetchDaBibleChapter } from "@/lib/dabible";
 import {
   saveOfflineChapter,
   getOfflineChapter,
@@ -36,6 +38,7 @@ import {
 import {
   lookupYorubaAudio,
   downloadYorubaAudioChapter,
+  deleteDownloadedYorubaAudio,
   type YorubaAudioInfo,
 } from "@/lib/yorubaAudio";
 
@@ -90,6 +93,10 @@ export default function BibleReader() {
   const [isCurrentTranslationDownloaded, setIsCurrentTranslationDownloaded] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [offlineVerses, setOfflineVerses] = useState<OfflineVerse[] | null>(null);
+  const [daBibleVerses, setDaBibleVerses] = useState<OfflineVerse[] | null>(null);
+  const [isDaBibleLoading, setIsDaBibleLoading] = useState(false);
+  const [daBibleError, setDaBibleError] = useState<string | null>(null);
+  const [yorubaDownloadProgress, setYorubaDownloadProgress] = useState(0);
 
   // Highlights state: { [verseNum]: colorId }
   const [highlights, setHighlights] = useState<Record<number, string>>(() => {
@@ -142,8 +149,44 @@ export default function BibleReader() {
     {
       retry: 1,
       staleTime: 1000 * 60 * 30, // 30 minutes
+      enabled: translation !== "DABIBLE_YO",
     }
   );
+
+  // DaBible Yoruba text is fetched directly; only the active chapter is cached in this browser.
+  useEffect(() => {
+    if (translation !== "DABIBLE_YO" || !book?.name) {
+      setDaBibleVerses(null);
+      setDaBibleError(null);
+      setIsDaBibleLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setIsDaBibleLoading(true);
+    setDaBibleError(null);
+    (async () => {
+      const cached = await getOfflineChapter("DABIBLE_YO", bNum, chNum);
+      if (!active) return;
+      if (cached?.length) {
+        setDaBibleVerses(cached);
+        setIsDaBibleLoading(false);
+        return;
+      }
+      try {
+        const remote = await fetchDaBibleChapter(book.name, bookNum, chNum, "yo", controller.signal);
+        if (!active) return;
+        await saveOfflineChapter("DABIBLE_YO", bNum, chNum, remote);
+        setDaBibleVerses(remote);
+      } catch (error) {
+        if (!active || controller.signal.aborted) return;
+        setDaBibleError(error instanceof Error ? error.message : "Unable to load Yorùbá text from DaBible.");
+      } finally {
+        if (active) setIsDaBibleLoading(false);
+      }
+    })();
+    return () => { active = false; controller.abort(); };
+  }, [translation, bNum, chNum, book?.name, bookNum]);
 
   // Check offline cache if query fails or on mount
   useEffect(() => {
@@ -163,8 +206,8 @@ export default function BibleReader() {
     }
   }, [fetchedVerses, translation, bNum, chNum]);
 
-  const verses = fetchedVerses ?? offlineVerses;
-  const isLoading = isQueryLoading && !offlineVerses;
+  const verses = translation === "DABIBLE_YO" ? daBibleVerses ?? offlineVerses : fetchedVerses ?? offlineVerses;
+  const isLoading = translation === "DABIBLE_YO" ? isDaBibleLoading && !offlineVerses && !daBibleVerses : isQueryLoading && !offlineVerses;
 
   // Cleanup audio on unmount or navigation
   useEffect(() => {
@@ -361,7 +404,7 @@ export default function BibleReader() {
     if (isDownloadingYoruba) return;
     setIsDownloadingYoruba(true);
     toast.info("Downloading Yoruba audio straight to local storage...");
-    const res = await downloadYorubaAudioChapter(bookNum, chNum);
+    const res = await downloadYorubaAudioChapter(bookNum, chNum, (received, total) => setYorubaDownloadProgress(total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0), book?.name || "Genesis");
     setIsDownloadingYoruba(false);
     if (res.success) {
       toast.success("✓ Yoruba audio saved to local storage!");
@@ -371,7 +414,7 @@ export default function BibleReader() {
         yorubaAudioRef.current.src = refreshed.localBlobUrl;
       }
     } else {
-      toast.error("Failed to download Yoruba audio. Check connection.");
+      toast.error(res.error || "Failed to download Yoruba audio. Check the DaBible connection and browser download permissions.");
     }
   };
 
@@ -500,14 +543,18 @@ export default function BibleReader() {
               <span className="hidden sm:inline">AI Study</span>
             </button>
 
-            {/* Translation Picker Trigger */}
+            {/* English / Yorùbá language selector */}
+            <div className="flex items-center rounded-xl border border-amber-200/60 overflow-hidden text-[11px] font-semibold">
+              <button onClick={() => handleSelectTranslation("KJV")} className={`px-2 py-1.5 transition-colors ${translation === "KJV" ? "bg-amber-500 text-white" : "bg-white text-gray-600 hover:bg-amber-50"}`}>English</button>
+              <button onClick={() => handleSelectTranslation("DABIBLE_YO")} className={`px-2 py-1.5 transition-colors ${translation === "DABIBLE_YO" ? "bg-amber-500 text-white" : "bg-white text-gray-600 hover:bg-amber-50"}`}>Yorùbá</button>
+            </div>
             <button
               onClick={() => setIsTranslationModalOpen(true)}
               className="flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200/60 rounded-xl text-xs font-bold text-amber-800 transition-colors shadow-xs"
-              title="Change translation & language"
+              title="Choose another Bible translation"
             >
               <Globe className="w-3.5 h-3.5 text-amber-600" />
-              <span>{translation}</span>
+              <span>{translation === "DABIBLE_YO" ? "Yorùbá" : translation}</span>
             </button>
 
             {/* Offline Download Action */}
@@ -621,7 +668,7 @@ export default function BibleReader() {
                   Bibeli Mímọ́ (Yorùbá) — Orí {chNum}
                 </span>
                 <span className="text-[10px] text-gray-500">
-                  {yorubaAudio?.isDownloaded ? "✓ Saved on local storage (Offline)" : "Streaming from DaBible"}
+                  {isDownloadingYoruba ? `Downloading from DaBible${yorubaDownloadProgress ? ` — ${yorubaDownloadProgress}%` : "…"}` : yorubaAudio?.isDownloaded ? `✓ Saved offline (${Math.max(1, Math.round((yorubaAudio.sizeBytes ?? 0) / 1024))} KB)` : "Streaming directly from DaBible"}
                 </span>
               </div>
             </div>
@@ -654,6 +701,21 @@ export default function BibleReader() {
                 )}
               </button>
 
+              <button
+                onClick={async () => {
+                  if (yorubaAudioRef.current) yorubaAudioRef.current.pause();
+                  setIsYorubaPlaying(false);
+                  await deleteDownloadedYorubaAudio(bookNum, chNum);
+                  const refreshed = await lookupYorubaAudio(bookNum, chNum, book?.name || "Genesis");
+                  setYorubaAudio(refreshed);
+                  toast.success("Downloaded chapter audio deleted from this browser.");
+                }}
+                disabled={!yorubaAudio?.isDownloaded || isDownloadingYoruba}
+                className="p-1.5 rounded-lg border border-gray-200 bg-white text-gray-500 hover:text-red-600 disabled:opacity-40"
+                title="Delete this downloaded chapter"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
               <button
                 onClick={() => {
                   if (yorubaAudioRef.current) yorubaAudioRef.current.pause();
