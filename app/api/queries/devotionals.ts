@@ -13,7 +13,7 @@ export async function getDevotionalById(id: number): Promise<Devotional | undefi
   return rows.at(0);
 }
 
-export async function getTodayDevotional(): Promise<Devotional | undefined> {
+export async function getTodayDevotional(language: "en" | "yo" = "en"): Promise<Devotional | undefined> {
   const db = await getDb();
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -21,7 +21,7 @@ export async function getTodayDevotional(): Promise<Devotional | undefined> {
   const rows = await db
     .select()
     .from(devotionals)
-    .where(and(gte(devotionals.devotionalDate, today), eq(devotionals.isPublished, true)))
+    .where(and(gte(devotionals.devotionalDate, today), eq(devotionals.isPublished, true), eq(devotionals.language, language)))
     .orderBy(devotionals.devotionalDate)
     .limit(1);
 
@@ -31,7 +31,7 @@ export async function getTodayDevotional(): Promise<Devotional | undefined> {
   const fallback = await db
     .select()
     .from(devotionals)
-    .where(eq(devotionals.isPublished, true))
+    .where(and(eq(devotionals.isPublished, true), eq(devotionals.language, language)))
     .orderBy(desc(devotionals.devotionalDate))
     .limit(1);
 
@@ -42,11 +42,15 @@ export async function listDevotionals(params: {
   limit: number;
   offset: number;
   publishedOnly: boolean;
+  language?: "en" | "yo";
 }): Promise<{ items: Devotional[]; total: number }> {
   const db = await getDb();
   const { limit, offset, publishedOnly } = params;
 
-  const whereClause = publishedOnly ? eq(devotionals.isPublished, true) : undefined;
+  const whereClause = and(
+    params.language ? eq(devotionals.language, params.language) : undefined,
+    publishedOnly ? eq(devotionals.isPublished, true) : undefined,
+  );
 
   const items = await db
     .select()
