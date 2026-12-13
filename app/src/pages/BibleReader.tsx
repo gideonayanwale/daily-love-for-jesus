@@ -32,8 +32,7 @@ import { fetchDaBibleChapter } from "@/lib/dabible";
 import {
   saveOfflineChapter,
   getOfflineChapter,
-  isTranslationDownloaded,
-  markTranslationDownloaded,
+  deleteOfflineChapter,
   queueReadingLog,
   getPendingReadingLogs,
   deletePendingReadingLogs,
@@ -144,8 +143,12 @@ export default function BibleReader() {
 
   // Check offline status
   useEffect(() => {
-    isTranslationDownloaded(translation).then(setIsCurrentTranslationDownloaded);
-  }, [translation]);
+    let active = true;
+    void getOfflineChapter(translation, bNum, chNum).then((cached) => {
+      if (active) setIsCurrentTranslationDownloaded(Boolean(cached?.length));
+    });
+    return () => { active = false; };
+  }, [translation, bNum, chNum]);
 
   // Load Book metadata
   const { data: book, isLoading: isBookLoading, isError: isBookError } = trpc.bible.bookById.useQuery({
@@ -521,26 +524,32 @@ export default function BibleReader() {
     }
   };
 
-  // Download translation for offline use
+  // Save only the current chapter. Offline storage and deletion are chapter-scoped.
   const handleDownloadTranslation = async () => {
     if (isDownloading) return;
+    if (!verses || verses.length === 0) {
+      toast.error("This chapter is not loaded yet and cannot be saved offline.");
+      return;
+    }
     setIsDownloading(true);
-    toast.info(`Downloading ${translation} translation for offline use...`);
-
     try {
-      if (verses && verses.length > 0) {
-        await saveOfflineChapter(translation, bNum, chNum, verses as OfflineVerse[]);
-      }
-      await markTranslationDownloaded(translation, {
-        downloadedAt: Date.now(),
-        name: translation,
-      });
+      await saveOfflineChapter(translation, bNum, chNum, verses as OfflineVerse[]);
       setIsCurrentTranslationDownloaded(true);
-      toast.success(`${translation} is now saved for offline reading!`);
+      toast.success(`${book?.name ?? "Chapter"} ${chNum} saved for offline reading.`);
     } catch {
-      toast.error("Failed to complete offline download");
+      toast.error("Could not save this chapter. Check available device storage and try again.");
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const handleDeleteCurrentChapter = async () => {
+    try {
+      await deleteOfflineChapter(translation, bNum, chNum);
+      setIsCurrentTranslationDownloaded(false);
+      toast.success("The saved chapter was removed from this device.");
+    } catch {
+      toast.error("Could not remove the saved chapter. Please try again.");
     }
   };
 
@@ -558,7 +567,7 @@ export default function BibleReader() {
 
   // Share action
   const handleShare = (text: string, reference: string) => {
-    const shareText = `"${text}" — ${reference} (${translation})`;
+    const shareText = `"${text}" — ${reference} (${translationLabel})`;
     if (navigator.share) {
       navigator.share({
         title: reference,
@@ -570,7 +579,7 @@ export default function BibleReader() {
     }
   };
 
-  const maxChapter = chaptersList && chaptersList.length > 0 ? Math.max(...chaptersList) : 50;
+  const maxChapter = chaptersList && chaptersList.length > 0 ? Math.max(...chaptersList) : (book?.chapters ?? 0);
   const hasNextChapter = chNum < maxChapter;
   const hasPrevChapter = chNum > 1;
 
@@ -1019,11 +1028,10 @@ export default function BibleReader() {
         isOpen={isTranslationModalOpen}
         onClose={() => setIsTranslationModalOpen(false)}
         currentTranslation={translation}
+        currentChapterDownloaded={isCurrentTranslationDownloaded}
+        onDeleteCurrentChapter={handleDeleteCurrentChapter}
         onSelectTranslation={handleSelectTranslation}
-        onStartDownload={(trans) => {
-          setTranslation(trans);
-          handleDownloadTranslation();
-        }}
+        onStartDownload={handleDownloadTranslation}
       />
 
       {/* Compare Verses Modal */}
