@@ -128,6 +128,7 @@ export function BibleScreen() {
     try {
       await deleteOfflineChapter(translation, selectedBook.id, selectedChapter);
       setIsCurrentChapterSaved(false);
+      setDownloadedVersions((current) => current.filter((code) => code !== translation));
       Alert.alert('Offline chapter removed', `${selectedBook.name} ${selectedChapter} was removed from this device.`);
     } catch {
       Alert.alert('Unable to remove chapter', 'Please try again.');
