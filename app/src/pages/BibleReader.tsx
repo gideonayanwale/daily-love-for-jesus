@@ -161,6 +161,7 @@ export default function BibleReader() {
     }
     const controller = new AbortController();
     let active = true;
+    setDaBibleVerses(null);
     setIsDaBibleLoading(true);
     (async () => {
       const cached = await getOfflineChapter("DABIBLE_YO", bNum, chNum);
@@ -187,12 +188,9 @@ export default function BibleReader() {
 
   // Check offline cache if query fails or on mount
   useEffect(() => {
+    setOfflineVerses(null);
     getOfflineChapter(translation, bNum, chNum).then((cached) => {
-      if (cached && cached.length > 0) {
-        setOfflineVerses(cached);
-      } else {
-        setOfflineVerses(null);
-      }
+      setOfflineVerses(cached && cached.length > 0 ? cached : null);
     });
   }, [translation, bNum, chNum]);
 
