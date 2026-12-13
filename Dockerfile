@@ -63,4 +63,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 EXPOSE 4000
 
 WORKDIR /app/backend
-CMD ["node", "dist/main.js"]
+CMD ["node", "-e", "process.env.VERCEL = ''; require('./dist/main.js')"]
