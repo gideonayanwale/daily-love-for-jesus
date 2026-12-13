@@ -162,6 +162,14 @@ export function buildAppRouter(
       popularTranslations: publicProcedure.query(() => {
         return bibleService.getPopularTranslations();
       }),
+      daBibleYorubaChapter: publicProcedure
+        .input(z.object({
+          bookNumber: z.number().int().min(1).max(66),
+          chapter: z.number().int().min(1).max(150),
+        }))
+        .query(async ({ input }) => {
+          return withBibleErrors(() => bibleService.getDaBibleYorubaChapter(input.bookNumber, input.chapter));
+        }),
       books: publicProcedure.query(async () => {
         return withBibleErrors(() => bibleService.getBooks());
       }),
