@@ -1,4 +1,5 @@
 import { useParams, useNavigate, useSearchParams } from 'react-router';
+import { useEffect } from 'react';
 import { trpc } from '@/providers/trpc';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 
@@ -7,7 +8,8 @@ export default function BibleChapter() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const readerQuery = searchParams.toString();
-  const bNum = parseInt(bookNumber ?? '1');
+  const bNum = Number(bookNumber ?? '1');
+  const isValidBookId = Number.isSafeInteger(bNum) && bNum >= 1 && bNum <= 66;
 
   const { data: book, isLoading: isBookLoading, isError: bookError, refetch: refetchBook } = trpc.bible.bookById.useQuery({
     id: bNum,
@@ -16,10 +18,14 @@ export default function BibleChapter() {
   const { data: chapters, isLoading: isChaptersLoading, isError: chaptersError, refetch: refetchChapters } = trpc.bible.chapters.useQuery({
     bookNumber: book?.bookNumber ?? bNum,
   }, {
-    enabled: book !== undefined,
+    enabled: isValidBookId && book !== undefined,
   });
 
   const isLoading = isBookLoading || isChaptersLoading;
+
+  useEffect(() => {
+    if (!isValidBookId) navigate('/bible', { replace: true });
+  }, [isValidBookId, navigate]);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
