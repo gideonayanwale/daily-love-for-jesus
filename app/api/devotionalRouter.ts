@@ -51,6 +51,7 @@ export async function broadcastDevotionalChanged(id: number, action: string): Pr
 
 const devotionalCreateInput = z.object({
   title: z.string().trim().min(1).max(500).transform(stripHtml),
+  language: z.enum(["en", "yo"]).default("en"),
   scripture: z.string().trim().max(500).optional().transform(v => v !== undefined ? stripHtml(v) : v),
   scriptureText: z.string().trim().optional().transform(v => v !== undefined ? stripHtml(v) : v),
   body: z.string().trim().min(1).max(10000).transform(stripHtml),
@@ -71,6 +72,7 @@ const devotionalCreateInput = z.object({
 
 const devotionalUpdateInput = z.object({
   title: z.string().trim().min(1).max(500).optional().transform(v => v !== undefined ? stripHtml(v) : v),
+  language: z.enum(["en", "yo"]).optional(),
   scripture: z.string().trim().max(500).optional().transform(v => v !== undefined ? stripHtml(v) : v),
   scriptureText: z.string().trim().optional().transform(v => v !== undefined ? stripHtml(v) : v),
   body: z.string().trim().min(1).max(10000).optional().transform(v => v !== undefined ? stripHtml(v) : v),
@@ -90,8 +92,8 @@ const devotionalUpdateInput = z.object({
 });
 
 export const devotionalRouter = createRouter({
-  today: publicQuery.query(async () => {
-    return getTodayDevotional();
+  today: publicQuery.input(z.object({ language: z.enum(["en", "yo"]).default("en") }).optional()).query(async ({ input }) => {
+    return getTodayDevotional(input?.language ?? "en");
   }),
 
   byId: publicQuery
@@ -107,6 +109,7 @@ export const devotionalRouter = createRouter({
         .object({
           limit: z.number().min(1).max(100).default(20),
           offset: z.number().min(0).default(0),
+          language: z.enum(["en", "yo"]).default("en"),
         })
         .optional()
     )
@@ -114,13 +117,14 @@ export const devotionalRouter = createRouter({
       return listDevotionals({
         limit: input?.limit ?? 20,
         offset: input?.offset ?? 0,
+        language: input?.language ?? "en",
         publishedOnly: true,
       });
     }),
 
   adminList: elevatedAdminQuery
-    .input(z.object({ limit: z.number().int().min(1).max(100).default(20), offset: z.number().int().min(0).default(0) }).optional())
-    .query(async ({ input }) => listDevotionals({ limit: input?.limit ?? 20, offset: input?.offset ?? 0, publishedOnly: false })),
+    .input(z.object({ limit: z.number().int().min(1).max(100).default(20), offset: z.number().int().min(0).default(0), language: z.enum(["en", "yo"]).optional() }).optional())
+    .query(async ({ input }) => listDevotionals({ limit: input?.limit ?? 20, offset: input?.offset ?? 0, language: input?.language, publishedOnly: false })),
 
   create: elevatedAdminQuery
     .input(devotionalCreateInput)
