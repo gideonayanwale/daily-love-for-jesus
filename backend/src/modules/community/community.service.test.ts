@@ -24,7 +24,7 @@ function createHarness(options: HarnessOptions = {}) {
         where() { return this; },
         limit: async () => {
           if (selectedTable === schema.groupMembers) return options.memberships ?? [{ id: 1 }];
-          if (selectedTable === schema.bibleBooks) return [{ id: 1 }];
+          if (selectedTable === schema.bibleBooks) return [{ id: 1, chapters: 50 }];
           if (selectedTable === schema.userReadingProgress) return options.existingProgress ?? [];
           if (selectedTable === schema.readingAssignments) return options.assignments ?? [{ id: 12 }];
           if (selectedTable === schema.readingLogs) return options.existingLogs ?? [];
