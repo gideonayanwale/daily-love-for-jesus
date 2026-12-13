@@ -28,7 +28,6 @@ import { TranslationSelectorModal } from "@/components/TranslationSelectorModal"
 import { CompareVersesModal } from "@/components/CompareVersesModal";
 import { AiStudyModal } from "@/components/AiStudyModal";
 import { bibleNarrator } from "@/lib/bibleAudio";
-import { fetchDaBibleChapter } from "@/lib/dabible";
 import {
   saveOfflineChapter,
   getOfflineChapter,
@@ -108,12 +107,7 @@ export default function BibleReader() {
   const [isCurrentTranslationDownloaded, setIsCurrentTranslationDownloaded] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [offlineCache, setOfflineCache] = useState<{ key: string; verses: OfflineVerse[] | null } | null>(null);
-  const [daBibleResult, setDaBibleResult] = useState<
-    | { key: string; verses: OfflineVerse[]; error?: never }
-    | { key: string; error: string; verses?: never }
-    | null
-  >(null);
-  const [daBibleRetryCount, setDaBibleRetryCount] = useState(0);
+
   const [yorubaDownloadProgress, setYorubaDownloadProgress] = useState(0);
 
   // Highlights state: { [verseNum]: colorId }
@@ -203,34 +197,21 @@ export default function BibleReader() {
   );
 
   const offlineCacheKey = `${translation}:${bNum}:${chNum}`;
-  const daBibleChapterKey = `DABIBLE_YO:${bNum}:${chNum}`;
 
-  // DaBible Yoruba text is fetched directly; only the active chapter is cached in this browser.
-  useEffect(() => {
-    if (translation !== "DABIBLE_YO" || !book?.name) return;
-    const controller = new AbortController();
-    let active = true;
-    (async () => {
-      const cached = await getOfflineChapter("DABIBLE_YO", bNum, chNum);
-      if (!active) return;
-      if (cached?.length) {
-        setDaBibleResult({ key: daBibleChapterKey, verses: cached });
-        return;
-      }
-      try {
-        const remote = await fetchDaBibleChapter(book.name, bookNum, chNum, "yo", controller.signal);
-        if (!active) return;
-        await saveOfflineChapter("DABIBLE_YO", bNum, chNum, remote);
-        if (active) setDaBibleResult({ key: daBibleChapterKey, verses: remote });
-      } catch (error) {
-        if (!active || controller.signal.aborted) return;
-        const message = error instanceof Error ? error.message : "Unable to load Yorùbá text from DaBible.";
-        setDaBibleResult({ key: daBibleChapterKey, error: message });
-        toast.error(message);
-      }
-    })();
-    return () => { active = false; controller.abort(); };
-  }, [translation, bNum, chNum, book?.name, bookNum, daBibleChapterKey, daBibleRetryCount]);
+
+  const {
+    data: daBibleFetchedVerses,
+    isLoading: isDaBibleLoading,
+    isError: isDaBibleError,
+    refetch: refetchDaBible,
+  } = trpc.bible.daBibleYorubaChapter.useQuery(
+    { bookNumber: bookNum, chapter: chNum },
+    {
+      enabled: translation === "DABIBLE_YO" && !!book && Number.isSafeInteger(bookNum) && Number.isSafeInteger(chNum),
+      retry: 1,
+      staleTime: 1000 * 60 * 30,
+    },
+  );
 
   // Load a locally cached chapter without briefly showing the previous chapter's verses.
   useEffect(() => {
@@ -240,18 +221,25 @@ export default function BibleReader() {
   }, [translation, bNum, chNum, offlineCacheKey]);
 
   const offlineVerses = offlineCache?.key === offlineCacheKey ? offlineCache.verses : null;
-  const daBibleVerses = daBibleResult?.key === daBibleChapterKey ? daBibleResult.verses ?? null : null;
-  const daBibleError = daBibleResult?.key === daBibleChapterKey ? daBibleResult.error ?? null : null;
+  const daBibleVerses = daBibleFetchedVerses ?? null;
+  const daBibleError = isDaBibleError ? "DaBible could not retrieve this chapter." : null;
 
   // When remote verses arrive, auto-cache to IndexedDB
   useEffect(() => {
     if (fetchedVerses && fetchedVerses.length > 0) {
-      saveOfflineChapter(translation, bNum, chNum, fetchedVerses as OfflineVerse[]);
+      void saveOfflineChapter(translation, bNum, chNum, fetchedVerses as OfflineVerse[]).catch((error) => console.warn("Could not cache Bible chapter:", error));
     }
   }, [fetchedVerses, translation, bNum, chNum]);
 
+  useEffect(() => {
+    if (translation === "DABIBLE_YO" && daBibleFetchedVerses?.length) {
+      void saveOfflineChapter("DABIBLE_YO", bNum, chNum, daBibleFetchedVerses as OfflineVerse[])
+        .catch((error) => console.warn("Could not cache DaBible Yorùbá chapter:", error));
+    }
+  }, [daBibleFetchedVerses, translation, bNum, chNum]);
+
   const verses = translation === "DABIBLE_YO" ? daBibleVerses ?? offlineVerses : fetchedVerses ?? offlineVerses;
-  const isLoading = translation === "DABIBLE_YO" ? !daBibleVerses && !daBibleError : isQueryLoading && !offlineVerses;
+  const isLoading = translation === "DABIBLE_YO" ? isDaBibleLoading && !offlineVerses : isQueryLoading && !offlineVerses;
 
   // Cleanup audio on unmount or navigation
   useEffect(() => {
@@ -974,8 +962,7 @@ export default function BibleReader() {
             {translation === "DABIBLE_YO" && daBibleError ? (
               <button
                 onClick={() => {
-                  setDaBibleResult(null);
-                  setDaBibleRetryCount((count) => count + 1);
+                  void refetchDaBible();
                 }}
                 className="px-4 py-2 mb-2 border border-amber-300 text-amber-800 rounded-xl text-xs font-semibold hover:bg-amber-50 transition-colors"
               >
