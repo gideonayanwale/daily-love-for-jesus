@@ -55,7 +55,7 @@ test('DaBible Yorùbá chapter requests are proxied and parsed server-side', asy
   let requestedUrl = '';
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     requestedUrl = String(input);
-    return new Response('1 Ní ìbẹ̀rẹ̀ Ọlọ́run dá ọ̀run àti ayé.\\n2 Ayé sì wà láìní ìrísí.', { status: 200 });
+    return new Response('1 Ní ìbẹ̀rẹ̀ Ọlọ́run dá ọ̀run àti ayé.\n2 Ayé sì wà láìní ìrísí.', { status: 200 });
   }) as typeof fetch;
   const db = {
     select: () => ({
@@ -66,7 +66,7 @@ test('DaBible Yorùbá chapter requests are proxied and parsed server-side', asy
   };
   try {
     const verses = await createService(db).getDaBibleYorubaChapter(1, 1);
-    assert.match(requestedUrl, /developers\\.dabible\\.com\\/bible\\/Genesis\\/Genesis_001\\.txt$/);
+    assert.match(requestedUrl, /developers\.dabible\.com\/bible\/Genesis\/Genesis_001\.txt$/);
     assert.equal(verses.length, 2);
     assert.equal(verses[0].translation, 'DABIBLE_YO');
     assert.equal(verses[1].verse, 2);
