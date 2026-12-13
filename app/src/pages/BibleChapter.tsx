@@ -49,7 +49,7 @@ export default function BibleChapter() {
       <div className="bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-            {language === 'yo' ? 'Yan Orí Kan Láti Kà' : 'Select a Chapter to Read'}
+            Select a Chapter to Read
           </p>
           <span className="text-xs text-zinc-400">
             {chapters?.length ?? 0} chapters
