@@ -16,6 +16,9 @@
       "root": "backend",
       "framework": "nestjs",
       "entrypoint": "src/main.ts",
+      "includeFiles": [
+        "node_modules/**/*"
+      ],
       "bindings": [
         {
           "type": "service",
