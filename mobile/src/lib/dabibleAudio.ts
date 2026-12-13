@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as FileSystem from 'expo-file-system/legacy';
+import * as FileSystem from 'expo-file-system';
 
 const STORAGE_PREFIX = '@dailylove_dabible_audio:';
 const AUDIO_DIRECTORY = FileSystem.documentDirectory ? `${FileSystem.documentDirectory}dabible-audio/` : null;
