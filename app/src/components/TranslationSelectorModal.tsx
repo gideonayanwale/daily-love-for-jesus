@@ -30,7 +30,7 @@ export function TranslationSelectorModal({
   onStartDownload,
 }: TranslationSelectorModalProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<"popular" | "en" | "es" | "fr" | "all">("popular");
+  const [activeTab, setActiveTab] = useState<"popular" | "en" | "es" | "fr" | "yo" | "all">("popular");
   const [downloadedSet, setDownloadedSet] = useState<Set<string>>(new Set());
 
   const { data: allTranslations, isLoading } = trpc.bible.translations.useQuery(undefined, {
@@ -53,7 +53,16 @@ export function TranslationSelectorModal({
     }
   }, [isOpen]);
 
-  const listToFilter = allTranslations ?? popularList ?? [];
+  const remoteTranslations = allTranslations ?? popularList ?? [];
+  const listToFilter = [
+    ...remoteTranslations.filter((item) => item.shortName.toUpperCase() !== "DABIBLE_YO"),
+    {
+      shortName: "DABIBLE_YO",
+      fullName: "DaBible Yorùbá Bible",
+      language: "Yorùbá",
+      isPopular: true,
+    },
+  ];
 
   const filtered = listToFilter.filter((t) => {
     const matchesSearch =
@@ -69,6 +78,7 @@ export function TranslationSelectorModal({
     if (activeTab === "en") return t.language.toLowerCase().includes("english");
     if (activeTab === "es") return t.language.toLowerCase().includes("spanish") || t.language.toLowerCase().includes("español");
     if (activeTab === "fr") return t.language.toLowerCase().includes("french") || t.language.toLowerCase().includes("français");
+    if (activeTab === "yo") return t.shortName.toUpperCase() === "DABIBLE_YO" || t.language.toLowerCase().includes("yoruba") || t.language.toLowerCase().includes("yorùbá");
     return true;
   });
 
@@ -117,6 +127,7 @@ export function TranslationSelectorModal({
                   { id: "en", label: "English" },
                   { id: "es", label: "Español" },
                   { id: "fr", label: "Français" },
+                  { id: "yo", label: "Yorùbá" },
                   { id: "all", label: "All Languages" },
                 ] as const
               ).map((tab) => (
