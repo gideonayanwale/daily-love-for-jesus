@@ -93,7 +93,8 @@ const EMPTY_FORM: DevotionForm = {
 
 function parsePastedDevotional(raw: string): Partial<DevotionForm> {
   const aliases: Record<string, keyof DevotionForm> = {
-    topic: 'topic', theme: 'topic', 'àkòrí': 'topic',
+    title: 'title', topic: 'topic', theme: 'topic', 'àkòrí': 'topic',
+    body: 'body', message: 'body', devotional: 'body', 'devotional body': 'body',
     'declaration of faith': 'declarationOfFaith', declaration: 'declarationOfFaith',
     'daily capsule': 'dailyCapsule', "be your brother's keeper": 'brothersKeeper', 'brothers keeper': 'brothersKeeper',
     'daily bible reading': 'dailyBibleReading', 'other info': 'otherInfo', 'other information': 'otherInfo',
@@ -101,7 +102,7 @@ function parsePastedDevotional(raw: string): Partial<DevotionForm> {
     reflection: 'reflection', meditation: 'reflection', 'ìrònú': 'reflection',
     scripture: 'scripture', 'scripture reference': 'scripture', 'ẹsẹ bibeli': 'scripture',
     'scripture text': 'scriptureText', 'bible text': 'scriptureText',
-    author: 'author', minister: 'author',
+    author: 'author', minister: 'author', source: 'source',
   };
   const result: Partial<DevotionForm> = {};
   const lines = raw.replace(/\r/g, '').split('\n');
