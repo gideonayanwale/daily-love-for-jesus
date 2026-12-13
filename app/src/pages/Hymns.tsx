@@ -35,7 +35,17 @@ export default function Hymns() {
           </p>
         </div>
 
-        {/* Search input */}
+        {/* Future bilingual hymnal catalogue placeholder; no records are created yet. */}
+      <div className="rounded-2xl border border-dashed border-amber-500/50 bg-amber-500/5 p-4 flex items-start gap-3">
+        <div className="w-10 h-10 shrink-0 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-600 dark:text-amber-400"><BookOpen className="w-5 h-5" /></div>
+        <div>
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Bilingual Hymnal</h2>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">English and Yorùbá hymns in one catalogue. Coming soon — content will be added separately.</p>
+          <span className="inline-block mt-2 rounded-full bg-zinc-200 dark:bg-zinc-800 px-2 py-1 text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">Coming soon</span>
+        </div>
+      </div>
+
+      {/* Search input */}
         <div className="relative w-full sm:w-80">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
           <input
