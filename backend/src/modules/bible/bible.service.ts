@@ -327,46 +327,64 @@ export class BibleService {
   }
 
   async getRandomVerse(translation: string = 'KJV'): Promise<VerseResult> {
+    const normalizedTranslation = (translation || 'KJV').toUpperCase();
     const db = this.dbService.getContentDb();
-    try {
-      const rows = await db
-        .select()
-        .from(schema.bibleVerses)
-        .orderBy(sql`RANDOM()`)
-        .limit(1);
 
-      if (rows.length > 0) {
-        const books = await db
+    if (normalizedTranslation === 'KJV') {
+      try {
+        const rows = await db
           .select()
-          .from(schema.bibleBooks)
-          .where(eq(schema.bibleBooks.bookNumber, rows[0].bookNumber))
+          .from(schema.bibleVerses)
+          .orderBy(sql`RANDOM()`)
           .limit(1);
 
-        return {
-          id: rows[0].id,
-          bookNumber: rows[0].bookNumber,
-          chapter: rows[0].chapter,
-          verse: rows[0].verse,
-          text: rows[0].text,
-          bookName: books[0]?.name ?? 'Scripture',
-          translation: 'KJV',
-        };
+        if (rows.length > 0) {
+          const books = await db
+            .select()
+            .from(schema.bibleBooks)
+            .where(eq(schema.bibleBooks.bookNumber, rows[0].bookNumber))
+            .limit(1);
+          return {
+            id: rows[0].id,
+            bookNumber: rows[0].bookNumber,
+            chapter: rows[0].chapter,
+            verse: rows[0].verse,
+            text: rows[0].text,
+            bookName: books[0]?.name ?? 'Scripture',
+            translation: 'KJV',
+          };
+        }
+      } catch {
+        // Fall back to the remote KJV provider below.
       }
-    } catch {
-      // Fallback
+
+      const verses = await this.getChapter('KJV', 43, 3);
+      const j16 = verses.find((v) => v.verse === 16);
+      if (!j16) throw new NotFoundException('A random KJV verse is temporarily unavailable.');
+      return { ...j16, bookName: 'John' };
     }
 
-    // Default John 3:16
-    const verses = await this.getChapter(translation, 43, 3);
-    const j16 = verses.find((v) => v.verse === 16);
-    return {
-      id: 43003016,
-      bookNumber: 43,
-      chapter: 3,
-      verse: 16,
-      text: j16?.text ?? 'For God so loved the world, that he gave his only begotten Son...',
-      bookName: 'John',
-      translation,
-    };
+    // For non-KJV versions, choose a random book/chapter and fetch that exact version.
+    const books = await db.select().from(schema.bibleBooks).orderBy(schema.bibleBooks.order);
+    if (books.length === 0) {
+      throw new ServiceUnavailableException('Bible book information is temporarily unavailable.');
+    }
+
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const book = books[Math.floor(Math.random() * books.length)];
+      if (!book || book.chapters < 1) continue;
+      const chapter = Math.floor(Math.random() * book.chapters) + 1;
+      try {
+        const verses = await this.getChapter(normalizedTranslation, book.bookNumber, chapter);
+        if (verses.length > 0) {
+          const verse = verses[Math.floor(Math.random() * verses.length)];
+          return { ...verse, bookName: book.name };
+        }
+      } catch (error) {
+        if (!(error instanceof NotFoundException)) throw error;
+      }
+    }
+
+    throw new ServiceUnavailableException(`No random verse is currently available for ${normalizedTranslation}.`);
   }
 }
