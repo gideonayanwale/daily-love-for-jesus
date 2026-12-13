@@ -367,11 +367,13 @@ export class CommunityService {
 
     const markBibleProgress = async (bookNumber: number, chapter: number, completedAt: Date) => {
       const books = await db
-        .select({ id: schema.bibleBooks.id })
+        .select({ id: schema.bibleBooks.id, chapters: schema.bibleBooks.chapters })
         .from(schema.bibleBooks)
         .where(eq(schema.bibleBooks.bookNumber, bookNumber))
         .limit(1);
-      if (!books[0]) throw new BadRequestException('The Bible book for this reading record does not exist.');
+      if (!books[0] || chapter > books[0].chapters) {
+        throw new BadRequestException('The Bible book or chapter for this reading record does not exist.');
+      }
 
       const verseRows = await db
         .select({ lastVerse: sql<number>`COALESCE(MAX(${schema.bibleVerses.verse}), 0)::int` })
