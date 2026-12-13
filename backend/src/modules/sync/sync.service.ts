@@ -25,7 +25,7 @@ export class SyncService {
   /**
    * Explicit ownership boundaries:
    * - Supabase -> Neon: user identity/profile replica (same Supabase UUID).
-   * - Neon -> Supabase: published devotionals for resilient public reading.
+   * - Neon -> Supabase: Bible, hymns, and published devotionals for resilient public reading.
    * Password hashes, tokens, community data, and archive data are never copied.
    */
   async runSync(): Promise<SyncResult[]> {
@@ -64,7 +64,7 @@ export class SyncService {
           target: schema.users.id,
           set: {
             email: row.email, name: row.name, avatar: row.avatar,
-            phone: row.phone, whatsappNumber: row.whatsappNumber,
+            phone: row.phone, whatsappNumber: row.whatsappNumber, role: row.role,
             updatedAt: row.updatedAt, lastSignInAt: row.lastSignInAt,
           },
         });
@@ -98,6 +98,10 @@ export class SyncService {
           const batch = rows.slice(offset, offset + 500);
           await write(batch);
           rowsSynced += batch.length;
+        }
+        const sequenceName = ({ bible_books: 'bible_books', bible_verses: 'bible_verses', hymns: 'hymns', devotionals: 'devotionals' } as Record<string, string>)[tableName];
+        if (sequenceName) {
+          await target.execute(sql.raw(\`SELECT setval(pg_get_serial_sequence('public.\${sequenceName}', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM public.\${sequenceName}), 1), 1), true)\`));
         }
       } catch (error) {
         errors.push(error instanceof Error ? error.message : 'Unknown replication error');
