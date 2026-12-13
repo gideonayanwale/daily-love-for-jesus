@@ -1,10 +1,12 @@
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate, useSearchParams } from 'react-router';
 import { trpc } from '@/providers/trpc';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 
 export default function BibleChapter() {
   const { bookNumber } = useParams<{ bookNumber: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const language = searchParams.get('language') === 'yo' ? 'yo' : 'en';
   const bNum = parseInt(bookNumber ?? '1');
 
   const { data: book } = trpc.bible.bookById.useQuery({
@@ -49,7 +51,7 @@ export default function BibleChapter() {
       <div className="bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-            Select a Chapter to Read
+            {language === 'yo' ? 'Yan Orí Kan Láti Kà' : 'Select a Chapter to Read'}
           </p>
           <span className="text-xs text-zinc-400">
             {chapters?.length ?? 0} chapters
@@ -70,7 +72,7 @@ export default function BibleChapter() {
             {chapters?.map((chapter) => (
               <button
                 key={chapter}
-                onClick={() => navigate(`/bible/${bNum}/${chapter}`)}
+                onClick={() => navigate(`/bible/${bNum}/${chapter}?language=${language}`)}
                 className="aspect-square bg-zinc-50 dark:bg-zinc-900/60 rounded-xl border border-zinc-200 dark:border-zinc-800 flex items-center justify-center font-bold text-zinc-800 dark:text-zinc-200 text-sm hover:bg-amber-500 hover:border-amber-400 hover:text-slate-950 dark:hover:text-slate-950 transition-all shadow-xs active:scale-95"
               >
                 {chapter}
