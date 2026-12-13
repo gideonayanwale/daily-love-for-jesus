@@ -1,0 +1,15 @@
+# Dependencies are installed explicitly in each Docker build stage.
+**/node_modules
+node_modules
+
+# Build artifacts are produced inside the relevant stages.
+**/dist
+dist
+
+# Repository metadata and local-only files.
+.git
+.github
+.DS_Store
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
