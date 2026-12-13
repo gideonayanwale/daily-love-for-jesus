@@ -239,7 +239,7 @@ export default function BibleReader() {
   }, [daBibleFetchedVerses, translation, bNum, chNum]);
 
   const verses = translation === "DABIBLE_YO" ? daBibleVerses ?? offlineVerses : fetchedVerses ?? offlineVerses;
-  const isLoading = translation === "DABIBLE_YO" ? isDaBibleLoading && !offlineVerses : isQueryLoading && !offlineVerses;
+  const isLoading = isBookLoading || (translation === "DABIBLE_YO" ? isDaBibleLoading && !offlineVerses : isQueryLoading && !offlineVerses);
 
   // Cleanup audio on unmount or navigation
   useEffect(() => {
