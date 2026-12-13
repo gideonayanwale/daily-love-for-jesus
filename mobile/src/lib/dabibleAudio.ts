@@ -1,0 +1,111 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
+
+const STORAGE_PREFIX = '@dailylove_dabible_audio:';
+const AUDIO_DIRECTORY = `${FileSystem.documentDirectory ?? ''}dabible-audio/`;
+const BOOK_OVERRIDES: Record<string, string> = {
+  'Song of Solomon': 'Songs_Of_Solomon',
+  'Songs of Solomon': 'Songs_Of_Solomon',
+};
+
+export interface MobileDaBibleAudio {
+  bookNumber: number;
+  chapter: number;
+  bookName: string;
+  remoteUrl: string;
+  localUri?: string;
+  isDownloaded: boolean;
+  sizeBytes?: number;
+}
+
+function slug(bookName: string): string {
+  const name = bookName.trim();
+  return BOOK_OVERRIDES[name] ?? name.replace(/\s+/g, '_');
+}
+
+export function getDaBibleAudioUrl(bookName: string, chapter: number): string {
+  const name = slug(bookName);
+  const filename = `${name}_${String(chapter).padStart(3, '0')}.mp3`;
+  return `https://developers.dabible.com/audio/yoruba/${encodeURIComponent(name)}/${encodeURIComponent(filename)}`;
+}
+
+function localFileUri(bookNumber: number, chapter: number): string {
+  return `${AUDIO_DIRECTORY}${bookNumber}_${String(chapter).padStart(3, '0')}.mp3`;
+}
+
+async function ensureDirectory(): Promise<void> {
+  const info = await FileSystem.getInfoAsync(AUDIO_DIRECTORY);
+  if (!info.exists) await FileSystem.makeDirectoryAsync(AUDIO_DIRECTORY, { intermediates: true });
+}
+
+export async function lookupMobileDaBibleAudio(bookNumber: number, chapter: number, bookName: string): Promise<MobileDaBibleAudio> {
+  const remoteUrl = getDaBibleAudioUrl(bookName, chapter);
+  const uri = localFileUri(bookNumber, chapter);
+  const info = await FileSystem.getInfoAsync(uri);
+  const isDownloaded = info.exists && !info.isDirectory && (info.size ?? 0) > 1024;
+  if (isDownloaded) {
+    await AsyncStorage.setItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify({ bookNumber, chapter, bookName, uri, sizeBytes: info.size, downloadedAt: Date.now() }));
+  } else {
+    await AsyncStorage.removeItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`);
+  }
+  return { bookNumber, chapter, bookName, remoteUrl, localUri: isDownloaded ? uri : undefined, isDownloaded, sizeBytes: info.size };
+}
+
+export async function downloadMobileDaBibleAudio(
+  bookNumber: number,
+  chapter: number,
+  bookName: string,
+  onProgress?: (received: number, total: number) => void,
+): Promise<MobileDaBibleAudio> {
+  await ensureDirectory();
+  const remoteUrl = getDaBibleAudioUrl(bookName, chapter);
+  const destination = localFileUri(bookNumber, chapter);
+  const resumable = FileSystem.createDownloadResumable(
+    remoteUrl,
+    destination,
+    {},
+    (progress) => onProgress?.(progress.totalBytesWritten, progress.totalBytesExpectedToWrite),
+  );
+  const result = await resumable.downloadAsync();
+  if (!result?.uri) throw new Error('DaBible did not return a completed audio download.');
+  const info = await FileSystem.getInfoAsync(result.uri);
+  if (!info.exists || info.isDirectory || (info.size ?? 0) < 1024) {
+    await FileSystem.deleteAsync(result.uri, { idempotent: true });
+    throw new Error('The downloaded file is empty or incomplete.');
+  }
+  const metadata = { bookNumber, chapter, bookName, uri: result.uri, sizeBytes: info.size, downloadedAt: Date.now(), source: remoteUrl };
+  await AsyncStorage.setItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify(metadata));
+  return { bookNumber, chapter, bookName, remoteUrl, localUri: result.uri, isDownloaded: true, sizeBytes: info.size };
+}
+
+export async function deleteMobileDaBibleAudio(bookNumber: number, chapter: number): Promise<void> {
+  const key = `${STORAGE_PREFIX}${bookNumber}:${chapter}`;
+  const raw = await AsyncStorage.getItem(key);
+  const fallbackUri = localFileUri(bookNumber, chapter);
+  if (raw) {
+    try {
+      const metadata = JSON.parse(raw) as { uri?: string };
+      if (metadata.uri) await FileSystem.deleteAsync(metadata.uri, { idempotent: true });
+    } finally {
+      await AsyncStorage.removeItem(key);
+    }
+  } else {
+    await FileSystem.deleteAsync(fallbackUri, { idempotent: true });
+  }
+}
+
+export async function listMobileDaBibleAudio(): Promise<Array<{ bookNumber: number; chapter: number; bookName: string; uri: string; sizeBytes: number; downloadedAt: number }>> {
+  const keys = await AsyncStorage.getAllKeys();
+  const audioKeys = keys.filter((key) => key.startsWith(STORAGE_PREFIX));
+  const entries = await AsyncStorage.multiGet(audioKeys);
+  const output = [];
+  for (const [, raw] of entries) {
+    if (!raw) continue;
+    try {
+      const item = JSON.parse(raw);
+      const info = await FileSystem.getInfoAsync(item.uri);
+      if (info.exists && !info.isDirectory) output.push({ ...item, sizeBytes: info.size ?? item.sizeBytes ?? 0 });
+    } catch { /* Ignore invalid or externally deleted files. */ }
+  }
+  return output;
+}
