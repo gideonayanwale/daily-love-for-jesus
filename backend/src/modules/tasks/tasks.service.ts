@@ -15,74 +15,62 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    this.logger.log('⏱️ Background task schedulers active (Devotional drops, Telegram ingest, DB health)');
-
-    // 1. Initial warm-up check 10 seconds after server start
+    this.logger.log('Background schedulers active (devotional checks, Telegram ingest, database replication)');
     const warmupTimer = setTimeout(() => {
-      this.checkTodayDevotional();
-      this.checkDatabaseHealth();
+      void this.checkTodayDevotional();
+      void this.checkDatabaseHealth();
     }, 10000);
     this.timers.push(warmupTimer);
 
-    // 2. Periodic Telegram channel ingest check every 15 minutes
-    const telegramInterval = setInterval(() => {
-      this.processTelegramQueue();
-    }, 15 * 60 * 1000);
+    const telegramInterval = setInterval(() => { void this.processTelegramQueue(); }, 15 * 60 * 1000);
     this.timers.push(telegramInterval);
 
-    // 3. Daily morning devotional check aligned to 05:00 UTC
-    this.scheduleDailyAtUtcHour(5, () => {
-      this.checkTodayDevotional();
-    });
-
-    // 4. Nightly database health check aligned to 02:00 UTC
-    this.scheduleDailyAtUtcHour(2, () => {
-      this.checkDatabaseHealth();
-    });
+    // 02:00 West Africa Time (UTC+1) = 01:00 UTC.
+    this.scheduleDailyAtUtcHour(1, () => { void this.runNightlyReplication(); });
+    this.scheduleDailyAtUtcHour(5, () => { void this.checkTodayDevotional(); });
   }
 
   onModuleDestroy() {
-    for (const timer of this.timers) {
-      clearTimeout(timer);
+    for (const timer of this.timers) clearTimeout(timer);
+  }
+
+  async runNightlyReplication() {
+    this.logger.log('Starting nightly user and published-devotional replication (02:00 WAT).');
+    try {
+      const results = await this.syncService.runSync();
+      const failures = results.flatMap((result) => result.errors);
+      if (failures.length) this.logger.error(`Nightly replication completed with ${failures.length} error(s).`);
+      else this.logger.log(`Nightly replication completed: ${results.reduce((sum, result) => sum + result.rowsSynced, 0)} row(s).`);
+    } catch (error) {
+      this.logger.error('Nightly replication failed', error instanceof Error ? error.stack : undefined);
     }
   }
 
   async checkTodayDevotional() {
-    this.logger.log('🌅 [Task] Checking today\'s morning devotional...');
     try {
       const today = await this.devotionalsService.getToday();
-      if (today) {
-        this.logger.log(`✅ [Task] Today's devotional confirmed: "${today.title}" (${today.scripture || 'General'})`);
-      } else {
-        this.logger.warn('⚠️ [Task] No devotional specifically assigned for today. Fallback active.');
-      }
-    } catch (err: any) {
-      this.logger.error(`❌ [Task] Devotional check error: ${err.message}`);
+      if (today) this.logger.log(`Today's devotional confirmed: "${today.title}"`);
+      else this.logger.warn('No devotional specifically assigned for today.');
+    } catch (error) {
+      this.logger.error('Devotional check failed', error instanceof Error ? error.stack : undefined);
     }
   }
 
   async processTelegramQueue() {
     try {
       const result = await this.telegramService.listMessages(20, 0, false);
-      if (result && result.items && result.items.length > 0) {
-        this.logger.log(`📥 [Task] Found ${result.items.length} unhandled Telegram message(s). Processing...`);
-        for (const msg of result.items) {
-          await this.telegramService.processMessage(msg.id);
-        }
-      }
-    } catch (err: any) {
-      // Quiet fail if not configured
+      for (const message of result?.items ?? []) await this.telegramService.processMessage(message.id);
+    } catch {
+      // Telegram ingestion is optional when integration credentials are absent.
     }
   }
 
   async checkDatabaseHealth() {
     try {
       const health = await this.syncService.checkHealth();
-      this.logger.log(
-        `📊 [Task] DB Health: Neon [${health.neon?.connected ? 'CONNECTED' : 'STANDBY'}], Supabase [${health.supabase?.connected ? 'CONNECTED' : 'STANDBY'}]`
-      );
-    } catch (err: any) {
-      this.logger.warn(`⚠️ [Task] Database health check: ${err.message}`);
+      this.logger.log(`Database health: Neon [${health.neon.connected ? 'CONNECTED' : 'UNAVAILABLE'}], Supabase [${health.supabase.connected ? 'CONNECTED' : 'UNAVAILABLE'}]`);
+    } catch (error) {
+      this.logger.warn('Database health check failed', error instanceof Error ? error.message : 'unknown error');
     }
   }
 
@@ -90,23 +78,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     const next = new Date();
     next.setUTCHours(targetUtcHour, 0, 0, 0);
-
-    if (next.getTime() <= now.getTime()) {
-      next.setUTCDate(next.getUTCDate() + 1);
-    }
-
+    if (next.getTime() <= now.getTime()) next.setUTCDate(next.getUTCDate() + 1);
     const delayMs = next.getTime() - now.getTime();
-    this.logger.log(
-      `⏰ [Scheduler] Next execution for ${targetUtcHour.toString().padStart(2, '0')}:00 UTC scheduled in ${Math.round(delayMs / 60000)} minutes`
-    );
-
+    this.logger.log(`Next scheduled task at ${targetUtcHour.toString().padStart(2, '0')}:00 UTC in ${Math.round(delayMs / 60000)} minutes`);
     const firstTimer = setTimeout(() => {
       callback();
-      // Repeat every 24 hours
       const recurring = setInterval(callback, 24 * 60 * 60 * 1000);
       this.timers.push(recurring);
     }, delayMs);
-
     this.timers.push(firstTimer);
   }
 }
