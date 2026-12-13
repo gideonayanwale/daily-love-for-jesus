@@ -56,7 +56,7 @@ export default function BibleReader() {
     chapter: string;
   }>();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [, setSearchParams] = useSearchParams();
   const bNum = parseInt(bookNumber ?? "1");
   const chNum = parseInt(chapter ?? "1");
 
