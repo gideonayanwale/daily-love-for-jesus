@@ -29,7 +29,7 @@ export class HymnsService {
   }
 
   async list(search?: string, category?: string) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
 
     if (search) {
       const term = `%${search}%`;
@@ -62,7 +62,7 @@ export class HymnsService {
   }
 
   async getById(id: number) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     const rows = await db
       .select()
       .from(schema.hymns)
@@ -72,7 +72,7 @@ export class HymnsService {
   }
 
   async getByNumber(hymnNumber: number) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     const rows = await db
       .select()
       .from(schema.hymns)
@@ -82,7 +82,7 @@ export class HymnsService {
   }
 
   async getRandom() {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     const rows = await db
       .select()
       .from(schema.hymns)
@@ -92,7 +92,7 @@ export class HymnsService {
   }
 
   async getCategories(): Promise<string[]> {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     const rows = await db
       .select({ category: schema.hymns.category })
       .from(schema.hymns)
