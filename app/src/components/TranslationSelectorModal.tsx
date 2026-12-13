@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { trpc } from "@/providers/trpc";
 import {
   Dialog,
@@ -8,11 +8,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Search, Globe, Check, Download, Trash2, Loader2 } from "lucide-react";
-import {
-  getDownloadedTranslations,
-  isTranslationDownloaded,
-  deleteDownloadedTranslation,
-} from "@/lib/bibleOffline";
+
 
 interface TranslationSelectorModalProps {
   isOpen: boolean;
@@ -20,6 +16,8 @@ interface TranslationSelectorModalProps {
   currentTranslation: string;
   onSelectTranslation: (translation: string) => void;
   onStartDownload?: (translation: string) => void;
+  currentChapterDownloaded: boolean;
+  onDeleteCurrentChapter?: (translation: string) => void;
 }
 
 export function TranslationSelectorModal({
@@ -28,10 +26,11 @@ export function TranslationSelectorModal({
   currentTranslation,
   onSelectTranslation,
   onStartDownload,
+  currentChapterDownloaded,
+  onDeleteCurrentChapter,
 }: TranslationSelectorModalProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<"popular" | "en" | "es" | "fr" | "yo" | "all">("popular");
-  const [downloadedSet, setDownloadedSet] = useState<Set<string>>(new Set());
 
   const { data: allTranslations, isLoading } = trpc.bible.translations.useQuery(undefined, {
     enabled: isOpen,
@@ -42,16 +41,6 @@ export function TranslationSelectorModal({
     enabled: isOpen,
   });
 
-  const refreshDownloaded = async () => {
-    const list = await getDownloadedTranslations();
-    setDownloadedSet(new Set(list.map((t) => t.toUpperCase())));
-  };
-
-  useEffect(() => {
-    if (isOpen) {
-      refreshDownloaded();
-    }
-  }, [isOpen]);
 
   const remoteTranslations = allTranslations ?? popularList ?? [];
   const listToFilter = [
@@ -82,10 +71,9 @@ export function TranslationSelectorModal({
     return true;
   });
 
-  const handleDeleteOffline = async (e: React.MouseEvent, shortName: string) => {
+  const handleDeleteOffline = (e: React.MouseEvent, shortName: string) => {
     e.stopPropagation();
-    await deleteDownloadedTranslation(shortName);
-    await refreshDownloaded();
+    onDeleteCurrentChapter?.(shortName);
   };
 
   return (
@@ -163,7 +151,7 @@ export function TranslationSelectorModal({
             filtered.map((item) => {
               const isSelected =
                 item.shortName.toUpperCase() === currentTranslation.toUpperCase();
-              const isDownloaded = item.shortName.toUpperCase() !== "DABIBLE_YO" && downloadedSet.has(item.shortName.toUpperCase());
+              const isDownloaded = isSelected && currentChapterDownloaded;
 
               return (
                 <div
@@ -209,7 +197,7 @@ export function TranslationSelectorModal({
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     {isDownloaded ? (
                       <button
-                        title="Delete downloaded offline copy"
+                        title="Delete saved chapter"
                         onClick={(e) => handleDeleteOffline(e, item.shortName)}
                         className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
                       >
@@ -217,7 +205,7 @@ export function TranslationSelectorModal({
                       </button>
                     ) : item.shortName.toUpperCase() !== "DABIBLE_YO" && onStartDownload ? (
                       <button
-                        title="Download for 100% offline reading"
+                        title="Save this chapter for offline reading"
                         onClick={(e) => {
                           e.stopPropagation();
                           onStartDownload(item.shortName);
@@ -243,7 +231,7 @@ export function TranslationSelectorModal({
         {/* Footer */}
         <div className="p-3 bg-gray-50 border-t border-gray-100 text-center">
           <p className="text-[11px] text-gray-500">
-            Downloaded translations work offline. DaBible Yorùbá text streams online; audio can be saved by chapter.
+            Save individual chapters for offline reading. DaBible Yorùbá text streams online; audio can be saved by chapter.
           </p>
         </div>
       </DialogContent>
