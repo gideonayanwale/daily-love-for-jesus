@@ -35,7 +35,10 @@ export default function AppLayout() {
   const isOnline = useOnlineStatus();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { refetch: trackGuestPageView } = trpc.ping.useQuery(undefined, { enabled: false, retry: false });
-  const visibleNavItems = user ? navItems : navItems.filter((item) => item.path !== '/settings');
+  const visibleNavItems = navItems.filter((item) => {
+    if (item.path === '/community' || item.path === '/settings') return isAuthenticated;
+    return true;
+  });
 
   // Dark mode state synced with DOM and localStorage
   const [isDark, setIsDark] = useState(() => {
