@@ -114,6 +114,7 @@ export default function BibleReader() {
     | { key: string; error: string; verses?: never }
     | null
   >(null);
+  const [daBibleRetryCount, setDaBibleRetryCount] = useState(0);
   const [yorubaDownloadProgress, setYorubaDownloadProgress] = useState(0);
 
   // Highlights state: { [verseNum]: colorId }
@@ -205,7 +206,7 @@ export default function BibleReader() {
       }
     })();
     return () => { active = false; controller.abort(); };
-  }, [translation, bNum, chNum, book?.name, bookNum, daBibleChapterKey]);
+  }, [translation, bNum, chNum, book?.name, bookNum, daBibleChapterKey, daBibleRetryCount]);
 
   // Load a locally cached chapter without briefly showing the previous chapter's verses.
   useEffect(() => {
@@ -917,11 +918,26 @@ export default function BibleReader() {
               <Globe className="w-6 h-6" />
             </div>
             <h3 className="text-sm font-bold text-gray-800 mb-1">
-              Chapter not found in {translationLabel}
+              {translation === "DABIBLE_YO" && daBibleError
+                ? "Yorùbá text is temporarily unavailable"
+                : `Chapter not found in ${translationLabel}`}
             </h3>
             <p className="text-xs text-gray-500 max-w-xs mx-auto mb-4">
-              Try switching back to KJV or check your internet connection.
+              {translation === "DABIBLE_YO" && daBibleError
+                ? "DaBible could not load this chapter. Check your connection and try again, or choose another translation."
+                : "This chapter is not available in the selected translation. Try another version or check your internet connection."}
             </p>
+            {translation === "DABIBLE_YO" && daBibleError && (
+              <button
+                onClick={() => {
+                  setDaBibleResult(null);
+                  setDaBibleRetryCount((count) => count + 1);
+                }}
+                className="px-4 py-2 mb-2 border border-amber-300 text-amber-800 rounded-xl text-xs font-semibold hover:bg-amber-50 transition-colors"
+              >
+                Retry Yorùbá text
+              </button>
+            )}
             <button
               onClick={() => handleSelectTranslation("KJV")}
               className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
