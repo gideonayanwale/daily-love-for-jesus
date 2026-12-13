@@ -262,7 +262,7 @@ export class BibleService {
 
     const slug = book.name.trim() === 'Song of Solomon' || book.name.trim() === 'Songs of Solomon'
       ? 'Songs_of_Solomon'
-      : book.name.trim().replace(/\\s+/g, '_');
+      : book.name.trim().replace(/\s+/g, '_');
     if (!/^[A-Za-z0-9_]+$/.test(slug)) {
       throw new BadRequestException('The Bible book name is not a valid DaBible book slug.');
     }
@@ -289,8 +289,8 @@ export class BibleService {
         throw new ServiceUnavailableException('DaBible returned an unexpectedly large chapter response.');
       }
       const verses: VerseResult[] = [];
-      for (const line of raw.replace(/^\\uFEFF/, '').split(/\\r?\\n/)) {
-        const match = line.trim().match(/^(\\d{1,3})\\s+(.+)$/);
+      for (const line of raw.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+        const match = line.trim().match(/^(\d{1,3})\s+(.+)$/);
         if (!match) continue;
         const verse = Number(match[1]);
         const text = match[2].trim();
