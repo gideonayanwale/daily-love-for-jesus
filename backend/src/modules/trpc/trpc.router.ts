@@ -283,13 +283,21 @@ export function buildAppRouter(
             body: z.string().min(1),
             reflection: z.string().optional(),
             prayer: z.string().optional(),
-            author: z.string().optional(),
+            topic: z.string().max(500).optional(),
+            declarationOfFaith: z.string().max(5000).optional(),
+            dailyCapsule: z.string().max(5000).optional(),
+            brothersKeeper: z.string().max(5000).optional(),
+            dailyBibleReading: z.string().max(5000).optional(),
+            otherInfo: z.string().max(5000).optional(),
+            author: z.string().max(255).optional(),
+            mediaUrl: z.string().url().optional(),
+            isPublished: z.boolean().optional(),
             source: z.enum(['telegram', 'manual', 'api']).default('manual'),
             devotionalDate: z.date().optional(),
           }),
         )
         .mutation(async ({ input }) => {
-          return devotionalsService.create(input as any);
+          return devotionalsService.create(input);
         }),
     }),
 
