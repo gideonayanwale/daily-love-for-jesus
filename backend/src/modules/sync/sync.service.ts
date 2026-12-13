@@ -146,7 +146,7 @@ export class SyncService {
       (batch) => target.insert(schema.devotionals).values(batch).onConflictDoUpdate({
         target: schema.devotionals.id,
         set: {
-          title: sql`excluded.title`, scripture: sql`excluded.scripture`,
+          title: sql`excluded.title`, language: sql`excluded.language`, scripture: sql`excluded.scripture`,
           scriptureText: sql`excluded.scripture_text`, body: sql`excluded.body`,
           reflection: sql`excluded.reflection`, prayer: sql`excluded.prayer`,
           author: sql`excluded.author`, source: sql`excluded.source`,
