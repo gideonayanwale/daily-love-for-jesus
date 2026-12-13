@@ -95,7 +95,6 @@ export default function BibleReader() {
   const [offlineVerses, setOfflineVerses] = useState<OfflineVerse[] | null>(null);
   const [daBibleVerses, setDaBibleVerses] = useState<OfflineVerse[] | null>(null);
   const [isDaBibleLoading, setIsDaBibleLoading] = useState(false);
-  const [daBibleError, setDaBibleError] = useState<string | null>(null);
   const [yorubaDownloadProgress, setYorubaDownloadProgress] = useState(0);
 
   // Highlights state: { [verseNum]: colorId }
@@ -157,14 +156,12 @@ export default function BibleReader() {
   useEffect(() => {
     if (translation !== "DABIBLE_YO" || !book?.name) {
       setDaBibleVerses(null);
-      setDaBibleError(null);
       setIsDaBibleLoading(false);
       return;
     }
     const controller = new AbortController();
     let active = true;
     setIsDaBibleLoading(true);
-    setDaBibleError(null);
     (async () => {
       const cached = await getOfflineChapter("DABIBLE_YO", bNum, chNum);
       if (!active) return;
@@ -180,7 +177,7 @@ export default function BibleReader() {
         setDaBibleVerses(remote);
       } catch (error) {
         if (!active || controller.signal.aborted) return;
-        setDaBibleError(error instanceof Error ? error.message : "Unable to load Yorùbá text from DaBible.");
+        toast.error(error instanceof Error ? error.message : "Unable to load Yorùbá text from DaBible.");
       } finally {
         if (active) setIsDaBibleLoading(false);
       }
