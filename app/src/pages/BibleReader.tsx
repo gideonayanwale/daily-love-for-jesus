@@ -325,9 +325,16 @@ export default function BibleReader() {
     };
     flushQueue();
     window.addEventListener("online", flushQueue);
+    window.addEventListener("focus", flushQueue);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") flushQueue();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       active = false;
       window.removeEventListener("online", flushQueue);
+      window.removeEventListener("focus", flushQueue);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [isAuthenticated, user?.id, session?.access_token, syncPendingReadingLogs]);
 
