@@ -72,8 +72,11 @@ export function useReadingTracker({
       setTimeout(() => {
         if (!session?.user.id) {
           setPendingQueueCount(0);
-          setIsCompleted(false);
-          hasTriggeredRef.current = false;
+          void ReadingTrackerService.isCompletedForCurrentUser(contentId).then((completed) => {
+            if (!active) return;
+            setIsCompleted(completed);
+            hasTriggeredRef.current = completed;
+          });
           return;
         }
         void syncAndRefresh();
