@@ -246,32 +246,38 @@ export default function BibleReader() {
   const [isChapterCompleted, setIsChapterCompleted] = useState<boolean>(false);
   const readingStartTimeRef = useRef<number>(0);
   const hasTriggeredReadRef = useRef<boolean>(false);
+  const isSyncingReadingLogsRef = useRef(false);
   const readingProgressKey = user?.id ?? "guest";
 
   const syncPendingReadingLogs = useCallback(async (): Promise<boolean> => {
-    if (!isAuthenticated || !user?.id) return false;
-    const authToken = await getSupabaseAccessToken();
-    if (!authToken) return false;
+    if (!isAuthenticated || !user?.id || isSyncingReadingLogsRef.current) return false;
+    isSyncingReadingLogsRef.current = true;
+    try {
+      const authToken = await getSupabaseAccessToken();
+      if (!authToken) return false;
 
-    const pendingLogs = await getPendingReadingLogs(user.id);
-    if (pendingLogs.length === 0) return true;
+      const pendingLogs = await getPendingReadingLogs(user.id);
+      if (pendingLogs.length === 0) return true;
 
-    const response = await fetch("/api/tracking/sync", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ logs: pendingLogs }),
-    });
-    if (!response.ok) {
-      throw new Error(`Reading log sync returned HTTP ${response.status}`);
+      const response = await fetch("/api/tracking/sync", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ logs: pendingLogs }),
+      });
+      if (!response.ok) {
+        throw new Error(`Reading log sync returned HTTP ${response.status}`);
+      }
+      const result = await response.json() as { success?: boolean };
+      if (!result.success) throw new Error("The reading log service did not confirm synchronization.");
+
+      await deletePendingReadingLogs(user.id, pendingLogs.map((log) => log.clientLogId));
+      return true;
+    } finally {
+      isSyncingReadingLogsRef.current = false;
     }
-    const result = await response.json() as { success?: boolean };
-    if (!result.success) throw new Error("The reading log service did not confirm synchronization.");
-
-    await deletePendingReadingLogs(user.id, pendingLogs.map((log) => log.clientLogId));
-    return true;
   }, [isAuthenticated, user?.id, session?.access_token]);
 
   // Retry queued events after sign-in, session refresh, or network restoration.
