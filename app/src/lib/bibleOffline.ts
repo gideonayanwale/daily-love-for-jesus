@@ -130,6 +130,7 @@ export async function saveOfflineChapter(
     });
   } catch (err) {
     console.warn("Failed to save offline chapter:", err);
+    throw err;
   }
 }
 
