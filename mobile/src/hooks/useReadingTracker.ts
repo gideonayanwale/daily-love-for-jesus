@@ -133,6 +133,10 @@ export function useReadingTracker({
 
       if (totalHeight <= 0) {
         // A short chapter fits in the viewport; record full scroll depth for manual completion.
+        scrollDepthRef.current = 100;
+        setScrollDepth(100);
+        return;
+      }
 
       const currentScrollRatio = (contentOffset.y + layoutMeasurement.height) / contentSize.height;
       const percentage = Math.min(100, Math.round(currentScrollRatio * 100));
