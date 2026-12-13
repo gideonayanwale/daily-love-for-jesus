@@ -91,7 +91,17 @@ function createContextHarness(options: {
   );
 
   const serviceWithClient = service as unknown as {
-    supabaseAdmin: { auth: { getUser: (token: string) => Promise<AuthLookup> } };
+    supabaseAdmin: {
+      auth: { getUser: (token: string) => Promise<AuthLookup> };
+      from: (table: string) => {
+        insert: (values: unknown) => Promise<{ error: Error }>;
+        select: (columns: string) => {
+          eq: (column: string, value: string) => {
+            maybeSingle: () => Promise<{ data: null; error: Error }>;
+          };
+        };
+      };
+    };
   };
   serviceWithClient.supabaseAdmin = {
     auth: { getUser: async () => options.auth },
