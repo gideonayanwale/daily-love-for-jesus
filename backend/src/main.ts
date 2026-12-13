@@ -98,7 +98,6 @@ export async function createApp(): Promise<{ app: NestExpressApplication; expres
 
   if (isProduction) app.set('trust proxy', 1);
 
-
   // Swagger OpenAPI Documentation
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Daily Love For Jesus - API')
