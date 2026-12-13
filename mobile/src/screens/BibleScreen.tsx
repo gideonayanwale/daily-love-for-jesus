@@ -274,7 +274,7 @@ export function BibleScreen() {
               onPress={() => setIsBookModalVisible(true)}
               className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 active:bg-white/20"
             >
-              <Text className="text-white font-bold text-sm">{selectedBook.name}</Text>
+              <Text className="text-white font-bold text-sm">{selectedBook.name}{translation === 'DABIBLE_YO' ? ' · Yorùbá' : ''}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
