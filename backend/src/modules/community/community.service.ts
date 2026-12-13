@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   BadRequestException,
   ConflictException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { ConfigService } from '@nestjs/config';
@@ -362,6 +363,21 @@ export class CommunityService {
       throw new BadRequestException('A maximum of 100 reading logs can be synced per request.');
     }
     const db = this.dbService.getDb();
+    // Supabase owns new account profiles; the Neon replica is populated by the scheduled identity sync.
+    // Do not attempt FK-backed progress writes until that same user ID exists in Neon.
+    let replicatedProfile: Array<{ id: string }>;
+    try {
+      replicatedProfile = await db
+        .select({ id: schema.users.id })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .limit(1);
+    } catch {
+      throw new ServiceUnavailableException('The reading database is temporarily unavailable. Progress has been kept on this device for retry.');
+    }
+    if (replicatedProfile.length === 0) {
+      throw new ServiceUnavailableException('Your account is still syncing to the reading database. Progress has been kept on this device and will sync after account replication.');
+    }
     const syncedIds: string[] = [];
     const skippedDuplicateIds: string[] = [];
 
