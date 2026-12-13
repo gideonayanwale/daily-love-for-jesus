@@ -98,14 +98,16 @@ export async function downloadYorubaAudioChapter(
     let blob: Blob;
     if (response.body) {
       const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
+      const chunks: ArrayBuffer[] = [];
       let received = 0;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         if (value) {
-          chunks.push(value);
-          received += value.byteLength;
+          const copy = new Uint8Array(value.byteLength);
+          copy.set(value);
+          chunks.push(copy.buffer);
+          received += copy.byteLength;
           onProgress?.(received, total);
         }
       }
