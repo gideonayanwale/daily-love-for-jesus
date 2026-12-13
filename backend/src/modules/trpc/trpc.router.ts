@@ -252,8 +252,8 @@ export function buildAppRouter(
     }),
 
     devotional: createRouter({
-      today: publicProcedure.query(async () => {
-        return devotionalsService.getToday();
+      today: publicProcedure.input(z.object({ language: z.enum(['en', 'yo']).default('en') }).optional()).query(async ({ input }) => {
+        return devotionalsService.getToday(input?.language ?? 'en');
       }),
       byId: publicProcedure
         .input(z.object({ id: z.number() }))
@@ -266,16 +266,18 @@ export function buildAppRouter(
             .object({
               limit: z.number().min(1).max(100).default(20),
               offset: z.number().min(0).default(0),
+              language: z.enum(['en', 'yo']).default('en'),
             })
             .optional(),
         )
         .query(async ({ input }) => {
-          return devotionalsService.list(input?.limit ?? 20, input?.offset ?? 0);
+          return devotionalsService.list(input?.limit ?? 20, input?.offset ?? 0, input?.language ?? 'en');
         }),
       create: adminProcedure
         .input(
           z.object({
             title: z.string().min(1),
+            language: z.enum(['en', 'yo']).default('en'),
             scripture: z.string().optional(),
             scriptureText: z.string().optional(),
             body: z.string().min(1),
