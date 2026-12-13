@@ -76,7 +76,7 @@ export async function isChapterDownloaded(
 }
 
 /**
- * Remove one saved chapter without deleting other chapters or the full-version metadata.
+ * Remove one saved chapter and clear the full-version flag; other cached chapters remain intact.
  */
 export async function deleteOfflineChapter(translation: string, bookNumber: number, chapter: number): Promise<void> {
   const key = makeChapterKey(translation, bookNumber, chapter);
