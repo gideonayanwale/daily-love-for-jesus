@@ -114,7 +114,7 @@ function parsePastedDevotional(raw: string): Partial<DevotionForm> {
   result.title = (titleMatch?.[1] || firstLine).trim().slice(0, 500);
   const sections: Partial<Record<keyof DevotionForm, string[]>> = {};
   let current: keyof DevotionForm = 'body';
-  let beforeFirstMarker: string[] = [];
+  const beforeFirstMarker: string[] = [];
   let foundMarker = false;
   for (const line of lines.slice(first + 1)) {
     const match = line.match(/^\s*([^:：]{2,50})\s*[:：]\s*(.*)$/);
