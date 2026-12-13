@@ -178,7 +178,11 @@ export class ReadingTrackerService {
       for (let offset = 0; offset < queue.length; offset += MAX_BATCH_SIZE) {
         const batch = queue.slice(offset, offset + MAX_BATCH_SIZE);
         const batchIds = new Set(batch.map((item) => item.clientLogId));
-        const apiLogs = batch.map(({ userId: _localUserId, ...log }) => log);
+        const apiLogs = batch.map((item) => {
+          const { userId: localUserId, ...log } = item;
+          void localUserId;
+          return log;
+        });
         const response = await fetch(`${apiUrl}/api/tracking/sync`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
