@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
 import { CommunityService, type ReadingLogItemDto } from './community.service';
 
 type HarnessOptions = {
+  replicatedProfiles?: Array<{ id: string }>;
   memberships?: Array<{ id: number }>;
   assignments?: Array<{ id: number }>;
   existingLogs?: Array<{ userId: string; clientLogId: string }>;
@@ -23,6 +24,7 @@ function createHarness(options: HarnessOptions = {}) {
         from(table: unknown) { selectedTable = table; return this; },
         where() { return this; },
         limit: async () => {
+          if (selectedTable === schema.users) return options.replicatedProfiles ?? [{ id: 'student-1' }];
           if (selectedTable === schema.groupMembers) return options.memberships ?? [{ id: 1 }];
           if (selectedTable === schema.bibleBooks) return [{ id: 1, chapters: 50 }];
           if (selectedTable === schema.userReadingProgress) return options.existingProgress ?? [];
@@ -114,6 +116,14 @@ test('cross-account client log ID collisions return a conflict instead of a data
   await assert.rejects(
     () => harness.service.syncTracking('student-1', [assignmentLog({ assignmentId: undefined, groupId: undefined, contentType: 'bible_chapter' })]),
     ConflictException,
+  );
+  assert.equal(harness.inserts.length, 0);
+});
+test('progress remains queued when the Supabase account has not replicated to Neon yet', async () => {
+  const harness = createHarness({ replicatedProfiles: [] });
+  await assert.rejects(
+    () => harness.service.syncTracking('student-1', [assignmentLog()]),
+    ServiceUnavailableException,
   );
   assert.equal(harness.inserts.length, 0);
 });
