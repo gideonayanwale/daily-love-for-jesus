@@ -149,12 +149,13 @@ export function TranslationSelectorModal({
 
         {/* Translation List */}
         <div className="flex-1 overflow-y-auto p-3 space-y-1.5 max-h-[50vh]">
-          {isLoading ? (
-            <div className="flex flex-col items-center justify-center py-12 gap-2 text-gray-400">
-              <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
-              <p className="text-xs">Loading Bible translations...</p>
+          {isLoading && (
+            <div className="flex items-center justify-center gap-2 py-2 text-gray-400">
+              <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+              <p className="text-[11px]">Loading additional translations...</p>
             </div>
-          ) : filtered.length === 0 ? (
+          )}
+          {filtered.length === 0 ? (
             <div className="text-center py-10 text-gray-400 text-xs">
               No translations found matching "{searchQuery}"
             </div>
