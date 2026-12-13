@@ -70,6 +70,10 @@ export async function downloadMobileDaBibleAudio(
   );
   const result = await resumable.downloadAsync();
   if (!result?.uri) throw new Error('DaBible did not return a completed audio download.');
+  if (result.status < 200 || result.status >= 300) {
+    await FileSystem.deleteAsync(result.uri, { idempotent: true });
+    throw new Error(`DaBible returned HTTP ${result.status} for this audio chapter.`);
+  }
   const info = await FileSystem.getInfoAsync(result.uri);
   if (!info.exists || info.isDirectory || (info.size ?? 0) < 1024) {
     await FileSystem.deleteAsync(result.uri, { idempotent: true });
