@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import * as schema from '@db/schema';
 import { test } from 'node:test';
 import type { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
@@ -34,6 +36,7 @@ function createContextHarness(options: {
   let readIndex = 0;
   let selectCalls = 0;
   let insertCalls = 0;
+  const loggedVisits: Array<Record<string, unknown>> = [];
   const db = {
     select: () => ({
       from: () => ({
@@ -48,15 +51,21 @@ function createContextHarness(options: {
         }),
       }),
     }),
-    insert: () => ({
-      values: () => ({
-        onConflictDoNothing: () => ({
-          returning: async () => {
-            insertCalls += 1;
-            return options.inserted ?? [];
-          },
-        }),
-      }),
+    insert: (table: unknown) => ({
+      values: (values: unknown) => {
+        if (table === schema.auditLogs) {
+          loggedVisits.push(values as Record<string, unknown>);
+          return Promise.resolve([]);
+        }
+        return {
+          onConflictDoNothing: () => ({
+            returning: async () => {
+              insertCalls += 1;
+              return options.inserted ?? [];
+            },
+          }),
+        };
+      },
     }),
   };
 
@@ -64,6 +73,7 @@ function createContextHarness(options: {
     get: (key: string) => {
       if (key === 'supabase.url') return 'https://example.supabase.co';
       if (key === 'supabase.anonKey') return 'test-anon-key';
+      if (key === 'security.appSecret') return 'test-app-secret';
       return undefined;
     },
   };
@@ -95,8 +105,8 @@ function createContextHarness(options: {
     }),
   };
 
-  const request = (headers: Record<string, string> = {}) =>
-    ({ method: 'POST', headers, ip: '127.0.0.1', socket: { remoteAddress: '127.0.0.1' } }) as unknown as Request;
+  const request = (headers: Record<string, string> = {}, method: 'GET' | 'POST' = 'POST') =>
+    ({ method, headers, ip: '203.0.113.10', socket: { remoteAddress: '203.0.113.10' } }) as unknown as Request;
 
   return {
     service,
@@ -104,6 +114,7 @@ function createContextHarness(options: {
     response: {} as Response,
     get selectCalls() { return selectCalls; },
     get insertCalls() { return insertCalls; },
+    loggedVisits,
   };
 }
 
@@ -202,4 +213,45 @@ test('requests without credentials remain anonymous and do not access the profil
   assert.equal(context.user, undefined);
   assert.equal(harness.selectCalls, 0);
   assert.equal(harness.insertCalls, 0);
+});
+test('consented anonymous GETs record a pseudonymous page visit', async () => {
+  const harness = createContextHarness({ auth: { data: { user: null }, error: null } });
+  const sessionId = randomUUID();
+  const context = await harness.service.createContext({
+    req: harness.request({
+      'x-analytics-consent': 'granted',
+      'x-anonymous-session': sessionId,
+      'x-client-path': '/bible/1/1',
+      'user-agent': 'test browser',
+    }, 'GET'),
+    res: harness.response,
+  });
+  assert.equal(context.user, undefined);
+  assert.equal(harness.loggedVisits.length, 1);
+  assert.equal(harness.loggedVisits[0].action, 'anonymous_visit');
+  assert.equal(harness.loggedVisits[0].resourceId, '/bible/1/1');
+  assert.notEqual(harness.loggedVisits[0].ipAddress, '203.0.113.10');
+  const metadata = harness.loggedVisits[0].metadata as { sessionId: string };
+  assert.equal(metadata.sessionId, sessionId);
+});
+
+test('anonymous visits require explicit analytics consent', async () => {
+  const harness = createContextHarness({ auth: { data: { user: null }, error: null } });
+  await harness.service.createContext({
+    req: harness.request({ 'x-anonymous-session': randomUUID(), 'x-client-path': '/bible' }, 'GET'),
+    res: harness.response,
+  });
+  assert.equal(harness.loggedVisits.length, 0);
+});
+
+test('anonymous visit rate limiting prevents duplicate page logs within one minute', async () => {
+  const harness = createContextHarness({ auth: { data: { user: null }, error: null } });
+  const headers = {
+    'x-analytics-consent': 'granted',
+    'x-anonymous-session': randomUUID(),
+    'x-client-path': '/bible',
+  };
+  await harness.service.createContext({ req: harness.request(headers, 'GET'), res: harness.response });
+  await harness.service.createContext({ req: harness.request(headers, 'GET'), res: harness.response });
+  assert.equal(harness.loggedVisits.length, 1);
 });
