@@ -252,8 +252,8 @@ export function buildAppRouter(
     }),
 
     devotional: createRouter({
-      today: publicProcedure.query(async () => {
-        return devotionalsService.getToday();
+      today: publicProcedure.input(z.object({ language: z.enum(['en', 'yo']).default('en') }).optional()).query(async ({ input }) => {
+        return devotionalsService.getToday(input?.language ?? 'en');
       }),
       byId: publicProcedure
         .input(z.object({ id: z.number() }))
@@ -266,28 +266,38 @@ export function buildAppRouter(
             .object({
               limit: z.number().min(1).max(100).default(20),
               offset: z.number().min(0).default(0),
+              language: z.enum(['en', 'yo']).default('en'),
             })
             .optional(),
         )
         .query(async ({ input }) => {
-          return devotionalsService.list(input?.limit ?? 20, input?.offset ?? 0);
+          return devotionalsService.list(input?.limit ?? 20, input?.offset ?? 0, input?.language ?? 'en');
         }),
       create: adminProcedure
         .input(
           z.object({
             title: z.string().min(1),
+            language: z.enum(['en', 'yo']).default('en'),
             scripture: z.string().optional(),
             scriptureText: z.string().optional(),
             body: z.string().min(1),
             reflection: z.string().optional(),
             prayer: z.string().optional(),
-            author: z.string().optional(),
+            topic: z.string().max(500).optional(),
+            declarationOfFaith: z.string().max(5000).optional(),
+            dailyCapsule: z.string().max(5000).optional(),
+            brothersKeeper: z.string().max(5000).optional(),
+            dailyBibleReading: z.string().max(5000).optional(),
+            otherInfo: z.string().max(5000).optional(),
+            author: z.string().max(255).optional(),
+            mediaUrl: z.string().url().optional(),
+            isPublished: z.boolean().optional(),
             source: z.enum(['telegram', 'manual', 'api']).default('manual'),
             devotionalDate: z.date().optional(),
           }),
         )
         .mutation(async ({ input }) => {
-          return devotionalsService.create(input as any);
+          return devotionalsService.create(input);
         }),
     }),
 

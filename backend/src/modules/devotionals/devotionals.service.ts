@@ -5,12 +5,21 @@ import { eq, desc, and, gte, sql } from 'drizzle-orm';
 
 export interface CreateDevotionalDto {
   title: string;
+  language?: 'en' | 'yo';
   scripture?: string;
   scriptureText?: string;
   body: string;
   reflection?: string;
   prayer?: string;
+  topic?: string;
+  declarationOfFaith?: string;
+  dailyCapsule?: string;
+  brothersKeeper?: string;
+  dailyBibleReading?: string;
+  otherInfo?: string;
   author?: string;
+  mediaUrl?: string;
+  isPublished?: boolean;
   source?: 'telegram' | 'manual' | 'api';
   devotionalDate?: Date | string;
 }
@@ -19,8 +28,8 @@ export interface CreateDevotionalDto {
 export class DevotionalsService {
   constructor(private readonly dbService: DatabaseService) {}
 
-  async getToday() {
-    const db = this.dbService.getDb();
+  async getToday(language: 'en' | 'yo' = 'en') {
+    const db = this.dbService.getContentDb();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -31,6 +40,7 @@ export class DevotionalsService {
         and(
           gte(schema.devotionals.devotionalDate, today),
           eq(schema.devotionals.isPublished, true),
+          eq(schema.devotionals.language, language),
         ),
       )
       .orderBy(schema.devotionals.devotionalDate)
@@ -42,7 +52,7 @@ export class DevotionalsService {
     const fallback = await db
       .select()
       .from(schema.devotionals)
-      .where(eq(schema.devotionals.isPublished, true))
+      .where(and(eq(schema.devotionals.isPublished, true), eq(schema.devotionals.language, language)))
       .orderBy(desc(schema.devotionals.devotionalDate))
       .limit(1);
 
@@ -50,7 +60,7 @@ export class DevotionalsService {
   }
 
   async getById(id: number) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getContentDb();
     const rows = await db
       .select()
       .from(schema.devotionals)
@@ -59,13 +69,13 @@ export class DevotionalsService {
     return rows[0] ?? null;
   }
 
-  async list(limit: number = 20, offset: number = 0) {
-    const db = this.dbService.getDb();
+  async list(limit: number = 20, offset: number = 0, language: 'en' | 'yo' = 'en') {
+    const db = this.dbService.getContentDb();
 
     const items = await db
       .select()
       .from(schema.devotionals)
-      .where(eq(schema.devotionals.isPublished, true))
+      .where(and(eq(schema.devotionals.isPublished, true), eq(schema.devotionals.language, language)))
       .orderBy(desc(schema.devotionals.devotionalDate))
       .limit(limit)
       .offset(offset);
@@ -73,7 +83,7 @@ export class DevotionalsService {
     const countResult = await db
       .select({ count: sql<number>`count(*)` })
       .from(schema.devotionals)
-      .where(eq(schema.devotionals.isPublished, true));
+      .where(and(eq(schema.devotionals.isPublished, true), eq(schema.devotionals.language, language)));
 
     return {
       items,
@@ -82,20 +92,29 @@ export class DevotionalsService {
   }
 
   async create(dto: CreateDevotionalDto) {
-    const db = this.dbService.getDb();
+    const db = this.dbService.getNeonDb();
+    if (!db) throw new Error('Neon content database is unavailable; devotional publishing cannot proceed.');
     const inserted = await db
       .insert(schema.devotionals)
       .values({
         title: dto.title,
+        language: dto.language ?? 'en',
         scripture: dto.scripture ?? null,
         scriptureText: dto.scriptureText ?? null,
         body: dto.body,
         reflection: dto.reflection ?? null,
         prayer: dto.prayer ?? null,
+        topic: dto.topic ?? null,
+        declarationOfFaith: dto.declarationOfFaith ?? null,
+        dailyCapsule: dto.dailyCapsule ?? null,
+        brothersKeeper: dto.brothersKeeper ?? null,
+        dailyBibleReading: dto.dailyBibleReading ?? null,
+        otherInfo: dto.otherInfo ?? null,
         author: dto.author ?? null,
+        mediaUrl: dto.mediaUrl ?? null,
         source: dto.source ?? 'manual',
         devotionalDate: dto.devotionalDate ? new Date(dto.devotionalDate) : new Date(),
-        isPublished: true,
+        isPublished: dto.isPublished ?? true,
       })
       .returning();
 

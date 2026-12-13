@@ -97,38 +97,88 @@ export class TrpcService {
           authError = true;
         }
         if (authUser?.id && !error) {
-          const db = this.dbService.getDb();
-          const rows = await db
-            .select()
-            .from(schema.users)
-            .where(eq(schema.users.id, authUser.id))
-            .limit(1);
+          const profileData = {
+            id: authUser.id,
+            email: authUser.email ?? null,
+            name:
+              authUser.user_metadata?.full_name ??
+              authUser.user_metadata?.name ??
+              authUser.email?.split('@')[0] ??
+              'User',
+            avatar: authUser.user_metadata?.avatar_url ?? null,
+          };
 
-          user = rows[0];
-          if (!user) {
-            const inserted = await db
-              .insert(schema.users)
-              .values({
-                id: authUser.id,
-                email: authUser.email ?? null,
-                name:
-                  authUser.user_metadata?.full_name ??
-                  authUser.user_metadata?.name ??
-                  'User',
-                avatar: authUser.user_metadata?.avatar_url ?? null,
-                role: 'user',
-              })
-              .onConflictDoNothing({ target: schema.users.id })
-              .returning();
-            user = inserted[0];
+          // Supabase owns account records. Never create a new account profile
+          // in the content database (Neon), because that profile would not be
+          // included in the Supabase -> Neon identity replication flow.
+          try {
+            const accountDb = this.dbService.getAccountDb();
+            const rows = await accountDb
+              .select()
+              .from(schema.users)
+              .where(eq(schema.users.id, authUser.id))
+              .limit(1);
+            user = rows[0];
+
             if (!user) {
-              const concurrentProfile = await db
+              const inserted = await accountDb
+                .insert(schema.users)
+                .values(profileData)
+                .onConflictDoNothing({ target: schema.users.id })
+                .returning();
+              user = inserted[0] ?? (
+                await accountDb
+                  .select()
+                  .from(schema.users)
+                  .where(eq(schema.users.id, authUser.id))
+                  .limit(1)
+              )[0];
+            }
+          } catch (accountDbError) {
+            this.logger.warn(
+              `Supabase account database profile lookup/provisioning failed: ${accountDbError instanceof Error ? accountDbError.message : 'unknown error'}`,
+            );
+          }
+
+          // If direct PostgreSQL connectivity is unavailable, use the
+          // Supabase service-role REST API over HTTPS to create/read the row.
+          // Insert-only semantics preserve an existing server-assigned role.
+          if (!user && this.supabaseAdmin) {
+            const { error: insertError } = await this.supabaseAdmin
+              .from('users')
+              .insert(profileData);
+            if (insertError && insertError.code !== '23505') {
+              this.logger.warn(`Supabase profile REST insert failed: ${insertError.message}`);
+            }
+            const { data: profile, error: profileError } = await this.supabaseAdmin
+              .from('users')
+              .select('*')
+              .eq('id', authUser.id)
+              .maybeSingle();
+            if (profileError) {
+              this.logger.warn(`Supabase profile REST lookup failed: ${profileError.message}`);
+            } else {
+              user = profile ?? undefined;
+            }
+          }
+
+          // Neon may serve an already-replicated profile during a Supabase
+          // outage, but it is read-only here: it is never a second account
+          // creation authority.
+          if (!user) {
+            const neonDb = this.dbService.getNeonDb();
+            if (neonDb) {
+              const replica = await neonDb
                 .select()
                 .from(schema.users)
                 .where(eq(schema.users.id, authUser.id))
                 .limit(1);
-              user = concurrentProfile[0];
+              user = replica[0];
             }
+          }
+
+          if (!user) {
+            throw new Error('Verified Supabase user has no application profile in Supabase or the Neon replica.');
           }
         }
       } catch (err: any) {

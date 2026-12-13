@@ -43,7 +43,7 @@ FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
-ENV PORT=4000
+ENV PORT=80
 
 # Install production dependencies only
 COPY package.json ./
@@ -56,11 +56,13 @@ COPY --from=backend-builder /workspace/backend/dist ./backend/dist
 # Copy built SPA static files (served by NestJS Express static middleware in production)
 COPY --from=frontend-builder /workspace/app/dist/public ./app/dist/public
 
-# Health check endpoint
+# Health check endpoint; respect the port selected by Vercel.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:4000/api/sync/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider "http://localhost:${PORT:-80}/api/sync/health" || exit 1
 
-EXPOSE 4000
+EXPOSE 80
 
 WORKDIR /app/backend
-CMD ["node", "dist/main.js"]
+# Vercel may provide an empty PORT/NODE_ENV variable. Set safe container defaults
+# before importing Nest so the HTTP listener and environment configuration agree.
+CMD ["node", "-e", "process.env.PORT = process.env.PORT || '80'; process.env.NODE_ENV = process.env.NODE_ENV || 'production'; process.env.VERCEL = ''; require('./dist/main.js')"]

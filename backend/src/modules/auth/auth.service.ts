@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
-import { ConfigService } from '@nestjs/config';
 import * as schema from '@db/schema';
 import { eq } from 'drizzle-orm';
 
@@ -13,53 +12,37 @@ export interface UpdateProfileDto {
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
 
-  constructor(
-    private readonly dbService: DatabaseService,
-    private readonly configService: ConfigService,
-  ) {}
+  constructor(private readonly dbService: DatabaseService) {}
 
   async getMe(user: any) {
-    if (!user) return null;
-    const db = this.dbService.getDb();
-    const rows = await db
-      .select()
-      .from(schema.users)
-      .where(eq(schema.users.id, user.id))
-      .limit(1);
-
-    return rows[0] ?? user;
+    if (!user?.id) return null;
+    try {
+      const rows = await this.dbService.getAccountDb()
+        .select().from(schema.users).where(eq(schema.users.id, user.id)).limit(1);
+      return rows[0] ?? user;
+    } catch (error) {
+      // The auth guard has already verified the Supabase JWT. Neon is only a
+      // profile replica fallback; it is never used to authenticate a request.
+      const neonDb = this.dbService.getNeonDb();
+      if (!neonDb) throw error;
+      this.logger.warn('Supabase profile lookup failed; trying the synchronized Neon profile replica.');
+      const rows = await neonDb.select().from(schema.users).where(eq(schema.users.id, user.id)).limit(1);
+      return rows[0] ?? user;
+    }
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
-    const db = this.dbService.getDb();
-
-    const updateData: Partial<typeof schema.users.$inferInsert> = {
-      updatedAt: new Date(),
-    };
+    const updateData: Partial<typeof schema.users.$inferInsert> = { updatedAt: new Date() };
     if (dto.name !== undefined) updateData.name = dto.name;
     if (dto.avatar !== undefined) updateData.avatar = dto.avatar;
 
-    const updated = await db
+    // Supabase is the account write authority. A failed write is surfaced;
+    // no asynchronous best-effort dual write can create split-brain profiles.
+    const updated = await this.dbService.getAccountDb()
       .update(schema.users)
       .set(updateData)
       .where(eq(schema.users.id, userId))
       .returning();
-
-    // Mirror to secondary database if available
-    const neonDb = this.dbService.getNeonDb();
-    const supabaseDb = this.dbService.getSupabaseDb();
-    const primaryDb = db;
-    const secondaryDb = primaryDb === neonDb ? supabaseDb : neonDb;
-
-    if (secondaryDb && secondaryDb !== primaryDb) {
-      secondaryDb
-        .update(schema.users)
-        .set(updateData)
-        .where(eq(schema.users.id, userId))
-        .catch((err: Error) => {
-          this.logger.warn(`Secondary DB user mirror update failed: ${err.message}`);
-        });
-    }
 
     return updated[0] ?? null;
   }

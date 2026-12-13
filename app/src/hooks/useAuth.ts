@@ -91,6 +91,9 @@ export function useAuth(options?: UseAuthOptions) {
 
   const isLoading = isAuthChecking || (!!session && isDbLoading);
   const isAuthenticated = !!session;
+  // Keep verified database profile state separate from the session-backed
+  // presentation fallback; the fallback is never an authorization profile.
+  const hasProfile = !!dbUser;
 
   const user = useMemo(() => {
     if (dbUser) return dbUser;
@@ -121,6 +124,7 @@ export function useAuth(options?: UseAuthOptions) {
       user,
       session,
       isAuthenticated,
+      hasProfile,
       isLoading,
       error,
       signIn,
@@ -128,6 +132,6 @@ export function useAuth(options?: UseAuthOptions) {
       logout,
       refresh: refetch,
     }),
-    [user, session, isAuthenticated, isLoading, error, signIn, signUp, logout, refetch],
+    [user, session, isAuthenticated, hasProfile, isLoading, error, signIn, signUp, logout, refetch],
   );
 }

@@ -108,12 +108,20 @@ export const devotionals = pgTable(
   {
     id: serial("id").primaryKey(),
     title: varchar("title", { length: 500 }).notNull(),
+    language: varchar("language", { length: 2 }).default("en").notNull(),
     scripture: varchar("scripture", { length: 500 }),
     scriptureText: text("scripture_text"),
     body: text("body").notNull(),
     reflection: text("reflection"),
     prayer: text("prayer"),
+    topic: varchar("topic", { length: 500 }),
+    declarationOfFaith: text("declaration_of_faith"),
+    dailyCapsule: text("daily_capsule"),
+    brothersKeeper: text("brothers_keeper"),
+    dailyBibleReading: text("daily_bible_reading"),
+    otherInfo: text("other_info"),
     author: varchar("author", { length: 255 }),
+    mediaUrl: text("media_url"),
     source: varchar("source", { length: 50 }).default("manual").notNull(), // 'telegram' | 'manual' | 'api'
     telegramMessageId: bigint("telegram_message_id", { mode: "number" }),
     devotionalDate: timestamp("devotional_date", { withTimezone: true }).defaultNow().notNull(),
@@ -123,6 +131,7 @@ export const devotionals = pgTable(
   },
   (table) => [
     index("idx_devotionals_date").on(table.devotionalDate),
+    index("idx_devotionals_language_date").on(table.language, table.devotionalDate),
     index("idx_devotionals_published").on(table.isPublished),
   ]
 );

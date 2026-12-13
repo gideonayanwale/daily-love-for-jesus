@@ -101,7 +101,9 @@ export const appRouter = t.router({
     categories: t.procedure.query(async () => [] as string[]),
   }),
   devotional: t.router({
-    today: t.procedure.query(async () => ({} as any)),
+    today: t.procedure
+      .input(z.object({ language: z.enum(["en", "yo"]).optional() }).optional())
+      .query(async () => ({} as any)),
     byId: t.procedure
       .input(z.object({ id: z.number().optional() }))
       .query(async () => ({} as any)),
@@ -110,10 +112,11 @@ export const appRouter = t.router({
         z.object({
           limit: z.number().optional(),
           offset: z.number().optional(),
+          language: z.enum(["en", "yo"]).optional(),
         }).optional(),
       )
       .query(async () => ({ items: [] as any[], total: 0 })),
-    adminList: t.procedure.input(z.object({ limit: z.number().optional(), offset: z.number().optional() }).optional()).query(async () => ({ items: [] as any[], total: 0 })),
+    adminList: t.procedure.input(z.object({ limit: z.number().optional(), offset: z.number().optional(), language: z.enum(["en", "yo"]).optional() }).optional()).query(async () => ({ items: [] as any[], total: 0 })),
     create: t.procedure.input(z.any()).mutation(async () => ({} as any)),
     update: t.procedure
       .input(z.object({ id: z.number(), data: z.any() }))

@@ -14,6 +14,7 @@ export interface SyncResult {
 @Injectable()
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
+  private running = false;
 
   constructor(private readonly dbService: DatabaseService) {}
 
@@ -21,92 +22,143 @@ export class SyncService {
     return this.dbService.checkHealth();
   }
 
-  async runSync(direction: string = 'all'): Promise<SyncResult[]> {
-    const neonDb = this.dbService.getNeonDb();
-    const supabaseDb = this.dbService.getSupabaseDb();
+  /**
+   * Explicit ownership boundaries:
+   * - Supabase -> Neon: user identity/profile replica (same Supabase UUID).
+   * - Neon -> Supabase: Bible, hymns, and published devotionals for resilient public reading.
+   * Password hashes, tokens, community data, and archive data are never copied.
+   */
+  async runSync(): Promise<SyncResult[]> {
+    if (this.running) {
+      return [{ tableName: 'sync', direction: 'scheduled', rowsSynced: 0, durationMs: 0, errors: ['A synchronization run is already in progress.'] }];
+    }
+    this.running = true;
+    try {
+      const users = await this.syncUsersToNeon();
+      const content = await this.syncPublicContentToSupabase();
+      return [users, ...content];
+    } finally {
+      this.running = false;
+    }
+  }
 
-    if (!neonDb || !supabaseDb) {
-      return [
-        {
-          tableName: 'all',
-          direction,
-          rowsSynced: 0,
-          durationMs: 0,
-          errors: ['Both databases must be configured and connected to perform sync'],
-        },
-      ];
+  private async syncUsersToNeon(): Promise<SyncResult> {
+    const started = Date.now();
+    let rowsSynced = 0;
+    const errors: string[] = [];
+    const source = this.dbService.getSupabaseDb();
+    const target = this.dbService.getNeonDb();
+    if (!source || !target) {
+      return { tableName: 'users', direction: 'supabase→neon', rowsSynced, durationMs: Date.now() - started, errors: ['Both account databases must be configured.'] };
+    }
+    try {
+      const rows = await source.select({
+        id: schema.users.id, email: schema.users.email, name: schema.users.name,
+        avatar: schema.users.avatar, phone: schema.users.phone,
+        whatsappNumber: schema.users.whatsappNumber, role: schema.users.role,
+        createdAt: schema.users.createdAt, updatedAt: schema.users.updatedAt,
+        lastSignInAt: schema.users.lastSignInAt,
+      }).from(schema.users).limit(5000);
+      for (const row of rows) {
+        await target.insert(schema.users).values(row).onConflictDoUpdate({
+          target: schema.users.id,
+          set: {
+            email: row.email, name: row.name, avatar: row.avatar,
+            phone: row.phone, whatsappNumber: row.whatsappNumber, role: row.role,
+            updatedAt: row.updatedAt, lastSignInAt: row.lastSignInAt,
+          },
+        });
+        rowsSynced += 1;
+      }
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'Unknown user synchronization error');
+      this.logger.error('Supabase-to-Neon user replication failed', error instanceof Error ? error.stack : undefined);
+    }
+    return { tableName: 'users', direction: 'supabase→neon', rowsSynced, durationMs: Date.now() - started, errors };
+  }
+
+  private async syncPublicContentToSupabase(): Promise<SyncResult[]> {
+    const source = this.dbService.getNeonDb();
+    const target = this.dbService.getSupabaseDb();
+    if (!source || !target) {
+      return ['bible_books', 'bible_verses', 'hymns', 'devotionals'].map((tableName) => ({
+        tableName, direction: 'neon→supabase', rowsSynced: 0, durationMs: 0,
+        errors: ['Both content databases must be configured.'],
+      }));
     }
 
     const results: SyncResult[] = [];
-    const tables = [
-      { name: 'users', table: schema.users, conflictCol: schema.users.id },
-      { name: 'devotionals', table: schema.devotionals, conflictCol: schema.devotionals.id },
-      { name: 'communities', table: schema.communities, conflictCol: schema.communities.id },
-      { name: 'bible_books', table: schema.bibleBooks, conflictCol: schema.bibleBooks.id },
-      { name: 'hymns', table: schema.hymns, conflictCol: schema.hymns.id },
-    ];
-
-    for (const t of tables) {
-      const start = Date.now();
+    const replicate = async (tableName: string, load: () => Promise<any[]>, write: (batch: any[]) => Promise<void>) => {
+      const started = Date.now();
       let rowsSynced = 0;
       const errors: string[] = [];
-
       try {
-        if (direction === 'all' || direction === 'supabase→neon') {
-          const sourceRows = await supabaseDb.select().from(t.table).limit(500);
-          if (sourceRows.length > 0) {
-            for (const row of sourceRows) {
-              const insertRow = t.name === 'users' ? { ...row, role: 'user' } : row;
-              const updateSet = t.name === 'users'
-                ? {
-                    email: row.email,
-                    name: row.name,
-                    avatar: row.avatar,
-                    lastSignInAt: row.lastSignInAt,
-                    updatedAt: row.updatedAt,
-                  }
-                : { ...row };
-              await neonDb
-                .insert(t.table)
-                .values(insertRow)
-                .onConflictDoUpdate({
-                  target: t.conflictCol,
-                  set: updateSet,
-                });
-              rowsSynced++;
-            }
-          }
+        const rows = await load();
+        for (let offset = 0; offset < rows.length; offset += 500) {
+          const batch = rows.slice(offset, offset + 500);
+          await write(batch);
+          rowsSynced += batch.length;
         }
-
-        if (direction === 'all' || direction === 'neon→supabase') {
-          const sourceRows = await neonDb.select().from(t.table).limit(500);
-          if (sourceRows.length > 0) {
-            for (const row of sourceRows) {
-              await supabaseDb
-                .insert(t.table)
-                .values(row)
-                .onConflictDoUpdate({
-                  target: t.conflictCol,
-                  set: { ...row },
-                });
-              rowsSynced++;
-            }
-          }
+        const sequenceName = ({ bible_books: 'bible_books', bible_verses: 'bible_verses', hymns: 'hymns', devotionals: 'devotionals' } as Record<string, string>)[tableName];
+        if (sequenceName) {
+          await target.execute(sql.raw("SELECT setval(pg_get_serial_sequence('public." + sequenceName + "', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM public." + sequenceName + "), 1), 1), true)"));
         }
-      } catch (err: any) {
-        errors.push(`Sync failed for ${t.name}: ${err.message}`);
-        this.logger.error(`Sync error on table ${t.name}: ${err.message}`);
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : 'Unknown replication error');
+        this.logger.error(`Neon-to-Supabase ${tableName} replication failed`, error instanceof Error ? error.stack : undefined);
       }
+      results.push({ tableName, direction: 'neon→supabase', rowsSynced, durationMs: Date.now() - started, errors });
+    };
 
-      results.push({
-        tableName: t.name,
-        direction,
-        rowsSynced,
-        durationMs: Date.now() - start,
-        errors,
-      });
-    }
-
+    await replicate('bible_books',
+      () => source.select().from(schema.bibleBooks).limit(100),
+      (batch) => target.insert(schema.bibleBooks).values(batch).onConflictDoUpdate({
+        target: schema.bibleBooks.id,
+        set: {
+          bookNumber: sql`excluded.book_number`, name: sql`excluded.name`,
+          shortName: sql`excluded.short_name`, testament: sql`excluded.testament`,
+          genre: sql`excluded.genre`, chapters: sql`excluded.chapters`, order: sql`excluded."order"`,
+        },
+      }));
+    await replicate('bible_verses',
+      () => source.select().from(schema.bibleVerses).limit(50000),
+      (batch) => target.insert(schema.bibleVerses).values(batch).onConflictDoUpdate({
+        target: schema.bibleVerses.id,
+        set: {
+          bookId: sql`excluded.book_id`, bookNumber: sql`excluded.book_number`,
+          chapter: sql`excluded.chapter`, verse: sql`excluded.verse`, text: sql`excluded.text`,
+        },
+      }));
+    await replicate('hymns',
+      () => source.select().from(schema.hymns).limit(10000),
+      (batch) => target.insert(schema.hymns).values(batch).onConflictDoUpdate({
+        target: schema.hymns.id,
+        set: {
+          hymnNumber: sql`excluded.hymn_number`, title: sql`excluded.title`,
+          author: sql`excluded.author`, composer: sql`excluded.composer`,
+          meter: sql`excluded.meter`, key: sql`excluded.key`,
+          stanzas: sql`excluded.stanzas`, chorus: sql`excluded.chorus`,
+          category: sql`excluded.category`,
+        },
+      }));
+    await replicate('devotionals',
+      () => source.select().from(schema.devotionals).limit(5000),
+      (batch) => target.insert(schema.devotionals).values(batch).onConflictDoUpdate({
+        target: schema.devotionals.id,
+        set: {
+          title: sql`excluded.title`, language: sql`excluded.language`, scripture: sql`excluded.scripture`,
+          scriptureText: sql`excluded.scripture_text`, body: sql`excluded.body`,
+          reflection: sql`excluded.reflection`, prayer: sql`excluded.prayer`,
+          topic: sql`excluded.topic`, declarationOfFaith: sql`excluded.declaration_of_faith`,
+          dailyCapsule: sql`excluded.daily_capsule`, brothersKeeper: sql`excluded.brothers_keeper`,
+          dailyBibleReading: sql`excluded.daily_bible_reading`, otherInfo: sql`excluded.other_info`,
+          author: sql`excluded.author`, mediaUrl: sql`excluded.media_url`, source: sql`excluded.source`,
+          devotionalDate: sql`excluded.devotional_date`, isPublished: sql`excluded.is_published`,
+          updatedAt: sql`excluded.updated_at`,
+        },
+      }));
     return results;
   }
+
+
 }

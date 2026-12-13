@@ -10,84 +10,86 @@ const fullSchema = { ...schema, ...relations };
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseService.name);
-  private neonClient: any = null;
+  private neonClient: ReturnType<typeof postgres> | null = null;
   private neonDb: any = null;
-  private supabaseClient: any = null;
+  private supabaseClient: ReturnType<typeof postgres> | null = null;
   private supabaseDb: any = null;
+  private activeContentDb: any = null;
+  private healthTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly configService: ConfigService) {}
 
   onModuleInit() {
     this.initNeon();
     this.initSupabase();
+    this.activeContentDb = this.neonDb ?? this.supabaseDb;
+    void this.checkHealth();
+    this.healthTimer = setInterval(() => { void this.checkHealth(); }, 15000);
   }
 
   onModuleDestroy() {
-    if (this.neonClient) {
-      this.neonClient.end?.().catch(() => {});
-    }
-    if (this.supabaseClient) {
-      this.supabaseClient.end?.().catch(() => {});
-    }
+    if (this.healthTimer) clearInterval(this.healthTimer);
+    if (this.neonClient) void this.neonClient.end().catch(() => undefined);
+    if (this.supabaseClient) void this.supabaseClient.end().catch(() => undefined);
   }
 
   private initNeon() {
-    const neonUrl = this.configService.get<string>('database.neonDatabaseUrl');
-    if (!neonUrl) {
+    const url = this.configService.get<string>('database.neonDatabaseUrl');
+    if (!url) {
       this.logger.warn('NEON_DATABASE_URL not configured');
       return;
     }
-
     try {
-      this.neonClient = postgres(neonUrl, {
-        ssl: 'require',
-        max: 10,
-        idle_timeout: 20,
-        connect_timeout: 10,
-      });
+      this.neonClient = postgres(url, { ssl: 'require', max: 10, idle_timeout: 20, connect_timeout: 10 });
       this.neonDb = drizzle(this.neonClient, { schema: fullSchema });
-      this.logger.log('✅ Neon serverless DB initialized via postgres.js');
-    } catch (err: any) {
-      this.logger.error(`Neon connection error: ${err.message}`);
+      this.logger.log('Neon PostgreSQL client initialized');
+    } catch (error) {
+      this.logger.error('Neon PostgreSQL client initialization failed', error instanceof Error ? error.stack : undefined);
     }
   }
 
   private initSupabase() {
-    const dbUrl = this.configService.get<string>('database.databaseUrl');
-    if (!dbUrl) {
+    const url = this.configService.get<string>('database.databaseUrl');
+    if (!url) {
       this.logger.warn('DATABASE_URL not configured');
       return;
     }
-
     try {
-      const isSupabase = dbUrl.includes('supabase.co') || dbUrl.includes('pooler.supabase.com');
-      this.supabaseClient = postgres(dbUrl, {
-        prepare: false, // Required for Supabase transaction pooler (pgbouncer)
+      const isSupabase = url.includes('supabase.co') || url.includes('pooler.supabase.com');
+      this.supabaseClient = postgres(url, {
+        prepare: false,
         ssl: isSupabase ? 'require' : undefined,
         max: 10,
         idle_timeout: 20,
         connect_timeout: 10,
       });
       this.supabaseDb = drizzle(this.supabaseClient, { schema: fullSchema });
-      this.logger.log('✅ Supabase PostgreSQL DB initialized');
-    } catch (err: any) {
-      this.logger.error(`Supabase connection error: ${err.message}`);
+      this.logger.log('Supabase PostgreSQL client initialized');
+    } catch (error) {
+      this.logger.error('Supabase PostgreSQL client initialization failed', error instanceof Error ? error.stack : undefined);
     }
   }
 
-  getDb(): any {
-    if (this.neonDb) return this.neonDb;
-    if (this.supabaseDb) return this.supabaseDb;
-    throw new ServiceUnavailableException('Application database is not configured or unavailable.');
+  /** Content is Neon-owned. Supabase is used only when Neon is not configured. */
+  getContentDb(): any {
+    const db = this.activeContentDb ?? this.neonDb ?? this.supabaseDb;
+    if (!db) throw new ServiceUnavailableException('No content database is configured.');
+    return db;
   }
 
-  getNeonDb(): any {
-    return this.neonDb;
-  }
-
-  getSupabaseDb(): any {
+  /** Account/profile writes are owned by Supabase PostgreSQL; never silently write them to Neon. */
+  getAccountDb(): any {
+    if (!this.supabaseDb) throw new ServiceUnavailableException('The account database is unavailable.');
     return this.supabaseDb;
   }
+
+  /** @deprecated Use getContentDb() or getAccountDb() to make data ownership explicit. */
+  getDb(): any {
+    return this.getContentDb();
+  }
+
+  getNeonDb(): any { return this.neonDb; }
+  getSupabaseDb(): any { return this.supabaseDb; }
 
   async checkHealth(): Promise<{
     neon: { connected: boolean; latencyMs?: number; error?: string };
@@ -97,32 +99,28 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       neon: { connected: false } as { connected: boolean; latencyMs?: number; error?: string },
       supabase: { connected: false } as { connected: boolean; latencyMs?: number; error?: string },
     };
-
     if (this.neonClient) {
       try {
         const start = Date.now();
         await this.neonClient`SELECT 1`;
         result.neon = { connected: true, latencyMs: Date.now() - start };
-      } catch (err: any) {
-        result.neon = { connected: false, error: err.message };
+      } catch (error: any) {
+        result.neon = { connected: false, error: typeof error?.code === 'string' ? error.code : 'connection_failed' };
       }
-    } else {
-      result.neon = { connected: false, error: 'Not configured' };
-    }
+    } else result.neon = { connected: false, error: 'not_configured' };
 
     if (this.supabaseClient) {
       try {
         const start = Date.now();
         await this.supabaseClient`SELECT 1`;
         result.supabase = { connected: true, latencyMs: Date.now() - start };
-      } catch (err: any) {
-        result.supabase = { connected: false, error: err.message };
+      } catch (error: any) {
+        result.supabase = { connected: false, error: typeof error?.code === 'string' ? error.code : 'connection_failed' };
       }
-    } else {
-      result.supabase = { connected: false, error: 'Not configured' };
-    }
-
+    } else result.supabase = { connected: false, error: 'not_configured' };
+    // Prefer Neon whenever healthy. Fall back to Supabase only for content reads;
+    // account and application writes remain pinned to their owning database.
+    this.activeContentDb = result.neon.connected ? this.neonDb : result.supabase.connected ? this.supabaseDb : null;
     return result;
   }
-
 }
