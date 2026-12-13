@@ -103,24 +103,30 @@ function parsePastedDevotional(raw: string): Partial<DevotionForm> {
     author: 'author', minister: 'author',
   };
   const result: Partial<DevotionForm> = {};
-  const lines = raw.replace(/\\r/g, '').split('\\n');
+  const lines = raw.replace(/\r/g, '').split('\n');
   let current: keyof DevotionForm | null = null;
   const sections: Partial<Record<keyof DevotionForm, string[]>> = {};
   const unlabelled: string[] = [];
   for (const line of lines) {
-    const match = line.match(/^\\s*([^:：]{2,50})\\s*[:：]\\s*(.*)$/);
+    const match = line.match(/^\s*([^:：]{2,50})\s*[:：]\s*(.*)$/);
     const field = match?.[1].trim().toLowerCase();
     const target = field ? aliases[field] : undefined;
-    if (target) { current = target; sections[target] ??= []; if (match?.[2]) sections[target]!.push(match[2]); }
-    else if (current) sections[current]!.push(line);
-    else if (line.trim()) unlabelled.push(line);
+    if (target) {
+      current = target;
+      sections[target] ??= [];
+      if (match?.[2]) sections[target]!.push(match[2]);
+    } else if (current) {
+      sections[current]!.push(line);
+    } else if (line.trim()) {
+      unlabelled.push(line);
+    }
   }
   for (const [field, values] of Object.entries(sections)) {
-    const value = values?.join('\\n').trim();
+    const value = values?.join('\n').trim();
     if (value) (result as Record<string, string>)[field] = value;
   }
   if (!result.title && unlabelled.length) result.title = unlabelled.shift()!.slice(0, 500);
-  if (!result.body) result.body = unlabelled.join('\\n').trim();
+  if (!result.body) result.body = unlabelled.join('\n').trim();
   return result;
 }
 
