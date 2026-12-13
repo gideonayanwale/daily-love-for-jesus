@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Audio } from 'expo-av';
 import {
   View,
   Text,
@@ -8,6 +9,7 @@ import {
   Modal,
   FlatList,
   Share,
+  Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { GlassCard } from '../components/GlassCard';
@@ -27,10 +29,13 @@ import {
   DownloadProgress,
 } from '../lib/mobileBibleStorage';
 import {
-  lookupMobileYorubaAudio,
-  saveYorubaAudioLocal,
-  MobileYorubaAudioInfo,
-} from '../lib/yorubaAudio';
+  lookupMobileDaBibleAudio,
+  downloadMobileDaBibleAudio,
+  deleteMobileDaBibleAudio,
+  MobileDaBibleAudio,
+} from '../lib/dabibleAudio';
+import { fetchDaBibleChapter } from '../lib/dabibleBible';
+import { getOfflineChapter, saveOfflineChapter } from '../lib/mobileBibleStorage';
 
 export function BibleScreen() {
   const navigation = useNavigation<any>();
@@ -46,8 +51,12 @@ export function BibleScreen() {
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
 
   // Yoruba DaBible Audio State
-  const [yorubaAudio, setYorubaAudio] = useState<MobileYorubaAudioInfo | null>(null);
+  const [yorubaAudio, setYorubaAudio] = useState<MobileDaBibleAudio | null>(null);
   const [showYorubaBar, setShowYorubaBar] = useState(false);
+  const [isDownloadingYoruba, setIsDownloadingYoruba] = useState(false);
+  const [isYorubaPlaying, setIsYorubaPlaying] = useState(false);
+  const [audioDownloadProgress, setAudioDownloadProgress] = useState(0);
+  const audioSoundRef = useRef<Audio.Sound | null>(null);
 
   // Audio Narration State
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -76,8 +85,19 @@ export function BibleScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await fetchChapterVerses(translation, selectedBook.id, selectedChapter);
-      setVerses(data);
+      if (translation === 'DABIBLE_YO') {
+        const cached = await getOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter);
+        if (cached?.length) {
+          setVerses(cached);
+        } else {
+          const remote = await fetchDaBibleChapter(selectedBook.name, selectedBook.id, selectedChapter, 'yo');
+          await saveOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter, remote);
+          setVerses(remote);
+        }
+      } else {
+        const data = await fetchChapterVerses(translation, selectedBook.id, selectedChapter);
+        setVerses(data);
+      }
     } catch (err) {
       setError('Unable to load chapter. Please check connection or try another translation.');
     } finally {
@@ -92,9 +112,13 @@ export function BibleScreen() {
     setActiveNarratedVerse(null);
     loadVerses();
     getDownloadedVersions().then(setDownloadedVersions);
-    lookupMobileYorubaAudio(selectedBook.id, selectedChapter).then(setYorubaAudio);
+    lookupMobileDaBibleAudio(selectedBook.id, selectedChapter, selectedBook.name).then(setYorubaAudio);
     return () => {
       mobileNarrator.stop();
+      if (audioSoundRef.current) {
+        void audioSoundRef.current.unloadAsync();
+        audioSoundRef.current = null;
+      }
     };
   }, [selectedBook.id, selectedChapter, translation]);
 
@@ -119,9 +143,63 @@ export function BibleScreen() {
   };
 
   const handleSaveYorubaAudio = async () => {
-    await saveYorubaAudioLocal(selectedBook.id, selectedChapter, 'cached');
-    const updated = await lookupMobileYorubaAudio(selectedBook.id, selectedChapter);
-    setYorubaAudio(updated);
+    if (isDownloadingYoruba) return;
+    setIsDownloadingYoruba(true);
+    setAudioDownloadProgress(0);
+    try {
+      const downloaded = await downloadMobileDaBibleAudio(
+        selectedBook.id,
+        selectedChapter,
+        selectedBook.name,
+        (received, total) => setAudioDownloadProgress(total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0),
+      );
+      setYorubaAudio(downloaded);
+    } catch (error) {
+      Alert.alert('Audio download failed', error instanceof Error ? error.message : 'Unable to download DaBible audio.');
+    } finally {
+      setIsDownloadingYoruba(false);
+    }
+  };
+
+  const handleToggleYorubaPlayback = async () => {
+    try {
+      if (audioSoundRef.current) {
+        const status = await audioSoundRef.current.getStatusAsync();
+        if (status.isLoaded && status.isPlaying) {
+          await audioSoundRef.current.pauseAsync();
+          setIsYorubaPlaying(false);
+          return;
+        }
+        await audioSoundRef.current.playAsync();
+        setIsYorubaPlaying(true);
+        return;
+      }
+      const source = yorubaAudio?.localUri ?? yorubaAudio?.remoteUrl;
+      if (!source) throw new Error('No DaBible audio source is available for this chapter.');
+      const created = await Audio.Sound.createAsync(
+        { uri: source },
+        { shouldPlay: true },
+        (status) => {
+          if (status.isLoaded && status.didJustFinish) setIsYorubaPlaying(false);
+        },
+      );
+      audioSoundRef.current = created.sound;
+      setIsYorubaPlaying(true);
+    } catch (error) {
+      setIsYorubaPlaying(false);
+      Alert.alert('Audio playback failed', error instanceof Error ? error.message : 'Unable to play DaBible audio.');
+    }
+  };
+
+  const handleDeleteYorubaAudio = async () => {
+    if (audioSoundRef.current) {
+      await audioSoundRef.current.stopAsync();
+      await audioSoundRef.current.unloadAsync();
+      audioSoundRef.current = null;
+    }
+    setIsYorubaPlaying(false);
+    await deleteMobileDaBibleAudio(selectedBook.id, selectedChapter);
+    setYorubaAudio(await lookupMobileDaBibleAudio(selectedBook.id, selectedChapter, selectedBook.name));
   };
 
   const handleToggleAudio = () => {
@@ -196,7 +274,7 @@ export function BibleScreen() {
               onPress={() => setIsBookModalVisible(true)}
               className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 active:bg-white/20"
             >
-              <Text className="text-white font-bold text-sm">{selectedBook.name}</Text>
+              <Text className="text-white font-bold text-sm">{selectedBook.name}{translation === 'DABIBLE_YO' ? ' · Yorùbá' : ''}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -246,35 +324,48 @@ export function BibleScreen() {
               )}
             </TouchableOpacity>
 
-            {/* Translation Picker Trigger */}
+            {/* English / Yorùbá Bible language selector */}
+            <View className="flex-row rounded-xl overflow-hidden border border-amber-500/40">
+              <TouchableOpacity onPress={() => setTranslation('KJV')} className={`px-2 py-1.5 ${translation === 'KJV' ? 'bg-amber-500' : 'bg-white/10'}`}>
+                <Text className={`text-xs font-bold ${translation === 'KJV' ? 'text-slate-950' : 'text-white'}`}>English</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setTranslation('DABIBLE_YO')} className={`px-2 py-1.5 ${translation === 'DABIBLE_YO' ? 'bg-amber-500' : 'bg-white/10'}`}>
+                <Text className={`text-xs font-bold ${translation === 'DABIBLE_YO' ? 'text-slate-950' : 'text-white'}`}>Yorùbá</Text>
+              </TouchableOpacity>
+            </View>
             <TouchableOpacity
               onPress={() => setIsTransModalVisible(true)}
               className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 active:bg-amber-500/30"
             >
-              <Text className="text-amber-400 font-bold text-xs">{translation}</Text>
+              <Text className="text-amber-400 font-bold text-xs">{translation === 'DABIBLE_YO' ? 'Yorùbá' : translation}</Text>
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Yoruba DaBible Audio Panel */}
+        {/* DaBible Yoruba audio: remote streaming or a real file in app-private storage */}
         {showYorubaBar && (
-          <View className="mt-2.5 pt-2 border-t border-amber-500/30 bg-amber-500/10 -mx-4 px-4 py-2 flex-row items-center justify-between">
-            <View>
-              <Text className="text-amber-300 font-bold text-xs">
-                Bibeli Mímọ́ (Yorùbá) — Orí {selectedChapter}
-              </Text>
-              <Text className="text-white/60 text-[10px]">
-                {yorubaAudio?.isDownloaded ? '✓ Saved on Local Storage' : 'Streaming from DaBible'}
-              </Text>
+          <View className="mt-2.5 pt-2 border-t border-amber-500/30 bg-amber-500/10 -mx-4 px-4 py-2 gap-2">
+            <View className="flex-row items-center justify-between">
+              <View className="flex-1 pr-2">
+                <Text className="text-amber-300 font-bold text-xs">Bibeli Mímọ́ — {selectedBook.name} {selectedChapter}</Text>
+                <Text className="text-white/60 text-[10px]">
+                  {isDownloadingYoruba ? `Downloading${audioDownloadProgress ? ` — ${audioDownloadProgress}%` : '…'}` : yorubaAudio?.isDownloaded ? `Downloaded on this device · ${Math.max(1, Math.round((yorubaAudio.sizeBytes ?? 0) / 1024))} KB` : 'Streaming directly from DaBible'}
+                </Text>
+              </View>
+              <View className="flex-row items-center gap-2">
+                <TouchableOpacity onPress={handleToggleYorubaPlayback} disabled={!yorubaAudio} className="px-3 py-1.5 rounded-lg bg-amber-500 disabled:opacity-40">
+                  <Text className="text-slate-950 text-[11px] font-bold">{isYorubaPlaying ? 'Pause' : 'Play'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={handleSaveYorubaAudio} disabled={isDownloadingYoruba || !!yorubaAudio?.isDownloaded} className="px-2.5 py-1.5 rounded-lg bg-white/15 border border-white/20 disabled:opacity-40">
+                  <Text className="text-white text-[11px] font-semibold">{isDownloadingYoruba ? 'Downloading…' : yorubaAudio?.isDownloaded ? 'Saved' : '↓ Download'}</Text>
+                </TouchableOpacity>
+                {yorubaAudio?.isDownloaded && (
+                  <TouchableOpacity onPress={handleDeleteYorubaAudio} className="px-2 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/30">
+                    <Text className="text-rose-300 text-[11px] font-semibold">Delete</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
-            <TouchableOpacity
-              onPress={handleSaveYorubaAudio}
-              className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/20"
-            >
-              <Text className="text-white text-[11px] font-semibold">
-                {yorubaAudio?.isDownloaded ? '✓ Saved' : '↓ Save Offline'}
-              </Text>
-            </TouchableOpacity>
           </View>
         )}
 
