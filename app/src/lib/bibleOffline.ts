@@ -159,6 +159,21 @@ export async function getOfflineChapter(
 }
 
 /**
+ * Delete one cached chapter without affecting other chapters or translations.
+ */
+export async function deleteOfflineChapter(translation: string, bookNumber: number, chapter: number): Promise<void> {
+  const db = await openDB();
+  const key = `${translation.toUpperCase()}:${bookNumber}:${chapter}`;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(CHAPTERS_STORE, "readwrite");
+    tx.objectStore(CHAPTERS_STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Offline chapter deletion aborted"));
+  });
+}
+
+/**
  * Mark a translation as downloaded
  */
 export async function markTranslationDownloaded(
