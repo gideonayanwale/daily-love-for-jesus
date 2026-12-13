@@ -81,6 +81,8 @@ export async function isChapterDownloaded(
 export async function deleteOfflineChapter(translation: string, bookNumber: number, chapter: number): Promise<void> {
   const key = makeChapterKey(translation, bookNumber, chapter);
   await AsyncStorage.removeItem(key);
+  // A translation is no longer a complete offline copy after one chapter is removed.
+  await AsyncStorage.removeItem(makeMetaKey(translation));
 }
 
 /**
