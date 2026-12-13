@@ -63,8 +63,8 @@ export default function BibleReader() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, isAuthenticated, session } = useAuth();
-  const bNum = parseInt(bookNumber ?? "1");
-  const chNum = parseInt(chapter ?? "1");
+  const bNum = Number(bookNumber ?? "1");
+  const chNum = Number(chapter ?? "1");
   const groupIdValue = Number(searchParams.get("groupId"));
   const assignmentIdValue = Number(searchParams.get("assignmentId"));
   const readingGroupId = Number.isSafeInteger(groupIdValue) && groupIdValue > 0 ? groupIdValue : undefined;
@@ -148,12 +148,27 @@ export default function BibleReader() {
   }, [translation]);
 
   // Load Book metadata
-  const { data: book } = trpc.bible.bookById.useQuery({
+  const { data: book, isLoading: isBookLoading, isError: isBookError } = trpc.bible.bookById.useQuery({
     id: bNum,
   });
 
   // The URL param holds the book PK (id). Once loaded, use the actual bookNumber
   // field for chapter/verse queries which are keyed on the sequential book number.
+  useEffect(() => {
+    if (!Number.isSafeInteger(bNum) || bNum < 1 || bNum > 66 ||
+        !Number.isSafeInteger(chNum) || chNum < 1 || chNum > 150) {
+      navigate('/bible', { replace: true });
+      return;
+    }
+    if (!isBookLoading && (isBookError || !book)) {
+      navigate('/bible', { replace: true });
+      return;
+    }
+    if (!isBookLoading && book && chNum > book.chapters) {
+      navigate(`/bible/${bNum}`, { replace: true });
+    }
+  }, [bNum, chNum, isBookLoading, isBookError, book, navigate]);
+
   const bookNum = book?.bookNumber ?? bNum;
 
   // Load chapters for book
