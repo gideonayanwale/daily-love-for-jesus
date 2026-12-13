@@ -27,7 +27,8 @@ import { mobileNarrator } from '../lib/mobileAudio';
 import {
   downloadWholeVersion,
   getDownloadedVersions,
-  isVersionDownloaded,
+  isChapterDownloaded,
+  deleteOfflineChapter,
   DownloadProgress,
 } from '../lib/mobileBibleStorage';
 import {
@@ -46,6 +47,7 @@ export function BibleScreen() {
   const [verses, setVerses] = useState<MobileVerse[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [isCurrentChapterSaved, setIsCurrentChapterSaved] = useState(false);
 
   // Offline Translations Storage State
   const [downloadedVersions, setDownloadedVersions] = useState<string[]>([]);
@@ -93,9 +95,11 @@ export function BibleScreen() {
   const loadVerses = async () => {
     setIsLoading(true);
     setError(null);
+    setIsCurrentChapterSaved(false);
     try {
       const data = await fetchChapterVerses(translation, selectedBook.id, selectedChapter);
       setVerses(data);
+      setIsCurrentChapterSaved(await isChapterDownloaded(translation, selectedBook.id, selectedChapter));
     } catch (err) {
       setError('Unable to load chapter. Please check connection or try another translation.');
     } finally {
@@ -119,6 +123,16 @@ export function BibleScreen() {
       }
     };
   }, [selectedBook.id, selectedChapter, translation]);
+
+  const handleDeleteCurrentChapter = async () => {
+    try {
+      await deleteOfflineChapter(translation, selectedBook.id, selectedChapter);
+      setIsCurrentChapterSaved(false);
+      Alert.alert('Offline chapter removed', `${selectedBook.name} ${selectedChapter} was removed from this device.`);
+    } catch {
+      Alert.alert('Unable to remove chapter', 'Please try again.');
+    }
+  };
 
   const handleDownloadTranslation = async (transCode: string) => {
     if (downloadProgress && downloadProgress.status === 'downloading') return;
@@ -405,6 +419,11 @@ export function BibleScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+        {isCurrentChapterSaved && (
+          <TouchableOpacity onPress={handleDeleteCurrentChapter} className="mt-2 self-end px-2 py-1">
+            <Text className="text-[10px] text-rose-300 font-semibold">Remove this chapter from offline storage</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Scripture Verses View */}
