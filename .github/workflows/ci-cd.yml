@@ -83,6 +83,10 @@ jobs:
 
       - name: Install Backend Dependencies
         run: npm --prefix backend ci --legacy-peer-deps
+      - name: Backend Unit Tests
+        run: npm --prefix backend run test:unit
+      - name: Backend TypeScript Type-Check
+        run: npm --prefix backend run test:types
 
       - name: Block high and critical dependency vulnerabilities
         run: |
