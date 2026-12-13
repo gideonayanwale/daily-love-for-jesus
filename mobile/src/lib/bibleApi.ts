@@ -42,7 +42,7 @@ export const POPULAR_TRANSLATIONS: MobileTranslation[] = [
 ];
 
 export async function fetchAvailableTranslations(): Promise<MobileTranslation[]> {
-  const backendUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\\/$/, '');
+  const backendUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
   try {
     const response = await fetch(`${backendUrl}/api/bible/translations`, { headers: { Accept: 'application/json' } });
     if (!response.ok) return POPULAR_TRANSLATIONS;
