@@ -97,6 +97,16 @@ export function HymnsScreen() {
       ) : (
         /* Hymns Catalog List */
         <View className="flex-1 p-4">
+          {/* Bilingual hymnal placeholder — catalogue will be populated later. */}
+          <View className="mb-3 rounded-2xl border border-dashed border-amber-400/50 bg-amber-500/10 p-4 flex-row items-start">
+            <View className="w-9 h-9 rounded-xl bg-amber-500/20 items-center justify-center mr-3"><Text className="text-amber-300 font-bold">Aa</Text></View>
+            <View className="flex-1">
+              <Text className="text-white font-bold text-sm">Bilingual Hymnal</Text>
+              <Text className="text-white/60 text-xs mt-1">English and Yorùbá hymns in one catalogue. Coming soon.</Text>
+              <Text className="text-amber-300 text-[10px] font-semibold mt-2">COMING SOON</Text>
+            </View>
+          </View>
+
           {/* Search Box */}
           <TextInput
             placeholder="Search by title, lyrics, or hymn number..."
