@@ -180,7 +180,7 @@ export default function Login() {
   const strength = getStrength(password);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-amber-50/50 via-white to-amber-50/30 flex flex-col justify-center items-center px-4 py-12">
+    <main className="relative z-10 isolate min-h-screen bg-gradient-to-b from-amber-50/50 via-white to-amber-50/30 flex flex-col justify-center items-center px-4 py-12">
       {/* Brand Header */}
       <div className="text-center mb-6 space-y-2 max-w-sm">
         <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-400 text-white shadow-lg shadow-amber-500/25 mb-1">
@@ -207,11 +207,15 @@ export default function Login() {
           </CardDescription>
 
           {/* Toggle Tab */}
-          <div className="flex bg-amber-50/80 p-1 rounded-xl mt-3 border border-amber-100">
+          <div role="tablist" aria-label="Choose sign in or sign up" className="relative z-10 flex w-full bg-amber-50/80 p-1 rounded-xl mt-3 border border-amber-100">
             <button
+              id="sign-in-tab"
               type="button"
+              role="tab"
+              aria-selected={!isSignUp}
+              aria-controls="auth-form-panel"
               onClick={() => { setIsSignUp(false); setEmailError(""); setNameError(""); setPasswordError(""); }}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+              className={`relative z-10 min-h-11 flex-1 touch-manipulation cursor-pointer select-none py-2.5 text-sm font-semibold rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2 ${
                 !isSignUp
                   ? "bg-white text-amber-900 shadow-sm"
                   : "text-gray-500 hover:text-gray-900"
@@ -220,9 +224,13 @@ export default function Login() {
               Sign In
             </button>
             <button
+              id="sign-up-tab"
               type="button"
+              role="tab"
+              aria-selected={isSignUp}
+              aria-controls="auth-form-panel"
               onClick={() => { setIsSignUp(true); setEmailError(""); setNameError(""); setPasswordError(""); }}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+              className={`relative z-10 min-h-11 flex-1 touch-manipulation cursor-pointer select-none py-2.5 text-sm font-semibold rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2 ${
                 isSignUp
                   ? "bg-white text-amber-900 shadow-sm"
                   : "text-gray-500 hover:text-gray-900"
@@ -234,7 +242,7 @@ export default function Login() {
         </CardHeader>
 
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+          <form id="auth-form-panel" role="tabpanel" aria-labelledby={isSignUp ? "sign-up-tab" : "sign-in-tab"} onSubmit={handleSubmit} className="space-y-3.5" noValidate>
             {isSignUp && (
               <div className="space-y-1.5">
                 <Label htmlFor="name" className="text-xs font-medium text-gray-700">
@@ -370,6 +378,6 @@ export default function Login() {
       <footer className="mt-8 text-center text-xs text-gray-400">
         Powered by ForLove Media &bull; Supabase Auth &bull; Free &amp; Open
       </footer>
-    </div>
+    </main>
   );
 }
