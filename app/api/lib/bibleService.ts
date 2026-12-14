@@ -3,6 +3,13 @@ export interface BibleTranslationInfo {
   fullName: string;
   language: string;
   isPopular?: boolean;
+  code?: string;
+  deliveryMode?: "local" | "external" | "provider";
+  externalUrl?: string | null;
+  license?: string | null;
+  publisher?: string | null;
+  publicationYear?: number | null;
+  attribution?: string | null;
 }
 
 export interface VerseResult {
