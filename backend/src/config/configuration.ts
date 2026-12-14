@@ -12,6 +12,7 @@ export interface AppConfig {
     neonDatabaseUrl: string;
   };
   security: {
+    adminUserId: string;
     appId: string;
     appSecret: string;
   };
@@ -48,6 +49,7 @@ export default (): AppConfig => ({
     neonDatabaseUrl: process.env.NEON_DATABASE_URL || '',
   },
   security: {
+    adminUserId: process.env.ADMIN_USER_ID || '',
     appId: process.env.APP_ID || 'daily-love-app',
     appSecret: process.env.APP_SECRET || '',
   },

@@ -17,6 +17,7 @@ export interface TrpcContext {
   req: any;
   res: any;
   user?: any;
+  isSuperAdmin?: boolean;
   authError?: boolean;
 }
 
@@ -47,7 +48,7 @@ const requireAuth = t.middleware(async (opts) => {
 export const protectedProcedure = t.procedure.use(requireAuth);
 
 const requireAdminRole = t.middleware(async ({ ctx, next }) => {
-  if (!ctx.user || !['admin', 'elevated_admin', 'superadmin'].includes(ctx.user.role)) {
+  if (!ctx.user || (!ctx.isSuperAdmin && ctx.user.role !== 'elevated_admin')) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Administrator access required' });
   }
   return next({ ctx: { ...ctx, user: ctx.user } });
@@ -55,7 +56,7 @@ const requireAdminRole = t.middleware(async ({ ctx, next }) => {
 const adminProcedure = protectedProcedure.use(requireAdminRole);
 
 const requireStrictAdminRole = t.middleware(async ({ ctx, next }) => {
-  if (!ctx.user || !['admin', 'superadmin'].includes(ctx.user.role)) {
+  if (!ctx.user || !ctx.isSuperAdmin) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Platform administrator access required' });
   }
   return next({ ctx: { ...ctx, user: ctx.user } });

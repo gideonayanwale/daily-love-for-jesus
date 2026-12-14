@@ -34,13 +34,10 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('User is not authenticated');
     }
 
-    // Global admin has all privileges
-    if (user.role === 'admin' || user.role === 'superadmin') {
-      return true;
-    }
-
-    // Check system roles
-    const hasRole = requiredRoles.includes(user.role);
+    // Global authority comes only from the verified Supabase JWT subject.
+    if (request.isSuperAdmin === true && (requiredRoles.includes('superadmin') || requiredRoles.includes('admin'))) return true;
+    // Legacy profile values admin/superadmin never grant authority.
+    const hasRole = !['admin', 'superadmin'].includes(user.role) && requiredRoles.includes(user.role);
     if (!hasRole) {
       throw new ForbiddenException(`Requires one of roles: [${requiredRoles.join(', ')}]`);
     }

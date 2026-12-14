@@ -42,6 +42,7 @@ const makeContext = (authorization?: string) =>
 describe("authenticated profile provisioning", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it("creates a least-privileged profile for a valid first-time signup", async () => {
@@ -81,6 +82,36 @@ describe("authenticated profile provisioning", () => {
 
     expect(context.user?.role).toBe("elevated_admin");
     expect(upsertUserMock).not.toHaveBeenCalled();
+  });
+
+  it("derives Super Admin status only from the verified Supabase subject and server env", async () => {
+    const profile = makeProfile("user");
+    vi.stubEnv("ADMIN_USER_ID", profile.id);
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: { full_name: profile.name, role: "superadmin", isSuperAdmin: true },
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+
+    const context = await makeContext("Bearer valid-access-token");
+
+    expect(context.isSuperAdmin).toBe(true);
+    expect(context.user?.role).toBe("user");
+  });
+
+  it("does not grant Super Admin from profile or user metadata without ADMIN_USER_ID", async () => {
+    const profile = makeProfile("superadmin");
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: { role: "superadmin", isSuperAdmin: true },
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+
+    const context = await makeContext("Bearer valid-access-token");
+
+    expect(context.isSuperAdmin).toBe(false);
   });
 
   it("rejects a supplied invalid token instead of treating it as a guest", async () => {

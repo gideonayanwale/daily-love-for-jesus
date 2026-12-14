@@ -6,12 +6,13 @@ import {
   Body,
   UseGuards,
   Res,
+  Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService, type UpdateProfileDto } from './auth.service';
 import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import * as cookie from 'cookie';
 
 @ApiTags('Auth')
@@ -24,8 +25,9 @@ export class AuthController {
   @Get('me')
   @ApiOperation({ summary: 'Get currently authenticated user' })
   @ApiResponse({ status: 200, description: 'User profile retrieved successfully' })
-  async getMe(@CurrentUser() user: any) {
-    return this.authService.getMe(user);
+  async getMe(@CurrentUser() user: any, @Req() request: Request) {
+    const profile = await this.authService.getMe(user);
+    return { ...profile, isSuperAdmin: (request as Request & { isSuperAdmin?: boolean }).isSuperAdmin === true };
   }
 
   @Patch('profile')

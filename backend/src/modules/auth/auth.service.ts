@@ -27,7 +27,7 @@ export class AuthService {
       if (!neonDb) throw error;
       this.logger.warn('Supabase profile lookup failed; trying the synchronized Neon profile replica.');
       const rows = await neonDb.select().from(schema.users).where(eq(schema.users.id, user.id)).limit(1);
-      return rows[0] ?? user;
+      return rows[0] ? { ...rows[0], role: 'user' } : { ...user, role: 'user' };
     }
   }
 
