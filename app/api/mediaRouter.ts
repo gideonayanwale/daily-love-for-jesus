@@ -80,6 +80,127 @@ export const mediaRouter = createRouter({
     }),
 
   /**
+   * List assets in the connected Cloudinary product environment.
+   * Audio files are Cloudinary "video" resources; filter by known audio formats.
+   * Credentials remain server-side and are never returned to the client.
+   */
+  listCloudinaryAssets: adminQuery
+    .input(
+      z.object({
+        resourceType: z.enum(["image", "video", "raw"]).default("video"),
+        mediaKind: z.enum(["all", "audio", "video"]).default("all"),
+        prefix: z.string().max(200).regex(/^[a-zA-Z0-9/_-]*$/).refine((value) => !value.includes(".."), "Invalid asset prefix").optional(),
+        nextCursor: z.string().max(2000).optional(),
+        maxResults: z.number().int().min(1).max(100).default(50),
+      }),
+    )
+    .query(async ({ input }) => {
+      if (!env.cloudinaryCloudName || !env.cloudinaryApiKey || !env.cloudinaryApiSecret) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Cloudinary is not connected to this deployment. Connect the Cloudinary account in Vercel first.",
+        });
+      }
+
+      const endpoint = new URL(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(env.cloudinaryCloudName)}/resources/${input.resourceType}/upload`,
+      );
+      endpoint.searchParams.set("max_results", String(input.maxResults));
+      endpoint.searchParams.set("direction", "desc");
+      endpoint.searchParams.set("tags", "true");
+      if (input.prefix) endpoint.searchParams.set("prefix", input.prefix);
+      if (input.nextCursor) endpoint.searchParams.set("next_cursor", input.nextCursor);
+
+      const authorization = Buffer
+        .from(`${env.cloudinaryApiKey}:${env.cloudinaryApiSecret}`)
+        .toString("base64");
+
+      try {
+        const response = await fetch(endpoint, {
+          method: "GET",
+          headers: {
+            Authorization: `Basic ${authorization}`,
+            Accept: "application/json",
+          },
+          cache: "no-store",
+        });
+
+        if (response.status === 401 || response.status === 403) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "Cloudinary rejected the configured credentials or their asset-listing permissions.",
+          });
+        }
+        if (!response.ok) {
+          throw new TRPCError({
+            code: "BAD_GATEWAY",
+            message: `Cloudinary asset listing failed (HTTP ${response.status}).`,
+          });
+        }
+
+        const payload = await response.json() as {
+          resources?: Array<{
+            asset_id?: string;
+            public_id?: string;
+            display_name?: string;
+            resource_type?: string;
+            format?: string;
+            bytes?: number;
+            created_at?: string;
+            secure_url?: string;
+            folder?: string;
+            tags?: string[];
+            duration?: number;
+            original_filename?: string;
+          }>;
+          next_cursor?: string;
+          total_count?: number;
+        };
+
+        const audioFormats = new Set([
+          "aac", "aif", "aiff", "flac", "m4a", "m4b", "mp3", "oga", "ogg", "opus", "wav", "wma",
+        ]);
+        const assets = (payload.resources ?? [])
+          .filter((asset) => {
+            if (input.resourceType !== "video" || input.mediaKind === "all") return true;
+            const isAudio = audioFormats.has((asset.format ?? "").toLowerCase());
+            return input.mediaKind === "audio" ? isAudio : !isAudio;
+          })
+          .map((asset) => ({
+            assetId: asset.asset_id ?? null,
+            publicId: asset.public_id ?? "",
+            displayName: asset.display_name ?? asset.original_filename ?? asset.public_id ?? "Untitled asset",
+            resourceType: asset.resource_type ?? input.resourceType,
+            format: asset.format ?? "",
+            sizeBytes: asset.bytes ?? 0,
+            createdAt: asset.created_at ?? null,
+            secureUrl: asset.secure_url ?? null,
+            folder: asset.folder ?? null,
+            tags: asset.tags ?? [],
+            durationSeconds: asset.duration ?? null,
+            mediaKind: input.resourceType === "video"
+              ? (audioFormats.has((asset.format ?? "").toLowerCase()) ? "audio" : "video")
+              : input.resourceType,
+          }));
+
+        return {
+          assets,
+          nextCursor: payload.next_cursor ?? null,
+          totalCount: payload.total_count ?? null,
+          resourceType: input.resourceType,
+          mediaKind: input.mediaKind,
+        };
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        console.error("[mediaRouter] Cloudinary listing failed:", error);
+        throw new TRPCError({
+          code: "BAD_GATEWAY",
+          message: "Unable to retrieve assets from Cloudinary. Check the Vercel integration and try again.",
+        });
+      }
+    }),
+
+  /**
    * Archive a Cloudinary asset to Supabase Storage and log the upload.
    * Returns the Supabase storage URL.
    */
