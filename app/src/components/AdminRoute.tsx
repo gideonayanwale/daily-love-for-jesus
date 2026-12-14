@@ -1,15 +1,14 @@
 import { Navigate } from 'react-router';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { canAccessAdminRoute } from './adminRouteAccess';
 
 interface AdminRouteProps {
   children: React.ReactNode;
 }
 
-const ADMIN_ROLES = ['admin', 'elevated_admin', 'superadmin'];
-
 export default function AdminRoute({ children }: AdminRouteProps) {
-  const { user, isAuthenticated, hasProfile, isLoading, error } = useAuth();
+  const { user, isAuthenticated, hasProfile, isSuperAdmin, isLoading, error } = useAuth();
 
   if (isLoading) {
     return (
@@ -19,9 +18,7 @@ export default function AdminRoute({ children }: AdminRouteProps) {
     );
   }
 
-  // Role authorization requires a verified application profile, not the
-  // presentation-only user fallback created from a Supabase session.
-  if (!isAuthenticated || !hasProfile || error || !user || !ADMIN_ROLES.includes(user.role)) {
+  if (!canAccessAdminRoute({ isAuthenticated, hasProfile, isSuperAdmin, hasError: !!error, role: user?.role })) {
     return <Navigate to="/" replace />;
   }
 
