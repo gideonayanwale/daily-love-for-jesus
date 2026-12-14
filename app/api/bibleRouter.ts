@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createRouter, publicQuery } from "./middleware";
 import { getDb } from "./queries/connection";
-import { bibleBooks, bibleVerses } from "@db/schema";
+import { bibleBooks, bibleVerses, bibleTranslations } from "@db/schema";
 import { eq, and, sql, like } from "drizzle-orm";
 import { bibleService, POPULAR_TRANSLATIONS } from "./lib/bibleService";
 
@@ -9,14 +9,61 @@ export const bibleRouter = createRouter({
   translations: publicQuery.query(async () => {
     try {
       const list = await bibleService.getTranslations();
-      return list;
+      const db = await getDb();
+      const catalog = await db
+        .select()
+        .from(bibleTranslations)
+        .where(eq(bibleTranslations.isActive, true))
+        .orderBy(bibleTranslations.sortOrder);
+      const merged = new Map(list.map((item) => [item.shortName.toUpperCase(), item]));
+      for (const row of catalog) {
+        merged.set(row.code.toUpperCase(), {
+          code: row.code,
+          shortName: row.shortName,
+          fullName: row.fullName,
+          language: row.language,
+          isPopular: row.isPopular,
+          deliveryMode: row.deliveryMode,
+          externalUrl: row.externalUrl,
+          license: row.license,
+          publisher: row.publisher,
+          publicationYear: row.publicationYear,
+          attribution: row.attribution,
+        });
+      }
+      return [...merged.values()];
     } catch {
       return POPULAR_TRANSLATIONS;
     }
   }),
 
-  popularTranslations: publicQuery.query(() => {
-    return POPULAR_TRANSLATIONS;
+  popularTranslations: publicQuery.query(async () => {
+    try {
+      const db = await getDb();
+      const catalog = await db
+        .select()
+        .from(bibleTranslations)
+        .where(and(eq(bibleTranslations.isActive, true), eq(bibleTranslations.isPopular, true)))
+        .orderBy(bibleTranslations.sortOrder);
+      return [
+        ...catalog.map((row) => ({
+          code: row.code,
+          shortName: row.shortName,
+          fullName: row.fullName,
+          language: row.language,
+          isPopular: row.isPopular,
+          deliveryMode: row.deliveryMode,
+          externalUrl: row.externalUrl,
+          license: row.license,
+          publisher: row.publisher,
+          publicationYear: row.publicationYear,
+          attribution: row.attribution,
+        })),
+        ...POPULAR_TRANSLATIONS,
+      ];
+    } catch {
+      return POPULAR_TRANSLATIONS;
+    }
   }),
 
   books: publicQuery.query(async () => {
@@ -81,33 +128,35 @@ export const bibleRouter = createRouter({
     .query(async ({ input }) => {
       const translation = (input.translation || "KJV").toUpperCase();
 
-      // If translation is KJV, try querying local DB first
-      if (translation === "KJV") {
-        try {
-          const db = await getDb();
-          const rows = await db
-            .select()
-            .from(bibleVerses)
-            .where(
-              and(
-                eq(bibleVerses.bookNumber, input.bookNumber),
-                eq(bibleVerses.chapter, input.chapter)
-              )
-            )
-            .orderBy(bibleVerses.verse);
-
-          if (rows && rows.length > 0) {
-            return rows.map((r) => ({
-              ...r,
-              translation: "KJV",
-            }));
-          }
-        } catch {
-          // If local DB is not accessible or empty, fall back to online service
-        }
+      // Prefer the seeded local database for every imported translation.
+      try {
+        const db = await getDb();
+        const rows = await db
+          .select()
+          .from(bibleVerses)
+          .where(and(
+            eq(bibleVerses.translation, translation),
+            eq(bibleVerses.bookNumber, input.bookNumber),
+            eq(bibleVerses.chapter, input.chapter),
+          ))
+          .orderBy(bibleVerses.verse);
+        if (rows.length > 0) return rows;
+      } catch {
+        // Keep the existing remote translation fallback when local storage is unavailable.
       }
 
-      // Fetch from multi-version Bible service (Bolls Life API)
+      const catalogEntry = await (async () => {
+        try {
+          const db = await getDb();
+          return await db.select().from(bibleTranslations)
+            .where(eq(bibleTranslations.code, translation)).then((rows) => rows[0] ?? null);
+        } catch {
+          return null;
+        }
+      })();
+      if (catalogEntry?.deliveryMode === "local") {
+        throw new Error(`Translation ${translation} is registered for local reading but has not been seeded yet.`);
+      }
       return bibleService.getChapter(translation, input.bookNumber, input.chapter);
     }),
 
@@ -123,27 +172,21 @@ export const bibleRouter = createRouter({
     .query(async ({ input }) => {
       const translation = (input.translation || "KJV").toUpperCase();
 
-      if (translation === "KJV") {
-        try {
-          const db = await getDb();
-          const row = await db
-            .select()
-            .from(bibleVerses)
-            .where(
-              and(
-                eq(bibleVerses.bookNumber, input.bookNumber),
-                eq(bibleVerses.chapter, input.chapter),
-                eq(bibleVerses.verse, input.verse)
-              )
-            )
-            .then((rows) => rows[0] ?? null);
-
-          if (row) {
-            return { ...row, translation: "KJV" };
-          }
-        } catch {
-          // Fall back
-        }
+      try {
+        const db = await getDb();
+        const row = await db
+          .select()
+          .from(bibleVerses)
+          .where(and(
+            eq(bibleVerses.translation, translation),
+            eq(bibleVerses.bookNumber, input.bookNumber),
+            eq(bibleVerses.chapter, input.chapter),
+            eq(bibleVerses.verse, input.verse),
+          ))
+          .then((rows) => rows[0] ?? null);
+        if (row) return row;
+      } catch {
+        // Fall back to the configured online provider.
       }
 
       const chapterVerses = await bibleService.getChapter(
@@ -182,27 +225,27 @@ export const bibleRouter = createRouter({
     .query(async ({ input }) => {
       const translation = (input.translation || "KJV").toUpperCase();
 
-      if (translation === "KJV") {
-        try {
-          const db = await getDb();
-          const dbResults = await db
-            .select({
-              id: bibleVerses.id,
-              bookNumber: bibleVerses.bookNumber,
-              chapter: bibleVerses.chapter,
-              verse: bibleVerses.verse,
-              text: bibleVerses.text,
-            })
-            .from(bibleVerses)
-            .where(like(bibleVerses.text, `%${input.query}%`))
-            .limit(50);
-
-          if (dbResults && dbResults.length > 0) {
-            return dbResults.map((r) => ({ ...r, translation: "KJV" }));
-          }
-        } catch {
-          // Fall back
+      try {
+        const db = await getDb();
+        const dbResults = await db
+          .select({
+            id: bibleVerses.id,
+            bookNumber: bibleVerses.bookNumber,
+            chapter: bibleVerses.chapter,
+            verse: bibleVerses.verse,
+            text: bibleVerses.text,
+          })
+          .from(bibleVerses)
+          .where(and(
+            eq(bibleVerses.translation, translation),
+            like(bibleVerses.text, `%${input.query}%`),
+          ))
+          .limit(50);
+        if (dbResults.length > 0) {
+          return dbResults.map((row) => ({ ...row, translation }));
         }
+      } catch {
+        // Fall back to the configured online provider.
       }
 
       return bibleService.search(translation, input.query);
@@ -218,10 +261,12 @@ export const bibleRouter = createRouter({
     )
     .query(async ({ input }) => {
       const db = await getDb();
+      const translation = (input?.translation ?? "KJV").toUpperCase();
       try {
         const result = await db
           .select()
           .from(bibleVerses)
+          .where(eq(bibleVerses.translation, translation))
           .orderBy(sql`RANDOM()`)
           .limit(1);
 
@@ -232,7 +277,7 @@ export const bibleRouter = createRouter({
           return {
             ...result[0],
             bookName: book?.name ?? "",
-            translation: "KJV",
+            translation,
           };
         }
       } catch {
@@ -240,7 +285,7 @@ export const bibleRouter = createRouter({
       }
 
       // Default inspirational fallback: John 3:16 in requested translation
-      const trans = input?.translation ?? "KJV";
+      const trans = translation;
       const verses = await bibleService.getChapter(trans, 43, 3);
       const j16 = verses.find((v) => v.verse === 16);
       return {
