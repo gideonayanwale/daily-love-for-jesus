@@ -7,7 +7,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { Search, Globe, Check, Download, Trash2, Loader2 } from "lucide-react";
+import { Search, Globe, Check, Download, Trash2, Loader2, ExternalLink } from "lucide-react";
 import {
   getDownloadedTranslations,
   isTranslationDownloaded,
@@ -30,7 +30,7 @@ export function TranslationSelectorModal({
   onStartDownload,
 }: TranslationSelectorModalProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<"popular" | "en" | "es" | "fr" | "all">("popular");
+  const [activeTab, setActiveTab] = useState<"popular" | "en" | "yo" | "es" | "fr" | "all">("popular");
   const [downloadedSet, setDownloadedSet] = useState<Set<string>>(new Set());
 
   const { data: allTranslations, isLoading } = trpc.bible.translations.useQuery(undefined, {
@@ -67,6 +67,7 @@ export function TranslationSelectorModal({
 
     if (activeTab === "popular") return !!t.isPopular;
     if (activeTab === "en") return t.language.toLowerCase().includes("english");
+    if (activeTab === "yo") return t.language.toLowerCase().includes("yor");
     if (activeTab === "es") return t.language.toLowerCase().includes("spanish") || t.language.toLowerCase().includes("español");
     if (activeTab === "fr") return t.language.toLowerCase().includes("french") || t.language.toLowerCase().includes("français");
     return true;
@@ -115,6 +116,7 @@ export function TranslationSelectorModal({
                 [
                   { id: "popular", label: "Popular" },
                   { id: "en", label: "English" },
+                  { id: "yo", label: "Yorùbá" },
                   { id: "es", label: "Español" },
                   { id: "fr", label: "Français" },
                   { id: "all", label: "All Languages" },
@@ -149,15 +151,21 @@ export function TranslationSelectorModal({
             </div>
           ) : (
             filtered.map((item) => {
-              const isSelected =
-                item.shortName.toUpperCase() === currentTranslation.toUpperCase();
-              const isDownloaded = downloadedSet.has(item.shortName.toUpperCase());
+              const itemCode = item.code ?? item.shortName;
+              const deliveryMode = item.deliveryMode ?? "provider";
+              const isExternal = deliveryMode === "external" && Boolean(item.externalUrl);
+              const isSelected = itemCode.toUpperCase() === currentTranslation.toUpperCase();
+              const isDownloaded = downloadedSet.has(itemCode.toUpperCase());
 
               return (
                 <div
                   key={`${item.language}-${item.shortName}`}
                   onClick={() => {
-                    onSelectTranslation(item.shortName);
+                    if (isExternal && item.externalUrl) {
+                      window.open(item.externalUrl, "_blank", "noopener,noreferrer");
+                      return;
+                    }
+                    onSelectTranslation(itemCode);
                     onClose();
                   }}
                   className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-all ${
@@ -187,6 +195,16 @@ export function TranslationSelectorModal({
                             Offline
                           </span>
                         )}
+                        {isExternal && (
+                          <span className="px-1.5 py-0.2 text-[9px] font-semibold bg-sky-50 text-sky-700 rounded-md">
+                            Online reader
+                          </span>
+                        )}
+                        {deliveryMode === "provider" && (
+                          <span className="px-1.5 py-0.2 text-[9px] font-semibold bg-violet-50 text-violet-700 rounded-md">
+                            Provider
+                          </span>
+                        )}
                       </div>
                       <p className="text-[10px] text-gray-400 truncate">
                         {item.language}
@@ -195,21 +213,23 @@ export function TranslationSelectorModal({
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-shrink-0">
-                    {isDownloaded ? (
+                    {isExternal ? (
+                      <ExternalLink className="w-4 h-4 text-sky-600" />
+                    ) : isDownloaded ? (
                       <button
                         title="Delete downloaded offline copy"
-                        onClick={(e) => handleDeleteOffline(e, item.shortName)}
+                        onClick={(e) => handleDeleteOffline(e, itemCode)}
                         className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     ) : (
-                      onStartDownload && (
+                      onStartDownload && deliveryMode === "local" && (
                         <button
                           title="Download for 100% offline reading"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onStartDownload(item.shortName);
+                            onStartDownload(itemCode);
                           }}
                           className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
                         >
