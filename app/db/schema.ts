@@ -65,16 +65,51 @@ export const bibleVerses = pgTable(
     bookNumber: integer("book_number").notNull(),
     chapter: integer("chapter").notNull(),
     verse: integer("verse").notNull(),
+    translation: varchar("translation", { length: 20 }).default("KJV").notNull(),
     text: text("text").notNull(),
   },
   (table) => [
     index("idx_bible_verses_book_chapter").on(table.bookNumber, table.chapter),
     index("idx_bible_verses_book_id").on(table.bookId),
+    uniqueIndex("uq_bible_verses_translation_ref").on(table.translation, table.bookNumber, table.chapter, table.verse),
   ]
 );
 
 export type BibleVerse = typeof bibleVerses.$inferSelect;
 export type InsertBibleVerse = typeof bibleVerses.$inferInsert;
+
+// ─── Translation Catalog (language, rights and delivery metadata) ────────────
+export const bibleTranslations = pgTable(
+  "bible_translations",
+  {
+    code: varchar("code", { length: 20 }).primaryKey(),
+    shortName: varchar("short_name", { length: 20 }).notNull(),
+    fullName: varchar("full_name", { length: 255 }).notNull(),
+    language: varchar("language", { length: 100 }).notNull(),
+    languageCode: varchar("language_code", { length: 10 }).notNull(),
+    publisher: varchar("publisher", { length: 255 }),
+    publicationYear: integer("publication_year"),
+    license: varchar("license", { length: 255 }),
+    attribution: text("attribution"),
+    sourceUrl: text("source_url"),
+    licenseUrl: text("license_url"),
+    externalUrl: text("external_url"),
+    deliveryMode: varchar("delivery_mode", { length: 20 }).default("local").notNull(),
+    isPopular: boolean("is_popular").default(false).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    sortOrder: integer("sort_order").default(100).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_bible_translations_language").on(table.languageCode),
+    index("idx_bible_translations_active_order").on(table.isActive, table.sortOrder),
+  ]
+);
+
+export type BibleTranslation = typeof bibleTranslations.$inferSelect;
+export type InsertBibleTranslation = typeof bibleTranslations.$inferInsert;
+
 
 // ─── Hymns ───────────────────────────────────────────────────────────────────
 export const hymns = pgTable(
