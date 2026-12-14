@@ -262,8 +262,11 @@ export const mediaRouter = createRouter({
         }
 
         const mimeType = (fileResponse.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-        if ((!mimeType.startsWith("image/") && !mimeType.startsWith("video/")) || mimeType === "image/svg+xml") {
-          throw new Error("Only image and video uploads are supported.");
+        if (
+          (!mimeType.startsWith("image/") && !mimeType.startsWith("video/") && !mimeType.startsWith("audio/")) ||
+          mimeType === "image/svg+xml"
+        ) {
+          throw new Error("Only image, video and audio uploads are supported.");
         }
         const declaredLength = Number(fileResponse.headers.get("content-length") ?? 0);
         const maxBytes = 15 * 1024 * 1024;
