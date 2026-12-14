@@ -40,4 +40,5 @@ export const env = {
   cloudinaryCloudName: get("CLOUDINARY_CLOUD_NAME"),
   cloudinaryApiKey: get("CLOUDINARY_API_KEY"),
   cloudinaryApiSecret: get("CLOUDINARY_API_SECRET"),
+  cloudinaryUrl: get("CLOUDINARY_URL"),
 };
