@@ -6,6 +6,34 @@ import { createRouter, adminQuery } from "./middleware";
 import { env } from "./lib/env";
 import { logMediaUpload } from "./queries/media";
 
+type CloudinaryConfig = {
+  cloudName: string;
+  apiKey: string;
+  apiSecret: string;
+};
+
+function getCloudinaryConfig(): CloudinaryConfig | null {
+  let cloudName = env.cloudinaryCloudName.trim();
+  let apiKey = env.cloudinaryApiKey.trim();
+  let apiSecret = env.cloudinaryApiSecret.trim();
+
+  // Vercel/Cloudinary may provide one CLOUDINARY_URL instead of three values.
+  if ((!cloudName || !apiKey || !apiSecret) && env.cloudinaryUrl) {
+    try {
+      const configuredUrl = new URL(env.cloudinaryUrl);
+      if (configuredUrl.protocol === "cloudinary:") {
+        cloudName ||= configuredUrl.hostname;
+        apiKey ||= decodeURIComponent(configuredUrl.username);
+        apiSecret ||= decodeURIComponent(configuredUrl.password);
+      }
+    } catch {
+      // Invalid fallback URL is treated as an unconfigured integration.
+    }
+  }
+
+  return cloudName && apiKey && apiSecret ? { cloudName, apiKey, apiSecret } : null;
+}
+
 async function readLimitedBody(response: Response, maxBytes: number): Promise<Uint8Array> {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -55,22 +83,23 @@ export const mediaRouter = createRouter({
     )
     .mutation(async ({ input }) => {
       const { folder } = input;
-      if (!env.cloudinaryCloudName || !env.cloudinaryApiKey || !env.cloudinaryApiSecret) {
-        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Cloudinary uploads are not configured." });
+      const cloudinary = getCloudinaryConfig();
+      if (!cloudinary) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Cloudinary is not connected to this deployment." });
       }
       const timestamp = Math.floor(Date.now() / 1000);
       const publicId = nanoid(12);
 
       // Build the string to sign (params sorted alphabetically)
       const paramsToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}`;
-      const signature = createHmac("sha1", env.cloudinaryApiSecret)
-        .update(paramsToSign + env.cloudinaryApiSecret)
+      const signature = createHmac("sha1", cloudinary.apiSecret)
+        .update(paramsToSign + cloudinary.apiSecret)
         .digest("hex");
 
       return {
-        uploadUrl: `https://api.cloudinary.com/v1_1/${env.cloudinaryCloudName}/auto/upload`,
+        uploadUrl: `https://api.cloudinary.com/v1_1/${cloudinary.cloudName}/auto/upload`,
         fields: {
-          api_key: env.cloudinaryApiKey,
+          api_key: cloudinary.apiKey,
           timestamp,
           public_id: publicId,
           folder,
@@ -95,15 +124,16 @@ export const mediaRouter = createRouter({
       }),
     )
     .query(async ({ input }) => {
-      if (!env.cloudinaryCloudName || !env.cloudinaryApiKey || !env.cloudinaryApiSecret) {
+      const cloudinary = getCloudinaryConfig();
+      if (!cloudinary) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
-          message: "Cloudinary is not connected to this deployment. Connect the Cloudinary account in Vercel first.",
+          message: "Cloudinary is not connected to this deployment. Authorize the Cloudinary connection in Vercel first.",
         });
       }
 
       const endpoint = new URL(
-        `https://api.cloudinary.com/v1_1/${encodeURIComponent(env.cloudinaryCloudName)}/resources/${input.resourceType}/upload`,
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudinary.cloudName)}/resources/${input.resourceType}/upload`,
       );
       endpoint.searchParams.set("max_results", String(input.maxResults));
       endpoint.searchParams.set("direction", "desc");
@@ -112,7 +142,7 @@ export const mediaRouter = createRouter({
       if (input.nextCursor) endpoint.searchParams.set("next_cursor", input.nextCursor);
 
       const authorization = Buffer
-        .from(`${env.cloudinaryApiKey}:${env.cloudinaryApiSecret}`)
+        .from(`${cloudinary.apiKey}:${cloudinary.apiSecret}`)
         .toString("base64");
 
       try {
