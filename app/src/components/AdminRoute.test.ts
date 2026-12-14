@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAccessAdminRoute } from './adminRouteAccess';
+import { canAccessAdminRoute, canSeeAdminNavigation } from './adminRouteAccess';
 
 describe('canAccessAdminRoute', () => {
   it('allows server-verified Super Admin with an ordinary profile role', () => {
@@ -8,6 +8,16 @@ describe('canAccessAdminRoute', () => {
 
   it('does not trust a superadmin profile role without server verification', () => {
     expect(canAccessAdminRoute({ isAuthenticated: true, hasProfile: true, isSuperAdmin: false, hasError: false, role: 'superadmin' })).toBe(false);
+  });
+
+  it('shows admin navigation to a server-verified Super Admin with a user profile', () => {
+    expect(canSeeAdminNavigation(true, 'user')).toBe(true);
+    expect(canSeeAdminNavigation(false, 'user')).toBe(false);
+  });
+
+  it('keeps navigation visible for ordinary admin roles', () => {
+    expect(canSeeAdminNavigation(false, 'admin')).toBe(true);
+    expect(canSeeAdminNavigation(false, 'elevated_admin')).toBe(true);
   });
 
   it('allows authenticated elevated admins with a verified profile', () => {
