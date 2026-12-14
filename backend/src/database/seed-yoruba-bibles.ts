@@ -203,7 +203,7 @@ function cleanUsfm(raw: string): string {
     .replace(/\\f\s[\s\S]*?\\f\*/g, ' ')
     .replace(/\\x\s[\s\S]*?\\x\*/g, ' ')
     .replace(/\\fe\s[\s\S]*?\\fe\*/g, ' ')
-    .replace(/\\w\s+([^|\\]+)\\|[^\\]*?\\w\*/g, '$1')
+    .replace(/\\w\s+([^|\\]+)\|[^\\]*?\\w\*/g, '$1')
     .replace(/\\s[1-4]?\s+[^\n]*/g, ' ')
     .replace(/\\mt[1-4]?\s+[^\n]*/g, ' ')
     .replace(/\\h\s+[^\n]*/g, ' ')
