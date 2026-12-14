@@ -1,10 +1,14 @@
 import { useNavigate } from 'react-router';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
+import { canSeeAdminNavigation } from '@/components/adminRouteAccess';
 import { format } from 'date-fns';
 import { Loader2, Calendar, Bookmark, BookOpen, Music, CalendarHeart, Users, Settings, ShieldCheck, ArrowRight, Share2, Heart } from 'lucide-react';
 
-function getRoleBadge(role?: string) {
+function getRoleBadge(role?: string, isSuperAdmin = false) {
+  if (isSuperAdmin) {
+    return { label: 'Super Administrator', className: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300' };
+  }
   if (role === 'admin') {
     return { label: 'Administrator', className: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' };
   }
@@ -22,7 +26,7 @@ function getRoleBadge(role?: string) {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user, isLoading } = useAuth();
+  const { user, isSuperAdmin, isLoading } = useAuth();
   const today = new Date();
 
   const { data: devotional, isLoading: devLoading } = trpc.devotional.today.useQuery();
@@ -40,7 +44,7 @@ export default function Dashboard() {
     );
   }
 
-  const roleBadge = getRoleBadge(user?.role);
+  const roleBadge = getRoleBadge(user?.role, isSuperAdmin);
 
   const quickLinks = [
     { label: 'Bible', path: '/bible', Icon: BookOpen, color: 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400' },
@@ -48,7 +52,7 @@ export default function Dashboard() {
     { label: 'Devotionals', path: '/devotionals', Icon: CalendarHeart, color: 'bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400' },
     { label: 'Community', path: '/community', Icon: Users, color: 'bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400' },
     { label: 'Settings', path: '/settings', Icon: Settings, color: 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400' },
-    ...(user?.role === 'admin' || user?.role === 'elevated_admin' || user?.role === 'superadmin'
+    ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
       ? [{ label: 'Admin Panel', path: '/admin/devotionals', Icon: ShieldCheck, color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400' }]
       : []),
   ];
