@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { inflateRawSync } from 'node:zlib';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
@@ -310,39 +311,27 @@ async function seedYorubaBibles(): Promise<void> {
       verse.bookId = bookId;
     }
 
-    await db.insert(schema.bibleTranslations).values(YORUBA_CATALOG).onConflictDoUpdate({
-      target: schema.bibleTranslations.code,
-      set: {
-        shortName: 'BMYO',
-        fullName: 'Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní',
-        language: 'Yorùbá',
-        languageCode: 'yor',
-        publisher: 'Biblica, Inc.',
-        publicationYear: 2017,
-        license: 'CC BY-SA 4.0',
-        attribution: 'Biblica® Open Yoruba Contemporary Bible™; Copyright © 2009, 2017 Biblica, Inc.; licensed under CC BY-SA 4.0.',
-        sourceUrl: 'https://ebible.org/find/details.php?id=yor',
-        licenseUrl: 'https://ebible.org/yor/copyright.htm',
-        externalUrl: 'https://www.bible.com/bible/911/GEN.1.BMYO',
+    // Keep the full Yoruba catalogue idempotent, then mark only the imported
+    // OYCB edition as locally available. Other copyrighted versions stay external.
+    await db.insert(schema.bibleTranslations).values(YORUBA_CATALOG).onConflictDoNothing();
+    await db.update(schema.bibleTranslations)
+      .set({
         deliveryMode: 'local',
-        isPopular: true,
         isActive: true,
-        sortOrder: 10,
         updatedAt: new Date(),
-      },
-    });
+      })
+      .where(eq(schema.bibleTranslations.code, 'OYCB'));
 
     const batchSize = 250;
     for (let start = 0; start < verses.length; start += batchSize) {
       const batch = verses.slice(start, start + batchSize);
-      await db.insert(schema.bibleVerses).values(batch).onConflictDoUpdate({
+      await db.insert(schema.bibleVerses).values(batch).onConflictDoNothing({
         target: [
           schema.bibleVerses.translation,
           schema.bibleVerses.bookNumber,
           schema.bibleVerses.chapter,
           schema.bibleVerses.verse,
         ],
-        set: { text: schema.bibleVerses.text },
       });
     }
 
