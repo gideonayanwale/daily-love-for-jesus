@@ -63,7 +63,11 @@ export default function BibleReader() {
   // Translation State
   const [translation, setTranslation] = useState<string>(() => {
     const language = new URLSearchParams(window.location.search).get("language");
-    return language === "yo" ? "DABIBLE_YO" : localStorage.getItem("preferred_bible_translation") || "KJV";
+    const preferred = localStorage.getItem("preferred_bible_translation");
+    if (language === "yo") {
+      return preferred === "OYCB" || preferred === "DABIBLE_YO" ? preferred : "DABIBLE_YO";
+    }
+    return preferred || "KJV";
   });
   const [isTranslationModalOpen, setIsTranslationModalOpen] = useState(false);
 
