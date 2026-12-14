@@ -146,6 +146,34 @@ export const appRouter = t.router({
     archiveToSupabase: t.procedure
       .input(z.object({ cloudinaryUrl: z.string(), fileName: z.string() }))
       .mutation(async () => ({ supabaseUrl: '' as string })),
+    listCloudinaryAssets: t.procedure
+      .input(z.object({
+        resourceType: z.enum(["image", "video", "raw"]).optional(),
+        mediaKind: z.enum(["all", "audio", "video"]).optional(),
+        prefix: z.string().optional(),
+        nextCursor: z.string().optional(),
+        maxResults: z.number().optional(),
+      }))
+      .query(async () => ({
+        assets: [] as Array<{
+          assetId: string | null;
+          publicId: string;
+          displayName: string;
+          resourceType: string;
+          format: string;
+          sizeBytes: number;
+          createdAt: string | null;
+          secureUrl: string | null;
+          folder: string | null;
+          tags: string[];
+          durationSeconds: number | null;
+          mediaKind: string;
+        }>,
+        nextCursor: null as string | null,
+        totalCount: null as number | null,
+        resourceType: "video",
+        mediaKind: "audio",
+      })),
   }),
   favorite: t.router({
     list: t.procedure.input(z.any()).query(async () => [] as any[]),
