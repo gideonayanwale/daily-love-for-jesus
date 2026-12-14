@@ -200,24 +200,24 @@ function readZipEntries(zip: Buffer): ZipEntry[] {
 
 function cleanUsfm(raw: string): string {
   return raw
-    .replace(/\\f\\s[\\s\\S]*?\\f\\*/g, ' ')
-    .replace(/\\x\\s[\\s\\S]*?\\x\\*/g, ' ')
-    .replace(/\\fe\\s[\\s\\S]*?\\fe\\*/g, ' ')
-    .replace(/\\w\\s+([^|\\]+)\\|[^\\]*?\\w\\*/g, '$1')
-    .replace(/\\s[1-4]?\\s+[^\\n]*/g, ' ')
-    .replace(/\\mt[1-4]?\\s+[^\\n]*/g, ' ')
-    .replace(/\\h\\s+[^\\n]*/g, ' ')
-    .replace(/\\toc[1-3]\\s+[^\\n]*/g, ' ')
-    .replace(/\\[+a-zA-Z0-9_-]+\\*/g, ' ')
-    .replace(/\\[+a-zA-Z0-9_-]+\\s?/g, ' ')
+    .replace(/\\f\s[\s\S]*?\\f\*/g, ' ')
+    .replace(/\\x\s[\s\S]*?\\x\*/g, ' ')
+    .replace(/\\fe\s[\s\S]*?\\fe\*/g, ' ')
+    .replace(/\\w\s+([^|\\]+)\\|[^\\]*?\\w\*/g, '$1')
+    .replace(/\\s[1-4]?\s+[^\n]*/g, ' ')
+    .replace(/\\mt[1-4]?\s+[^\n]*/g, ' ')
+    .replace(/\\h\s+[^\n]*/g, ' ')
+    .replace(/\\toc[1-3]\s+[^\n]*/g, ' ')
+    .replace(/\\[+a-zA-Z0-9_-]+\*/g, ' ')
+    .replace(/\\[+a-zA-Z0-9_-]+\s?/g, ' ')
     .replace(/[{}~]/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
 function parseUsfmBook(content: string, bookNumber: number): VerseRow[] {
   const rows: VerseRow[] = [];
-  const chapterMarkers = [...content.matchAll(/\\c\\s+(\\d+)\\b/g)];
+  const chapterMarkers = [...content.matchAll(/\\c\s+(\d+)\b/g)];
 
   for (let index = 0; index < chapterMarkers.length; index += 1) {
     const marker = chapterMarkers[index];
@@ -227,7 +227,7 @@ function parseUsfmBook(content: string, bookNumber: number): VerseRow[] {
       ? (chapterMarkers[index + 1].index ?? content.length)
       : content.length;
     const body = content.slice(bodyStart, bodyEnd);
-    const verseMarkers = [...body.matchAll(/\\v\\s+(\\d+)(?:-\\d+)?\\s+([\\s\\S]*?)(?=\\v\\s+\\d+(?:-\\d+)?\\s+|$)/g)];
+    const verseMarkers = [...body.matchAll(/\\v\s+(\d+)(?:-\d+)?\s+([\s\S]*?)(?=\\v\s+\d+(?:-\d+)?\s+|$)/g)];
 
     for (const verseMarker of verseMarkers) {
       const verse = Number(verseMarker[1]);
@@ -255,8 +255,8 @@ function parseYorubaUsfmZip(zip: Buffer): VerseRow[] {
 
   for (const entry of entries) {
     if (!entry.name.toLowerCase().endsWith('.usfm')) continue;
-    const content = entry.data.toString('utf8').replace(/^\\uFEFF/, '');
-    const idMatch = content.match(/^\\id\\s+([A-Z0-9]{3})/m);
+    const content = entry.data.toString('utf8').replace(/^\uFEFF/, '');
+    const idMatch = content.match(/^\\id\s+([A-Z0-9]{3})/m);
     const bookNumber = idMatch ? BIBLE_BOOK_CODES[idMatch[1].toUpperCase()] : undefined;
     if (!bookNumber) continue;
     const bookRows = parseUsfmBook(content, bookNumber);
