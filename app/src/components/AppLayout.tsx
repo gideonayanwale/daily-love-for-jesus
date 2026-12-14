@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useAuth } from '@/hooks/useAuth';
+import { canSeeAdminNavigation } from './adminRouteAccess';
 import ExplorePanel from './ExplorePanel';
 import AnalyticsConsentBanner from './AnalyticsConsentBanner';
 import { trpc } from '@/providers/trpc';
@@ -33,7 +34,7 @@ export default function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const isOnline = useOnlineStatus();
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user, isAuthenticated, isSuperAdmin, isLoading: authLoading } = useAuth();
   const { refetch: trackGuestPageView } = trpc.ping.useQuery(undefined, { enabled: false, retry: false });
   const visibleNavItems = navItems.filter((item) => {
     if (item.path === '/community' || item.path === '/settings') return isAuthenticated;
@@ -151,7 +152,7 @@ export default function AppLayout() {
                 </button>
               );
             })}
-            {(user?.role === 'admin' || user?.role === 'elevated_admin' || user?.role === 'superadmin') && (
+            {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
               <button
                 onClick={() => navigate('/admin/devotionals')}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
@@ -260,7 +261,7 @@ export default function AppLayout() {
               </button>
             );
           })}
-          {(user?.role === 'admin' || user?.role === 'elevated_admin' || user?.role === 'superadmin') && (
+          {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
             <button
               onClick={() => navigate('/admin/devotionals')}
               className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all duration-150 ${
