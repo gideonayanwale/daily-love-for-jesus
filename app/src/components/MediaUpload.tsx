@@ -295,7 +295,7 @@ export default function MediaUpload({
                           if (!asset.secureUrl) return;
                           onUpload(asset.secureUrl);
                           setShowBrowser(false);
-                          setStatus('done');
+                          setStatus('idle');
                           setFile(null);
                         }}
                       >
