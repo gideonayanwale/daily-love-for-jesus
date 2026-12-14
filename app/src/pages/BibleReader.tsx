@@ -120,7 +120,7 @@ export default function BibleReader() {
     localStorage.setItem("preferred_bible_translation", newTrans);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      if (newTrans === "DABIBLE_YO") next.set("language", "yo");
+      if (newTrans === "DABIBLE_YO" || newTrans === "OYCB") next.set("language", "yo");
       else next.set("language", "en");
       return next;
     }, { replace: true });
@@ -559,7 +559,7 @@ export default function BibleReader() {
               title="Choose another Bible translation"
             >
               <Globe className="w-3.5 h-3.5 text-amber-600" />
-              <span>{translation === "DABIBLE_YO" ? "Yorùbá" : translation}</span>
+              <span>{translation === "DABIBLE_YO" ? "DaBible Yorùbá" : translation === "OYCB" ? "BMYO" : translation}</span>
             </button>
 
             {/* Offline Download Action */}
@@ -607,10 +607,10 @@ export default function BibleReader() {
                   ? "bg-amber-600 border-amber-700 text-white shadow-sm"
                   : "bg-white hover:bg-amber-50 border-gray-200 text-amber-700"
               }`}
-              title="DaBible Yorùbá Audio Bible"
+              title="DaBible Yorùbá Audio Bible (separate from the selected text edition)"
             >
               <Music className="w-3.5 h-3.5" />
-              <span>Yorùbá</span>
+              <span>DaBible audio</span>
               {yorubaAudio?.isDownloaded && (
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Offline audio saved" />
               )}
