@@ -86,6 +86,8 @@ export class SupabaseAuthGuard implements CanActivate {
       }
 
       const authUser = data.user;
+      const configuredSuperAdminId = this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
+      request.isSuperAdmin = Boolean(configuredSuperAdminId && authUser.id === configuredSuperAdminId);
       const insertData = {
         id: authUser.id,
         email: authUser.email ?? null,
@@ -162,7 +164,9 @@ export class SupabaseAuthGuard implements CanActivate {
             .from(schema.users)
             .where(eq(schema.users.id, authUser.id))
             .limit(1);
-          appUser = replica[0];
+          // Neon is a read-only identity replica. Never trust its potentially
+          // stale platform role when the Supabase account source is unavailable.
+          appUser = replica[0] ? { ...replica[0], role: 'user' } : undefined;
         }
       }
 

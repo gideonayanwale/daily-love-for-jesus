@@ -3,12 +3,12 @@ import * as cookie from "cookie";
 import { eq } from "drizzle-orm";
 import { createRouter, authedQuery, superAdminQuery } from "./middleware";
 import { upsertUser } from "./queries/users";
-import { getDb, getNeonDb, getSupabaseDb } from "./queries/connection";
+import { getNeonDb, getSupabaseDb } from "./queries/connection";
 import * as schema from "@db/schema";
 import { TRPCError } from "@trpc/server";
 
 export const authRouter = createRouter({
-  me: authedQuery.query((opts) => opts.ctx.user),
+  me: authedQuery.query((opts) => ({ ...opts.ctx.user, isSuperAdmin: opts.ctx.isSuperAdmin === true })),
 
   updateProfile: authedQuery
     .input(
@@ -41,12 +41,14 @@ export const authRouter = createRouter({
   promoteToElevatedAdmin: superAdminQuery
     .input(z.object({ userId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      if (input.userId === ctx.user.id) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "You cannot change your own platform role." });
+      if (input.userId === ctx.user.id || input.userId === process.env.ADMIN_USER_ID) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "The Super Admin account cannot be changed through this operation." });
       }
-      const db = await getDb();
-      const [neonDb, supabaseDb] = await Promise.all([getNeonDb(), getSupabaseDb()]);
-      const secondaryDb = db === neonDb ? supabaseDb : neonDb;
+      const db = await getSupabaseDb();
+      if (!db) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account database is unavailable." });
+      }
+      const secondaryDb = await getNeonDb();
       const existing = await db
         .select({ role: schema.users.role })
         .from(schema.users)

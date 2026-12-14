@@ -32,15 +32,33 @@ describe("tRPC authorization middleware", () => {
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });
 
-  it("allows an administrator and rejects an ordinary user", async () => {
+  it("allows an assigned Elevated Admin but not a legacy admin profile", async () => {
     const router = createRouter({
       secret: adminQuery.query(({ ctx }) => ctx.user.role),
     });
     await expect(
+      router.createCaller({ ...baseContext(), user: makeUser("elevated_admin") }).secret(),
+    ).resolves.toBe("elevated_admin");
+    await expect(
       router.createCaller({ ...baseContext(), user: makeUser("admin") }).secret(),
-    ).resolves.toBe("admin");
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
       router.createCaller({ ...baseContext(), user: makeUser("user") }).secret(),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("requires the server-computed Super Admin identity, not a profile role", async () => {
+    const router = createRouter({
+      secret: superAdminQuery.query(({ ctx }) => ctx.user.role),
+    });
+    await expect(
+      router.createCaller({ ...baseContext(), user: makeUser("superadmin") }).secret(),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      router.createCaller({ ...baseContext(), user: makeUser("user"), isSuperAdmin: true }).secret(),
+    ).resolves.toBe("user");
+    await expect(
+      router.createCaller({ ...baseContext(), user: makeUser("elevated_admin") }).secret(),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });

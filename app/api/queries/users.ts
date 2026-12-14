@@ -1,10 +1,12 @@
 import { eq } from "drizzle-orm";
 import * as schema from "@db/schema";
 import type { InsertUser, User } from "@db/schema";
-import { getDb, getNeonDb, getSupabaseDb } from "./connection";
+import { getNeonDb, getSupabaseDb } from "./connection";
 
 export async function findUserById(id: string): Promise<User | undefined> {
-  const rows = await (await getDb())
+  const accountDb = await getSupabaseDb();
+  if (!accountDb) throw new Error("Supabase account database is unavailable.");
+  const rows = await accountDb
     .select()
     .from(schema.users)
     .where(eq(schema.users.id, id))
@@ -13,7 +15,9 @@ export async function findUserById(id: string): Promise<User | undefined> {
 }
 
 export async function findUserByEmail(email: string): Promise<User | undefined> {
-  const rows = await (await getDb())
+  const accountDb = await getSupabaseDb();
+  if (!accountDb) throw new Error("Supabase account database is unavailable.");
+  const rows = await accountDb
     .select()
     .from(schema.users)
     .where(eq(schema.users.email, email))
@@ -33,10 +37,11 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
 
   // ─── Primary DB write ──────────────────────────────────────────────────────
   let result: User | undefined;
-  let primaryDb: Awaited<ReturnType<typeof getDb>> | undefined;
+  let accountWriteSucceeded = false;
   try {
-    primaryDb = await getDb();
-    const rows = await primaryDb
+    const accountDb = await getSupabaseDb();
+    if (!accountDb) throw new Error("Supabase account database is unavailable.");
+    const rows = await accountDb
       .insert(schema.users)
       .values(values)
       .onConflictDoUpdate({
@@ -45,19 +50,17 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
       })
       .returning();
     result = rows.at(0);
+    accountWriteSucceeded = true;
   } catch {
     result = await findUserById(values.id);
   }
 
-  // ─── Mirror write to the secondary DB (fire-and-forget) ───────────────────
-  // Ensures user record exists in both Neon AND Supabase Postgres regardless
-  // of which one is the primary.
-  if (primaryDb) {
-    void Promise.all([getNeonDb(), getSupabaseDb()])
-      .then(([neonDb, supabaseDb]) => {
-        const secondaryDb = primaryDb === neonDb ? supabaseDb : neonDb;
-        if (!secondaryDb || secondaryDb === primaryDb) return;
-        return secondaryDb
+  // Supabase is the account source of truth; Neon receives a read replica.
+  if (accountWriteSucceeded) {
+    void getNeonDb()
+      .then((neonDb) => {
+        if (!neonDb) return;
+        return neonDb
           .insert(schema.users)
           .values(values)
           .onConflictDoUpdate({

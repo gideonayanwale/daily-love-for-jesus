@@ -198,7 +198,7 @@ export class CommunityController {
   @ApiOperation({ summary: 'Elevate or modify user admin status' })
   async elevateUser(
     @CurrentUser('id') userId: string,
-    @Body() body: { targetUserId: string; targetRole: 'elevated_admin' | 'admin' | 'user' },
+    @Body() body: { targetUserId: string; targetRole: 'elevated_admin' | 'user' },
   ) {
     return this.communityService.elevateUser(userId, body.targetUserId, body.targetRole);
   }

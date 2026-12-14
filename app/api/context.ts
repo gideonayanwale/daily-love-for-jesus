@@ -8,6 +8,7 @@ export type TrpcContext = {
   req: Request;
   resHeaders: Headers;
   user?: User;
+  isSuperAdmin?: boolean;
   authError?: boolean;
 };
 
@@ -69,7 +70,9 @@ export async function createContext(
 
   try {
     ctx.user = await authenticateSupabaseRequest(opts.req.headers);
+    ctx.isSuperAdmin = Boolean(process.env.ADMIN_USER_ID && suppliedCredential && ctx.user?.id === process.env.ADMIN_USER_ID);
     ctx.authError = suppliedCredential && !ctx.user;
+    if (ctx.authError) ctx.isSuperAdmin = false;
   } catch {
     // Anonymous requests remain public; invalid supplied credentials do not.
     ctx.authError = suppliedCredential;

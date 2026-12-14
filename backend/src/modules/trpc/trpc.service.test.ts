@@ -70,7 +70,7 @@ function createContextHarness(options: {
 
   const service = new TrpcService(
     config as unknown as ConfigService,
-    { getDb: () => db } as unknown as DatabaseService,
+    { getAccountDb: () => db, getNeonDb: () => null } as unknown as DatabaseService,
     {} as AuthService,
     {} as BibleService,
     {} as HymnsService,
@@ -81,10 +81,14 @@ function createContextHarness(options: {
   );
 
   const serviceWithClient = service as unknown as {
-    supabaseAdmin: { auth: { getUser: (token: string) => Promise<AuthLookup> } };
+    supabaseAdmin: { auth: { getUser: (token: string) => Promise<AuthLookup> }; from: (table: string) => any };
   };
   serviceWithClient.supabaseAdmin = {
     auth: { getUser: async () => options.auth },
+    from: () => ({
+      insert: async () => ({ error: new Error('REST profile insert unavailable') }),
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: new Error('REST profile lookup unavailable') }) }) }),
+    }),
   };
 
   const request = (headers: Record<string, string> = {}) =>
@@ -112,7 +116,7 @@ const profile: Profile = {
   role: 'user',
 };
 
-test('valid Supabase session provisions a missing Neon profile', async () => {
+test('valid Supabase session provisions a missing account profile', async () => {
   const harness = createContextHarness({
     auth: { data: { user: authUser }, error: null },
     reads: [[]],

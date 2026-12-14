@@ -126,14 +126,10 @@ export class CommunityService {
     }
     const db = this.dbService.getDb();
 
-    // Check if system admin
-    const users = await db
-      .select()
-      .from(schema.users)
-      .where(eq(schema.users.id, userId))
-      .limit(1);
-
-    if (['admin', 'elevated_admin', 'superadmin'].includes(users[0]?.role)) {
+    // Only a server-assigned Elevated Admin or configured Super Admin can
+    // bypass group membership; legacy profile admin strings are ignored.
+    const platformRole = await this.getUserRole(userId);
+    if (platformRole === 'superadmin' || platformRole === 'elevated_admin') {
       return { role: 'teacher', status: 'active' };
     }
 
@@ -1192,13 +1188,16 @@ export class CommunityService {
 
   // ─── User Roles & Admin Hierarchy ──────────────────────────────────────────
   async getUserRole(userId: string): Promise<string> {
-    const db = this.dbService.getDb();
+    const configuredSuperAdminId = this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
+    if (configuredSuperAdminId && userId === configuredSuperAdminId) return 'superadmin';
+    const db = this.dbService.getAccountDb();
     const user = await db
       .select({ role: schema.users.role })
       .from(schema.users)
       .where(eq(schema.users.id, userId))
       .limit(1);
-    return user[0]?.role || 'user';
+    const storedRole = user[0]?.role || 'user';
+    return storedRole === 'admin' || storedRole === 'superadmin' ? 'user' : storedRole;
   }
 
   async assertPlatformRole(userId: string, allowedRoles: string[] = ['admin', 'superadmin']) {
@@ -1212,20 +1211,20 @@ export class CommunityService {
   async elevateUser(
     requesterId: string,
     targetUserId: string,
-    targetRole: 'elevated_admin' | 'admin' | 'user',
+    targetRole: 'elevated_admin' | 'user',
   ) {
-    if (!['user', 'elevated_admin', 'admin'].includes(targetRole)) {
-      throw new BadRequestException('Invalid target role.');
+    if (!['user', 'elevated_admin'].includes(targetRole)) {
+      throw new BadRequestException('Only user and elevated_admin are assignable platform profile roles.');
     }
     const requesterRole = await this.getUserRole(requesterId);
-    if (requesterRole !== 'admin' && requesterRole !== 'superadmin') {
-      throw new ForbiddenException('Only a platform admin can assign administrative roles.');
+    if (requesterRole !== 'superadmin') {
+      throw new ForbiddenException('Only the configured Super Admin can appoint or remove Elevated Admins.');
     }
-    if (targetRole === 'admin' && requesterRole !== 'superadmin') {
-      throw new ForbiddenException('Only superadmin can appoint another admin.');
+    if (requesterId === targetUserId || (process.env.ADMIN_USER_ID && targetUserId === process.env.ADMIN_USER_ID)) {
+      throw new ForbiddenException('The Super Admin account cannot be changed through this operation.');
     }
 
-    const db = this.dbService.getDb();
+    const db = this.dbService.getAccountDb();
     const targetRows = await db
       .select({ role: schema.users.role })
       .from(schema.users)
@@ -1237,11 +1236,9 @@ export class CommunityService {
     if (targetUserId === requesterId) {
       throw new ForbiddenException('You cannot change your own platform role.');
     }
-    if (targetRows[0].role === 'superadmin') {
-      throw new ForbiddenException('Superadmin accounts cannot be modified through this operation.');
-    }
-    if (requesterRole !== 'superadmin' && ['admin', 'superadmin'].includes(targetRows[0].role)) {
-      throw new ForbiddenException('Only superadmin can change another platform administrator account.');
+    if (targetRows[0].role === 'superadmin' ||
+        (process.env.ADMIN_USER_ID && targetUserId === process.env.ADMIN_USER_ID)) {
+      throw new ForbiddenException('The configured Super Admin account cannot be modified through this operation.');
     }
     const updated = await db.transaction(async (tx) => {
       const rows = await tx

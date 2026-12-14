@@ -32,7 +32,8 @@ const requireAuth = t.middleware(async ({ ctx, next }) => {
 
 function requireRoles(roles: string[]) {
   return t.middleware(async ({ ctx, next }) => {
-    if (!ctx.user || !roles.includes(ctx.user.role)) {
+    const allowed = Boolean(ctx.user) && (((roles.includes('superadmin') || roles.includes('admin')) && ctx.isSuperAdmin === true) || (roles.includes('elevated_admin') && ctx.user?.role === 'elevated_admin'));
+    if (!allowed) {
       throw new TRPCError({
         code: "FORBIDDEN",
         message: ErrorMessages.insufficientRole,
@@ -44,20 +45,8 @@ function requireRoles(roles: string[]) {
 
 export const authedQuery = t.procedure.use(requireAuth);
 
-// Legacy admin procedures can still serve the established admin tiers.
-export const adminQuery = authedQuery.use(
-  requireRoles(["admin", "elevated_admin", "superadmin"]),
-);
-
-// Legacy admins, elevated admins, and superadmins retain access to platform operations.
-export const elevatedAdminQuery = authedQuery.use(
-  requireRoles(["admin", "elevated_admin", "superadmin"]),
-);
-
-// Only the highest platform authority may appoint elevated administrators.
+// Elevated Admin and Super Admin can use platform operational tools.
+export const adminQuery = authedQuery.use(requireRoles(["elevated_admin", "superadmin"]));
+export const elevatedAdminQuery = authedQuery.use(requireRoles(["elevated_admin", "superadmin"]));
 export const superAdminQuery = authedQuery.use(requireRoles(["superadmin"]));
-
-// Kept for existing audit/visitor-log procedures whose policy is admin + superadmin.
-export const strictAdminQuery = authedQuery.use(
-  requireRoles(["admin", "superadmin"]),
-);
+export const strictAdminQuery = authedQuery.use(requireRoles(["superadmin"]));

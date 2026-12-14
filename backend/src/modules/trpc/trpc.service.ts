@@ -173,7 +173,9 @@ export class TrpcService {
                 .from(schema.users)
                 .where(eq(schema.users.id, authUser.id))
                 .limit(1);
-              user = replica[0];
+              // Neon is a read-only profile replica. If Supabase account
+              // authority is unavailable, fail closed for all assigned roles.
+              user = replica[0] ? { ...replica[0], role: 'user' } : undefined;
             }
           }
 
@@ -191,7 +193,9 @@ export class TrpcService {
       this.trackAnonymousVisit(req);
     }
 
-    return { req, res, user, authError };
+    const configuredSuperAdminId = this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
+    const isSuperAdmin = Boolean(configuredSuperAdminId && user?.id === configuredSuperAdminId && !authError);
+    return { req, res, user, isSuperAdmin, authError };
   }
 
   private trackAnonymousVisit(req: Request): void {
