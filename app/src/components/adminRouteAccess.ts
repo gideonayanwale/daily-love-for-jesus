@@ -20,3 +20,8 @@ export function canAccessAdminRoute({
   if (isSuperAdmin) return true;
   return hasProfile && !!role && ADMIN_ROLES.includes(role);
 }
+
+/** Controls visibility only; actual admin APIs still enforce server authorization. */
+export function canSeeAdminNavigation(isSuperAdmin: boolean, role?: string | null): boolean {
+  return isSuperAdmin || (!!role && ADMIN_ROLES.includes(role));
+}
