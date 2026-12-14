@@ -62,6 +62,11 @@ export const POPULAR_TRANSLATIONS: BibleTranslationInfo[] = [
   { shortName: "SYNOD", fullName: "русский Синодальный Перевод", language: "Russian русский", isPopular: true },
   // Arabic
   { shortName: "NAV", fullName: "كتاب الحياة (Book of Life)", language: "Arabic العربية", isPopular: true },
+  { shortName: "BMYO", fullName: "Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní (Biblica, 2017)", language: "Yorùbá", isPopular: true, code: "OYCB", deliveryMode: "external", externalUrl: "https://www.bible.com/bible/911/GEN.1.BMYO", license: "CC BY-SA 4.0" },
+  { shortName: "DaBible", fullName: "Yoruba Bible (DaBible)", language: "Yorùbá", isPopular: true, code: "DABIBLE_YO", deliveryMode: "provider", externalUrl: "https://dabible.com" },
+  { shortName: "YBCV", fullName: "Bibeli Mimọ — Crowther Edition with Section Headings", language: "Yorùbá", isPopular: true, code: "YBCV", deliveryMode: "external", externalUrl: "https://www.bible.com/versions/2754-ybcv-bibeli-mim%E1%BB%8D" },
+  { shortName: "YCE", fullName: "Yoruba Bible (Bible Society of Nigeria, 2010)", language: "Yorùbá", isPopular: true, code: "YCE", deliveryMode: "external", externalUrl: "https://www.bible.com/versions/207-yce-yoruba-bible" },
+  { shortName: "YOROLD", fullName: "Old Yoruba Bible — Bibeli Memo (Crowther line)", language: "Yorùbá", isPopular: true, code: "YOROLD", deliveryMode: "external", externalUrl: "https://archive.org/download/YOROLD_DBS_HS/Yoruba-%281900%29-Bible-%28Bibeli-Memo%29.pdf", license: "Public Domain" },
 ];
 
 class BibleService {
