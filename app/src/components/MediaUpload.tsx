@@ -248,8 +248,16 @@ export default function MediaUpload({
           )}
 
           {assetQuery.error && (
-            <div className="rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 p-3 text-xs text-red-700 dark:text-red-300">
-              {assetQuery.error.message}
+            <div className="rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 p-3 text-xs text-red-700 dark:text-red-300 space-y-2">
+              <p>{assetQuery.error.message}</p>
+              <a
+                href="https://vercel.com/connect/cloudinary"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-semibold underline"
+              >
+                Open Cloudinary connection in Vercel <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
           )}
 
