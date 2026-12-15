@@ -14,11 +14,6 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-# Hono API Serverless Function routing
-[[redirects]]
-  from = "/api/*"
-  to = "/.netlify/functions/api/:splat"
-  status = 200
 
 # Single Page Application (SPA) client-side fallback
 [[redirects]]
