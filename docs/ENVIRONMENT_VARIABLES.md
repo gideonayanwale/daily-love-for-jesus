@@ -19,6 +19,9 @@ This comprehensive reference document lists all environment variables, API keys,
 | `TELEGRAM_BOT_TOKEN` | Optional | **SECRET** (Server) | Telegram bot token for devotional sync | [@BotFather on Telegram](#5-telegram-integration-optional) |
 | `TELEGRAM_CHANNEL_ID` | Required for Telegram ingestion | Server | Exact Telegram channel ID (preferred) or @username | Channel info / Forward message |
 | `TELEGRAM_WEBHOOK_SECRET` | Required in production for webhook ingestion | **SECRET** (Server) | Telegram webhook secret token checked before parsing updates | Generate a random 32-character URL-safe secret |
+| `CLOUDINARY_CLOUD_NAME` | Required for Cloudinary media | Server config | Cloudinary cloud identifier; not a credential | Cloudinary Console → Product Environment |
+| `CLOUDINARY_API_KEY` | Required for signed uploads | **SECRET** (Server) | Cloudinary API key used to sign uploads | Cloudinary Console → Settings → API Keys |
+| `CLOUDINARY_API_SECRET` / `CLOUDINARY_URL` | Required for signed uploads | **SECRET** (Server) | API secret or full credential URL; never expose in browser/mobile bundles | Cloudinary Console → Settings → API Keys |
 | `API_BIBLE_KEY` | Optional | **SECRET** (Server) | American Bible Society API Key | [scripture.api.bible](#6-bible-api-integration-optional) |
 
 ---
@@ -107,7 +110,14 @@ If you wish to use the official American Bible Society collection:
 
 ---
 
-## 7. Configuring in Vercel
+## 7. Deployment provider responsibilities
+
+- **Vercel is the canonical full-stack deployment.** Keep the repository-root `vercel.json` as the source of truth: it defines the frontend and backend services. Do not replace it with `app/vercel.json`, which is only for deploying the Vite app directory on its own.
+- **Netlify is a secondary deployment target.** Its base directory is `app`; use `app/netlify.toml` for the Vite build and Hono function routing. Set server-only credentials in Netlify site environment variables, not in the Vite client bundle.
+- **Cloudflare is a separate Worker target, not currently the public app host.** The Worker must have its own runtime variables and secrets. The Wrangler configs explicitly enable `nodejs_compat_populate_process_env` because the Hono API reads configuration through `process.env`.
+- **Cloudinary stores media bytes.** Clients should upload directly to Cloudinary using short-lived server-signed upload parameters. Keep API secrets in server environments only; store only Cloudinary asset metadata and IDs in the application database.
+
+## 8. Configuring in Vercel
 
 When deploying on Vercel:
 1. Go to your project on the [Vercel Dashboard](https://vercel.com/dashboard).
@@ -121,4 +131,7 @@ When deploying on Vercel:
    - `DATABASE_URL`
    - `NEON_DATABASE_URL`
    - `APP_SECRET`
+   - `ADMIN_USER_ID`
+   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `TELEGRAM_WEBHOOK_SECRET` when Telegram ingestion is enabled
+   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` (or `CLOUDINARY_URL`) when signed Cloudinary uploads are enabled
 4. Trigger a **Redeploy** (or push a commit to `main`).
