@@ -42,7 +42,7 @@ Templates available:
 | `TELEGRAM_CHANNEL_ID` | Backend | Optional | The Telegram channel ID (e.g. `@dailyloveforjesus` or `-100xxxxxx`) from which devotionals are ingested. |
 | `GEMINI_API_KEY` | Backend | Optional | [Google AI Studio](https://aistudio.google.com/app/apikey) for AI scripture commentary, reflection questions, and study assistance. |
 | `OPENROUTER_API_KEY` | Backend | Optional | [OpenRouter Console](https://openrouter.ai/keys) for unified multi-LLM access and fallback routing. |
-| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | Backend | Optional | [Cloudinary Console](https://console.cloudinary.com/settings/api-keys) for ministry media, photos, audio attachments, and PDF uploads. |
+| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` / `CLOUDINARY_URL` | Server (Vercel, Netlify Functions, Cloudflare Worker) | Optional until media uploads are enabled | [Cloudinary Console](https://console.cloudinary.com/settings/api-keys). `CLOUDINARY_URL` is an alternative that contains the API secret. Never use a `VITE_` or `EXPO_PUBLIC_` prefix for Cloudinary credentials. |
 | `EXPO_PUBLIC_API_URL` | Mobile App | Optional (Default: `http://localhost:4000`) | Base API URL pointing to the NestJS backend. (Use `http://10.0.2.2:4000` for Android emulator or LAN IP `http://192.168.x.x:4000` for physical devices). |
 | `EXPO_PUBLIC_SUPABASE_URL` | Mobile App | Required for Mobile Auth | Public URL of your Supabase project. |
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Mobile App | Required for Mobile Auth | Public anon key for mobile auth client. |
