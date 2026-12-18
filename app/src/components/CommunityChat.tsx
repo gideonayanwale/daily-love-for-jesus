@@ -205,11 +205,13 @@ export function CommunityChat({
   useEffect(() => {
     const handleOnline = () => { void syncOfflineQueue(); };
     window.addEventListener('online', handleOnline);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Async queue sync hydrates remote message state after network I/O.
     void syncOfflineQueue();
     return () => window.removeEventListener('online', handleOnline);
   }, [syncOfflineQueue]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Async polling hydrates message state after network I/O.
     void loadMessages();
     const interval = window.setInterval(() => { void loadMessages(); }, 5000);
     return () => window.clearInterval(interval);
@@ -242,6 +244,7 @@ export function CommunityChat({
   }, [isElevatedAdmin]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Async role data is loaded from authenticated admin endpoints.
     void loadElevatedAdminData();
   }, [loadElevatedAdminData]);
 
