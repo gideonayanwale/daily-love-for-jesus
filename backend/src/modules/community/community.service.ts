@@ -1061,7 +1061,7 @@ export class CommunityService {
       .limit(1);
 
     const group = groups[0];
-    if (!group) throw new NotFoundException('Group not found');
+    if (!group || group.status !== 'active') throw new NotFoundException('Active group not found');
     const requesterRole = await this.getUserRole(userId);
     const communityMembership = await db
       .select({ role: schema.communityMembers.role })
