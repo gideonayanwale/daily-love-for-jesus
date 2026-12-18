@@ -18,8 +18,8 @@
   "author": "Gideon Inioluwa Ayanwale",
   "type": "commonjs",
   "scripts": {
-    "build": "npm --prefix backend install --legacy-peer-deps && npm --prefix backend run build",
-    "build:all": "npm --prefix backend install --legacy-peer-deps && npm --prefix app install --legacy-peer-deps && npm --prefix backend run build && npm --prefix app run build",
+    "build": "npm run build:all",
+    "build:all": "npm --prefix backend ci --legacy-peer-deps && npm --prefix app ci --legacy-peer-deps && npm --prefix backend run build && npm --prefix app run build",
     "build:backend": "npm --prefix backend install --legacy-peer-deps && npm --prefix backend run build",
     "build:frontend": "npm --prefix app install --legacy-peer-deps && npm --prefix app run build",
     "dev": "npm run dev:all",
