@@ -349,3 +349,59 @@ export async function checkBackendConnection(): Promise<{
     };
   }
 }
+
+
+// ── The Gathering: anonymous suggestion arena ─────────────────────────────────
+export interface MobileAttachment {
+  url: string;
+  publicId: string;
+  resourceType: 'image' | 'video' | 'raw';
+  mimeType: string;
+  bytes: number;
+  format?: string;
+}
+export interface MobileGatheringPost {
+  id: string;
+  parentPostId: string | null;
+  body: string;
+  attachments: MobileAttachment[];
+  authorAlias: string;
+  createdAt: string;
+  status: string;
+}
+export const mobileGatheringApi = {
+  getEligibility: () => request<{ eligible: boolean; communityCount: number; identityProtectionConfigured: boolean }>('/api/mobile/gathering/eligibility'),
+  getBoxes: () => request<any[]>('/api/mobile/gathering/boxes'),
+  getThreads: (boxId: string) => request<any[]>(`/api/mobile/gathering/boxes/${encodeURIComponent(boxId)}/threads`),
+  getPosts: (threadId: string) => request<MobileGatheringPost[]>(`/api/mobile/gathering/threads/${encodeURIComponent(threadId)}/posts`),
+  createThread: (boxId: string, title: string, body: string, attachments: MobileAttachment[] = []) =>
+    request<{ id: string; title: string; status: string }>(`/api/mobile/gathering/boxes/${encodeURIComponent(boxId)}/threads`, {
+      method: 'POST', body: JSON.stringify({ title, body, attachments }),
+    }),
+  createPost: (threadId: string, body: string, parentPostId?: string, attachments: MobileAttachment[] = []) =>
+    request<any>(`/api/mobile/gathering/threads/${encodeURIComponent(threadId)}/posts`, {
+      method: 'POST', body: JSON.stringify({ body, parentPostId, attachments }),
+    }),
+  uploadSignature: (resourceType: 'image' | 'video' | 'raw' = 'image') =>
+    request<{ uploadUrl: string; publicId: string; resourceType: string; fields: Record<string, string | number> }>('/api/mobile/gathering/uploads/signature', {
+      method: 'POST', body: JSON.stringify({ resourceType }),
+    }),
+  reportPost: (postId: string, reason: string) =>
+    request<{ success: boolean }>(`/api/mobile/gathering/posts/${encodeURIComponent(postId)}/report`, {
+      method: 'POST', body: JSON.stringify({ reason }),
+    }),
+};
+
+// ── Personal Bible Reading Journey ───────────────────────────────────────────
+export const mobileReadingJourneyApi = {
+  getCatalog: () => request<any[]>('/api/mobile/reading-journey/catalog'),
+  getActive: () => request<any>('/api/mobile/reading-journey/active'),
+  getAnalytics: () => request<any>('/api/mobile/reading-journey/analytics'),
+  start: (planId: string) => request<any>('/api/mobile/reading-journey/start', { method: 'POST', body: JSON.stringify({ planId }) }),
+  pause: () => request<any>('/api/mobile/reading-journey/pause', { method: 'POST', body: JSON.stringify({}) }),
+  resume: () => request<any>('/api/mobile/reading-journey/resume', { method: 'POST', body: JSON.stringify({}) }),
+  completeChapter: (bookNumber: number, chapter: number) =>
+    request<{ success: boolean; alreadyCompleted: boolean }>('/api/mobile/reading-journey/complete', {
+      method: 'POST', body: JSON.stringify({ bookNumber, chapter }),
+    }),
+};

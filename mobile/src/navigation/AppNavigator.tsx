@@ -20,6 +20,8 @@ export function AppNavigator() {
         <Stack.Screen name="Hymns" component={HymnsScreen} />
         <Stack.Screen name="Devotionals" component={DevotionalsScreen} />
         <Stack.Screen name="Community" component={CommunityScreen} />
+        <Stack.Screen name="TheGathering" component={TheGatheringScreen} />
+        <Stack.Screen name="ReadingJourney" component={ReadingJourneyScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   )
