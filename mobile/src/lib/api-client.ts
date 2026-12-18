@@ -359,6 +359,7 @@ export interface MobileAttachment {
   mimeType: string;
   bytes: number;
   format?: string;
+  version?: number;
 }
 export interface MobileGatheringPost {
   id: string;

@@ -80,6 +80,7 @@ export function TheGatheringScreen() {
           mimeType: 'audio/m4a',
           bytes: asset.bytes ?? 0,
           format: asset.format,
+          version: asset.version,
         }]);
       } catch (error) {
         setRecording(null);

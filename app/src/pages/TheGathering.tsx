@@ -13,6 +13,7 @@ type Attachment = {
   mimeType: string;
   bytes: number;
   format?: string;
+  version?: number;
 };
 type Post = {
   id: string;
@@ -153,6 +154,7 @@ export default function TheGathering() {
           mimeType: file.type || 'application/octet-stream',
           bytes: result.bytes ?? file.size,
           format: result.format,
+          version: result.version,
         });
       }
       setAttachments((current) => [...current, ...uploaded].slice(0, 5));

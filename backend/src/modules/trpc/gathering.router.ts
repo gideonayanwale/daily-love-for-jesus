@@ -1,4 +1,4 @@
-import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq } from 'drizzle-orm';
@@ -71,6 +71,7 @@ const attachmentSchema = z.object({
   mimeType: z.string().min(1).max(120),
   bytes: z.number().int().positive().max(25 * 1024 * 1024),
   format: z.string().max(20).optional(),
+  version: z.number().int().positive().optional(),
 });
 
 
@@ -147,6 +148,21 @@ function cloudinaryCredentials() {
     throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Cloudinary media uploads are not configured.' });
   }
   return { cloudName, apiKey, apiSecret };
+}
+
+
+function signedCloudinaryDeliveryUrl(asset: any): string {
+  const { cloudName, apiSecret } = cloudinaryCredentials();
+  const extension = asset.resourceType === 'raw' || !asset.format ? '' : `.${asset.format}`;
+  const path = `${asset.publicId}${extension}`;
+  const digest = createHash('sha1')
+    .update(`${path}${apiSecret}`)
+    .digest('base64')
+    .replace(/\\+/g, '-')
+    .replace(/\\//g, '_')
+    .replace(/=+$/, '')
+    .slice(0, 8);
+  return `https://res.cloudinary.com/${cloudName}/${asset.resourceType}/authenticated/s--${digest}--/${path}`;
 }
 
 export function buildGatheringRouter(createRouter: any, protectedProcedure: any, databaseService: DatabaseService) {
@@ -273,7 +289,7 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         const thread = await db.select({ id: schema.gatheringThreads.id })
           .from(schema.gatheringThreads).where(eq(schema.gatheringThreads.id, input.threadId)).limit(1);
         if (!thread.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'Discussion not found.' });
-        return db.select({
+        const rows = await db.select({
           id: schema.gatheringPosts.id,
           parentPostId: schema.gatheringPosts.parentPostId,
           body: schema.gatheringPosts.body,
@@ -288,6 +304,13 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
           ))
           .orderBy(schema.gatheringPosts.createdAt)
           .limit(250);
+        return rows.map((post: any) => ({
+          ...post,
+          attachments: ((post.attachments ?? []) as any[]).map((asset) => ({
+            ...asset,
+            url: signedCloudinaryDeliveryUrl(asset),
+          })),
+        }));
       }),
 
     createPost: protectedProcedure
@@ -341,7 +364,7 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         const cloud = cloudinaryCredentials();
         const publicId = `the-gathering/${randomBytes(18).toString('hex')}`;
         const timestamp = Math.floor(Date.now() / 1000);
-        const params: Record<string, string | number> = { public_id: publicId, timestamp };
+        const params: Record<string, string | number> = { public_id: publicId, timestamp, type: 'authenticated' };
         if (input.resourceType === 'image') params.transformation = 'fl_strip_profile';
         const canonical = Object.keys(params).sort().map((key) => `${key}=${params[key]}`).join('&');
         const signature = createHmac('sha1', cloud.apiSecret).update(canonical + cloud.apiSecret).digest('hex');
