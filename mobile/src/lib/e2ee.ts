@@ -29,10 +29,10 @@ function bytesToBase64(bytes: Uint8Array): string {
   return result;
 }
 
-function base64ToBytes(base64: string): Uint8Array {
+function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   if (typeof atob === 'function') {
     const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
+    const bytes = new Uint8Array(new ArrayBuffer(binary.length));
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
@@ -50,7 +50,9 @@ function base64ToBytes(base64: string): Uint8Array {
     if (e2 !== -1) bytes.push(((e1 & 15) << 4) | (e2 >> 2));
     if (e3 !== -1) bytes.push(((e2 & 3) << 6) | e3);
   }
-  return new Uint8Array(bytes);
+  const result = new Uint8Array(new ArrayBuffer(bytes.length));
+  result.set(bytes);
+  return result;
 }
 
 export function isEncryptedMessage(content: string): boolean {
