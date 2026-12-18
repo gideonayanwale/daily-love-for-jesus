@@ -31,7 +31,6 @@ export default function TheGathering() {
   const utils = trpc.useUtils();
   const eligibility = trpc.gathering.eligibility.useQuery();
   const boxesQuery = trpc.gathering.boxes.useQuery(undefined, { enabled: eligibility.data?.eligible === true, refetchInterval: 30000 });
-  const myCommunitiesQuery = trpc.community.myCommunities.useQuery(undefined, { enabled: eligibility.data?.eligible === true });
   const boxes = boxesQuery.data ?? [];
   const [boxId, setBoxId] = useState<string | null>(null);
   const activeBoxId = boxId ?? boxes[0]?.id ?? null;
@@ -106,7 +105,7 @@ export default function TheGathering() {
   });
 
   const isPlatformAdmin = isSuperAdmin || user?.role === 'elevated_admin';
-  const canManageBoxes = isPlatformAdmin || (myCommunitiesQuery.data ?? []).some((membership: any) => ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN', 'COMMUNITY_MODERATOR'].includes(membership.role));
+  const canManageBoxes = isPlatformAdmin || eligibility.data?.canManageBoxes === true;
   const canContribute = eligibility.data?.eligible === true && eligibility.data.identityProtectionConfigured === true;
   const replies = useMemo(() => posts.reduce<Record<string, Post[]>>((acc, post) => {
     if (post.parentPostId) (acc[post.parentPostId] ??= []).push(post);

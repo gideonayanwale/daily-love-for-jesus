@@ -19,6 +19,9 @@ export function TheGatheringScreen() {
   const [saving, setSaving] = useState(false);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [attachments, setAttachments] = useState<MobileAttachment[]>([]);
+  const [showBoxForm, setShowBoxForm] = useState(false);
+  const [boxTitle, setBoxTitle] = useState('');
+  const [boxDescription, setBoxDescription] = useState('');
 
   const activeBoxId = boxId ?? boxes[0]?.id ?? null;
   const activeThreadId = threadId === '__new__' ? null : threadId ?? threads[0]?.id ?? null;
@@ -144,7 +147,8 @@ export function TheGatheringScreen() {
           <Text className="text-white/70 text-xs leading-5">Your account-to-alias mapping is encrypted separately. Discussion content is readable to eligible members. Voice recordings may identify the speaker.</Text>
         </GlassCard>
         {!eligibility.identityProtectionConfigured && <GlassCard title="Posting temporarily unavailable"><Text className="text-rose-200 text-xs">The server identity encryption key is not configured. You can read discussions, but cannot contribute yet.</Text></GlassCard>}
-        <Text className="text-white font-bold text-base mt-3 mb-2">Suggestion boxes</Text>
+        <View className="flex-row items-center justify-between mt-3 mb-2"><Text className="text-white font-bold text-base">Suggestion boxes</Text>{eligibility.canManageBoxes && <TouchableOpacity onPress={() => setShowBoxForm((value) => !value)}><Text className="text-amber-300 text-xs">Create box</Text></TouchableOpacity>}</View>
+        {showBoxForm && <GlassCard title="New suggestion box"><TextInput value={boxTitle} onChangeText={setBoxTitle} placeholder="Box title" placeholderTextColor="#94a3b8" className="mb-2 rounded-xl border border-white/10 bg-white/5 p-3 text-white" /><TextInput value={boxDescription} onChangeText={setBoxDescription} placeholder="Description" placeholderTextColor="#94a3b8" multiline className="rounded-xl border border-white/10 bg-white/5 p-3 text-white" /><TouchableOpacity onPress={async () => { try { await mobileGatheringApi.createBox(boxTitle, boxDescription); setBoxTitle(''); setBoxDescription(''); setShowBoxForm(false); setBoxes(await mobileGatheringApi.getBoxes()); } catch (error) { Alert.alert('Suggestion box', error instanceof Error ? error.message : 'Unable to create box.'); } }} className="mt-3 rounded-xl bg-amber-500 p-3"><Text className="text-slate-950 text-center text-xs font-bold">Create box</Text></TouchableOpacity></GlassCard>}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
           {boxes.map((box) => <TouchableOpacity key={box.id} onPress={() => { setBoxId(box.id); setThreadId(null); }} className={`mr-2 rounded-xl border px-3 py-2 ${activeBoxId === box.id ? 'border-amber-400 bg-amber-500/20' : 'border-white/10 bg-white/5'}`}><Text className="text-white text-xs font-semibold">{box.title}</Text></TouchableOpacity>)}
         </ScrollView>

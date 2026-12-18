@@ -41,6 +41,20 @@ export class MobileFeaturesController {
     return (await this.caller(req, res)).gathering.boxes();
   }
 
+
+  @Post('gathering/boxes')
+  @ApiOperation({ summary: 'Create an official suggestion box for an authorized administrator' })
+  async createGatheringBox(
+    @Body() body: { title: string; description?: string },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return (await this.caller(req, res)).gathering.createBox({
+      title: body.title,
+      description: body.description,
+    });
+  }
+
   @Get('gathering/boxes/:boxId/threads')
   async gatheringThreads(
     @Param('boxId') boxId: string,

@@ -200,7 +200,7 @@ export const appRouter = t.router({
       .mutation(async () => ({ success: true })),
   }),
   gathering: t.router({
-    eligibility: t.procedure.query(async () => ({ eligible: false, communityCount: 0, identityProtectionConfigured: false })),
+    eligibility: t.procedure.query(async () => ({ eligible: false, communityCount: 0, identityProtectionConfigured: false, canManageBoxes: false })),
     boxes: t.procedure.query(async () => [] as any[]),
     createBox: t.procedure.input(z.object({ title: z.string(), description: z.string().optional() })).mutation(async () => ({} as any)),
     threads: t.procedure.input(z.object({ boxId: z.string() })).query(async () => [] as any[]),

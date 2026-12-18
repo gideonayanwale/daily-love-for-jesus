@@ -169,13 +169,14 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
   return createRouter({
     eligibility: protectedProcedure.query(async ({ ctx }: any) => {
       const db = databaseService.getDb();
-      const memberships = await db.select({ id: schema.communityMembers.id })
+      const memberships = await db.select({ id: schema.communityMembers.id, role: schema.communityMembers.role })
         .from(schema.communityMembers)
         .where(and(eq(schema.communityMembers.userId, ctx.user.id), eq(schema.communityMembers.status, 'active')));
       return {
         eligible: memberships.length > 0,
         communityCount: memberships.length,
         identityProtectionConfigured: Buffer.from(process.env.GATHERING_IDENTITY_ENCRYPTION_KEY ?? '', 'base64').length === 32,
+        canManageBoxes: ctx.isSuperAdmin === true || ctx.user.role === 'elevated_admin' || memberships.some((membership: any) => ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN', 'COMMUNITY_MODERATOR'].includes(membership.role)),
       };
     }),
 

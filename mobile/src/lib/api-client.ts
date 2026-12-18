@@ -371,8 +371,9 @@ export interface MobileGatheringPost {
   status: string;
 }
 export const mobileGatheringApi = {
-  getEligibility: () => request<{ eligible: boolean; communityCount: number; identityProtectionConfigured: boolean }>('/api/mobile/gathering/eligibility'),
+  getEligibility: () => request<{ eligible: boolean; communityCount: number; identityProtectionConfigured: boolean; canManageBoxes: boolean }>('/api/mobile/gathering/eligibility'),
   getBoxes: () => request<any[]>('/api/mobile/gathering/boxes'),
+  createBox: (title: string, description?: string) => request<any>('/api/mobile/gathering/boxes', { method: 'POST', body: JSON.stringify({ title, description }) }),
   getThreads: (boxId: string) => request<any[]>(`/api/mobile/gathering/boxes/${encodeURIComponent(boxId)}/threads`),
   getPosts: (threadId: string) => request<MobileGatheringPost[]>(`/api/mobile/gathering/threads/${encodeURIComponent(threadId)}/posts`),
   createThread: (boxId: string, title: string, body: string, attachments: MobileAttachment[] = []) =>
