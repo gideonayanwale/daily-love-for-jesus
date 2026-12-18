@@ -102,8 +102,17 @@ export const communityRouter = createRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Group not found" });
       }
 
-      if (!membership) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "You are not an active member of this group." });
+      const communityMembership = await db.query.communityMembers.findFirst({
+        where: and(
+          eq(communityMembers.communityId, group.communityId),
+          eq(communityMembers.userId, ctx.user.id),
+          eq(communityMembers.status, "active"),
+        ),
+      });
+      const isCommunityLeader = ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(communityMembership?.role ?? '');
+      const isPlatformAdmin = ctx.isSuperAdmin === true || ctx.user.role === 'elevated_admin';
+      if (!membership && !isCommunityLeader && !isPlatformAdmin) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "You are not an active member or administrator of this group community." });
       }
 
       // Fetch announcements
@@ -139,7 +148,7 @@ export const communityRouter = createRouter({
 
       return {
         group,
-        myRole: membership?.role ?? null,
+        myRole: membership?.role ?? communityMembership?.role ?? (isPlatformAdmin ? ctx.user.role : null),
         announcements: recentAnnouncements,
         assignments: activeAssignments,
       };
@@ -275,7 +284,7 @@ export const communityRouter = createRouter({
       });
       if (!community) throw new TRPCError({ code: "NOT_FOUND", message: "Active community not found." });
       const accountDb = await getSupabaseDb();
-      if (!accountDb) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Supabase account database is unavailable." });
+      if (!accountDb) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account database is unavailable." });
       const target = await accountDb.query.users.findFirst({ where: eq(users.id, input.userId) });
       if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Target user not found." });
       const existing = await db.query.communityMembers.findFirst({
