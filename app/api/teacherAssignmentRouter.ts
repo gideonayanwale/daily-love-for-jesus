@@ -1,9 +1,9 @@
 import { createRouter, elevatedAdminQuery } from './middleware';
 import { getDb } from './queries/connection';
 import { groups, communities, groupMembers, users } from '@db/schema';
-import { eq, and, notInArray } from 'drizzle-orm';
+import { eq, and, notInArray, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { communityMembers } from '@db/schema';
+import { communityMembers, auditLogs } from '@db/schema';
 import { TRPCError } from '@trpc/server';
 
 export const teacherAssignmentRouter = createRouter({
@@ -22,6 +22,7 @@ export const teacherAssignmentRouter = createRouter({
         },
         groupMembers: {
           userId: groupMembers.userId,
+          role: groupMembers.role,
         },
         users: {
           id: users.id,
@@ -35,21 +36,38 @@ export const teacherAssignmentRouter = createRouter({
         groupMembers,
         and(
           eq(groupMembers.groupId, groups.id),
-          eq(groupMembers.role, 'teacher'),
+          inArray(groupMembers.role, ['teacher', 'assistant_teacher']),
           eq(groupMembers.status, 'active')
         )
       )
       .leftJoin(users, eq(groupMembers.userId, users.id))
       .where(eq(groups.status, 'active'));
 
-    return rows.map((row) => ({
-      groupId: row.groups.id,
-      groupName: row.groups.name,
-      communityName: row.communities.name,
-      currentTeacher:
-        row.users.id != null
-          ? { userId: row.users.id, name: row.users.name, email: row.users.email }
-          : null,
+    const grouped = new Map<number, {
+      groupId: number;
+      groupName: string;
+      communityName: string;
+      teachers: Array<{ userId: string; role: string; name: string | null; email: string | null }>;
+    }>();
+    for (const row of rows) {
+      let group = grouped.get(row.groups.id);
+      if (!group) {
+        group = { groupId: row.groups.id, groupName: row.groups.name, communityName: row.communities.name, teachers: [] };
+        grouped.set(row.groups.id, group);
+      }
+      if (row.users.id) {
+        group.teachers.push({
+          userId: row.users.id,
+          role: row.groupMembers?.role ?? 'teacher',
+          name: row.users.name,
+          email: row.users.email,
+        });
+      }
+    }
+    return Array.from(grouped.values()).map((group) => ({
+      ...group,
+      currentTeacher: group.teachers.find((teacher) => teacher.role === 'teacher') ?? null,
+      assistantTeachers: group.teachers.filter((teacher) => teacher.role === 'assistant_teacher'),
     }));
   }),
 
@@ -74,7 +92,7 @@ export const teacherAssignmentRouter = createRouter({
         .where(
           and(
             eq(groupMembers.groupId, input.groupId),
-            eq(groupMembers.role, 'teacher'),
+            inArray(groupMembers.role, ['teacher', 'assistant_teacher']),
             eq(groupMembers.status, 'active')
           )
         );
@@ -117,8 +135,12 @@ export const teacherAssignmentRouter = createRouter({
 
   // ── Assign a user as teacher of a group ───────────────────────────────────
   assign: elevatedAdminQuery
-    .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
-    .mutation(async ({ input }) => {
+    .input(z.object({
+      groupId: z.number().int().positive(),
+      userId: z.string().uuid(),
+      role: z.enum(['teacher', 'assistant_teacher']).default('teacher'),
+    }))
+    .mutation(async ({ ctx, input }) => {
       const db = await getDb();
 
       const group = await db.query.groups.findFirst({ where: eq(groups.id, input.groupId) });
@@ -142,7 +164,7 @@ export const teacherAssignmentRouter = createRouter({
       if (existing) {
         await db
           .update(groupMembers)
-          .set({ role: 'teacher', status: 'active' })
+          .set({ role: input.role, status: 'active', invitedBy: ctx.user.id })
           .where(
             and(
               eq(groupMembers.groupId, input.groupId),
@@ -153,23 +175,34 @@ export const teacherAssignmentRouter = createRouter({
         await db.insert(groupMembers).values({
           groupId: input.groupId,
           userId: input.userId,
-          role: 'teacher',
+          role: input.role,
           status: 'active',
+          invitedBy: ctx.user.id,
         });
       }
 
-      return { success: true };
+      await db.insert(auditLogs).values({
+        actorId: ctx.user.id,
+        communityId: group.communityId,
+        groupId: input.groupId,
+        action: 'assign_group_teacher_role',
+        resourceType: 'group_member',
+        resourceId: input.userId,
+        metadata: { targetRole: input.role },
+        occurredAt: new Date(),
+      });
+      return { success: true, role: input.role };
     }),
 
   // ── Remove teacher role from a group member ───────────────────────────────
   remove: elevatedAdminQuery
-    .input(z.object({ groupId: z.number(), userId: z.string() }))
-    .mutation(async ({ input }) => {
+    .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
       const db = await getDb();
       const existing = await db.query.groupMembers.findFirst({
         where: and(eq(groupMembers.groupId, input.groupId), eq(groupMembers.userId, input.userId)),
       });
-      if (!existing || existing.role !== 'teacher') {
+      if (!existing || !['teacher', 'assistant_teacher'].includes(existing.role)) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Active teacher assignment not found' });
       }
 
@@ -183,6 +216,15 @@ export const teacherAssignmentRouter = createRouter({
           )
         );
 
+      await db.insert(auditLogs).values({
+        actorId: ctx.user.id,
+        groupId: input.groupId,
+        action: 'remove_group_teacher_role',
+        resourceType: 'group_member',
+        resourceId: input.userId,
+        metadata: { previousRole: existing.role },
+        occurredAt: new Date(),
+      });
       return { success: true };
     }),
 });
