@@ -598,7 +598,7 @@ export class CommunityService {
     if (!data.title?.trim() || data.title.length > 255 || !data.body?.trim() || data.body.length > 10000) {
       throw new BadRequestException('Announcement title/body is invalid or too long.');
     }
-    await this.assertGroupRole(userId, data.groupId, ['teacher', 'assistant_teacher']);
+    await this.assertCanManageGroup(userId, data.groupId);
     const db = this.dbService.getDb();
 
     const groups = await db
@@ -1979,11 +1979,19 @@ export class CommunityService {
           eq(schema.groupMembers.userId, senderId),
           eq(schema.groupMembers.status, 'active'),
         )).limit(1);
-      if (!membership.length && !platformAdmin) {
-        throw new ForbiddenException('You must be an active group member to post here.');
+      const communityMembership = await db.select({ role: schema.communityMembers.role })
+        .from(schema.communityMembers)
+        .where(and(
+          eq(schema.communityMembers.communityId, group.communityId),
+          eq(schema.communityMembers.userId, senderId),
+          eq(schema.communityMembers.status, 'active'),
+        )).limit(1);
+      const isCommunityLeader = ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(communityMembership[0]?.role ?? '');
+      if (!membership.length && !platformAdmin && !isCommunityLeader) {
+        throw new ForbiddenException('You must be an active group or community administrator to post here.');
       }
-      if (group.onlyAdminsCanPost && !platformAdmin && !['teacher', 'assistant_teacher'].includes(membership[0]?.role ?? '')) {
-        throw new ForbiddenException('Only group administrators can post in this group.');
+      if (group.onlyAdminsCanPost && !platformAdmin && !isCommunityLeader && !['teacher', 'assistant_teacher'].includes(membership[0]?.role ?? '')) {
+        throw new ForbiddenException('Only group or community administrators can post in this group.');
       }
     }
 
@@ -2079,13 +2087,31 @@ export class CommunityService {
     if (channelType === 'group') {
       if (!Number.isSafeInteger(options.groupId) || options.groupId! < 1) throw new BadRequestException('A valid groupId is required.');
 
+      const groupRows = await db.select({
+        communityId: schema.groups.communityId,
+        status: schema.groups.status,
+      }).from(schema.groups)
+        .where(eq(schema.groups.id, options.groupId))
+        .limit(1);
+      const group = groupRows[0];
+      if (!group || group.status !== 'active') throw new NotFoundException('Active group not found.');
       const membership = await db.select({ id: schema.groupMembers.id }).from(schema.groupMembers)
         .where(and(
           eq(schema.groupMembers.groupId, options.groupId),
           eq(schema.groupMembers.userId, userId),
           eq(schema.groupMembers.status, 'active'),
         )).limit(1);
-      if (!membership.length && !platformAdmin) throw new ForbiddenException('You are not a member of this group.');
+      const communityMembership = await db.select({ role: schema.communityMembers.role })
+        .from(schema.communityMembers)
+        .where(and(
+          eq(schema.communityMembers.communityId, group.communityId),
+          eq(schema.communityMembers.userId, userId),
+          eq(schema.communityMembers.status, 'active'),
+        )).limit(1);
+      const isCommunityLeader = ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(communityMembership[0]?.role ?? '');
+      if (!membership.length && !platformAdmin && !isCommunityLeader) {
+        throw new ForbiddenException('You are not a member or administrator of this group community.');
+      }
     }
     if (channelType === 'dm') {
       if (
@@ -2176,6 +2202,18 @@ export class CommunityService {
           eq(schema.groupMembers.status, 'active'),
         )).limit(1);
       scopedModerator = ['teacher', 'assistant_teacher'].includes(member[0]?.role ?? '');
+      const groupRows = await db.select({ communityId: schema.groups.communityId })
+        .from(schema.groups).where(eq(schema.groups.id, msg.groupId)).limit(1);
+      if (groupRows[0]) {
+        const communityMember = await db.select({ role: schema.communityMembers.role })
+          .from(schema.communityMembers)
+          .where(and(
+            eq(schema.communityMembers.communityId, groupRows[0].communityId),
+            eq(schema.communityMembers.userId, userId),
+            eq(schema.communityMembers.status, 'active'),
+          )).limit(1);
+        scopedModerator = scopedModerator || ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(communityMember[0]?.role ?? '');
+      }
     } else if (msg.communityId) {
       const member = await db.select({ role: schema.communityMembers.role }).from(schema.communityMembers)
         .where(and(
