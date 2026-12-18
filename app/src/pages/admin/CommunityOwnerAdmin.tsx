@@ -105,6 +105,7 @@ export default function CommunityOwnerAdmin() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Async role data is loaded from authenticated admin endpoints.
     void loadAdminData();
   }, [loadAdminData]);
 
