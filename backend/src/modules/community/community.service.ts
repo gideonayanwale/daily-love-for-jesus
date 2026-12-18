@@ -1837,11 +1837,15 @@ export class CommunityService {
       throw new BadRequestException('Group and user IDs are invalid.');
     }
     const db = this.dbService.getDb();
-    const existing = await db.select({ id: schema.groupMembers.id, role: schema.groupMembers.role })
+    const existing = await db.select({
+      id: schema.groupMembers.id,
+      role: schema.groupMembers.role,
+      status: schema.groupMembers.status,
+    })
       .from(schema.groupMembers)
       .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, targetUserId)))
       .limit(1);
-    if (!existing.length || !['teacher', 'assistant_teacher'].includes(existing[0].role)) {
+    if (!existing.length || existing[0].status !== 'active' || !['teacher', 'assistant_teacher'].includes(existing[0].role)) {
       throw new NotFoundException('Active Sunday School administrator assignment not found.');
     }
     await db.transaction(async (tx) => {
