@@ -2313,6 +2313,17 @@ export class CommunityService {
 
     // ─── Superadmin Cloudinary Backup Sync ─────────────────────────────────────
   private parseCloudinaryUrl(): { cloudName: string; apiKey: string; apiSecret: string } | null {
+    const cloudName =
+      this.configService.get<string>('integrations.cloudinaryCloudName') ||
+      process.env.CLOUDINARY_CLOUD_NAME;
+    const apiKey =
+      this.configService.get<string>('integrations.cloudinaryApiKey') ||
+      process.env.CLOUDINARY_API_KEY;
+    const apiSecret =
+      this.configService.get<string>('integrations.cloudinaryApiSecret') ||
+      process.env.CLOUDINARY_API_SECRET;
+    if (cloudName && apiKey && apiSecret) return { cloudName, apiKey, apiSecret };
+
     const rawUrl =
       this.configService.get<string>('integrations.cloudinaryUrl') ||
       process.env.CLOUDINARY_URL;
