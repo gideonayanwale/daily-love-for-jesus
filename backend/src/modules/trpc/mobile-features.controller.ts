@@ -26,7 +26,7 @@ export class MobileFeaturesController {
     if (!context.user || context.authError) {
       throw new UnauthorizedException('A valid signed-in session is required.');
     }
-    return this.trpcService.appRouter.createCaller(context);
+    return (this.trpcService.appRouter as any).createCaller(context);
   }
 
   @Get('gathering/eligibility')
