@@ -14,7 +14,7 @@ import {
   users,
   auditLogs,
 } from "@db/schema";
-import { eq, and, sql, desc } from "drizzle-orm";
+import { eq, and, sql, desc, notInArray } from "drizzle-orm";
 import { assertGroupRole } from "./lib/rbac";
 import { TRPCError } from "@trpc/server";
 
