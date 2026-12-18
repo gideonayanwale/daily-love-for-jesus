@@ -26,6 +26,8 @@ export function ReadingJourneyScreen() {
 
   useEffect(() => {
     refresh().catch((error) => Alert.alert('Reading Journey', error.message)).finally(() => setLoading(false));
+    const interval = setInterval(() => { void refresh().catch(() => {}); }, 30000);
+    return () => clearInterval(interval);
   }, []);
 
   async function start(planId: string) {

@@ -7,6 +7,8 @@ import { HymnsScreen } from '../screens/HymnsScreen'
 import { DevotionalsScreen } from '../screens/DevotionalsScreen'
 import { CommunityScreen } from '../screens/CommunityScreen'
 import { AuthScreen } from '../screens/AuthScreen'
+import { TheGatheringScreen } from '../screens/TheGatheringScreen'
+import { ReadingJourneyScreen } from '../screens/ReadingJourneyScreen'
 
 const Stack = createNativeStackNavigator()
 

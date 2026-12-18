@@ -46,8 +46,10 @@ export function TheGatheringScreen() {
   useEffect(() => {
     if (!activeBoxId) { setThreads([]); return; }
     let alive = true;
-    mobileGatheringApi.getThreads(activeBoxId).then((items) => { if (alive) setThreads(items); }).catch(() => {});
-    return () => { alive = false; };
+    const loadThreads = () => mobileGatheringApi.getThreads(activeBoxId).then((items) => { if (alive) setThreads(items); }).catch(() => {});
+    loadThreads();
+    const interval = setInterval(loadThreads, 10000);
+    return () => { alive = false; clearInterval(interval); };
   }, [activeBoxId]);
 
   useEffect(() => {
