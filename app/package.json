@@ -15,8 +15,8 @@
     "start": "cross-env NODE_ENV=production node dist/boot.js",
     "deploy:netlify": "netlify deploy --prod --dir=dist/public",
     "deploy:cloudflare": "wrangler pages deploy dist/public",
-    "deploy:worker": "wrangler deploy",
-    "dev:worker": "wrangler dev",
+    "deploy:worker": "npm run build && cd .. && npx --yes wrangler@4.176.0 deploy --config wrangler.toml",
+    "dev:worker": "cd .. && npx --yes wrangler@4.176.0 dev --config wrangler.toml",
     "check": "tsc -b",
     "format": "prettier --write .",
     "test": "vitest run",
@@ -26,7 +26,8 @@
     "db:push:neon": "cross-env NEON_DATABASE_URL=$NEON_DATABASE_URL drizzle-kit push",
     "db:push:supabase": "cross-env NEON_DATABASE_URL= drizzle-kit push",
     "db:seed": "tsx db/seed.ts",
-    "lint:ui": "eslint src/components/ExplorePanel.tsx src/components/AppLayout.tsx src/components/AnalyticsConsentBanner.tsx src/pages/Home.tsx src/pages/Bible.tsx src/pages/BibleReader.tsx src/pages/Dashboard.tsx src/pages/Community.tsx src/pages/admin/DevotionalAdmin.tsx src/providers/trpc.tsx src/lib/analytics.ts src/lib/supabase.ts src/lib/supabase.test.ts src/hooks/useAuth.ts src/hooks/useDevotionalRealtime.ts src/types/trpc-router.ts api/boot.ts api/auth-router.ts api/queries/users.ts api/lib/rbac.ts api/lib/supabase.ts api/hymnsRouter.ts api/middleware.ts db/seed.ts src/pages/admin/CommunityOwnerAdmin.tsx src/pages/admin/TeacherAssignmentAdmin.tsx src/components/CommunityChat.tsx api/communityRouter.ts api/teacherAssignmentRouter.ts api/mediaRouter.ts"
+    "lint:ui": "eslint src/components/ExplorePanel.tsx src/components/AppLayout.tsx src/components/AnalyticsConsentBanner.tsx src/pages/Home.tsx src/pages/Bible.tsx src/pages/BibleReader.tsx src/pages/Dashboard.tsx src/pages/Community.tsx src/pages/admin/DevotionalAdmin.tsx src/providers/trpc.tsx src/lib/analytics.ts src/lib/supabase.ts src/lib/supabase.test.ts src/hooks/useAuth.ts src/hooks/useDevotionalRealtime.ts src/types/trpc-router.ts api/boot.ts api/auth-router.ts api/queries/users.ts api/lib/rbac.ts api/lib/supabase.ts api/hymnsRouter.ts api/middleware.ts db/seed.ts src/pages/admin/CommunityOwnerAdmin.tsx src/pages/admin/TeacherAssignmentAdmin.tsx src/components/CommunityChat.tsx api/communityRouter.ts api/teacherAssignmentRouter.ts api/mediaRouter.ts",
+    "check:worker": "npm run build && cd .. && npx --yes wrangler@4.176.0 deploy --dry-run --outdir .wrangler/dry-run --config wrangler.toml"
   },
   "scripts-windows-help": {
     "fix:windows": "powershell -ExecutionPolicy Bypass -NoProfile -File ./scripts/windows-fix.ps1"
