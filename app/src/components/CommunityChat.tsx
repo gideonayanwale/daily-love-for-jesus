@@ -1073,9 +1073,12 @@ export function CommunityChat({
                 )}
 
                 {(activeChannel === 'group' || activeChannel === 'community') && (
-                  <span className="text-[10px] text-emerald-600 font-medium ml-auto flex items-center gap-1">
+                  <span
+                    className="text-[10px] text-amber-700 dark:text-amber-300 font-medium ml-auto flex items-center gap-1"
+                    title="Text uses AES-GCM, but channel keys are currently derived from public IDs and attachments are not yet encrypted. Do not treat this chat as fully end-to-end encrypted."
+                  >
                     <Lock className="w-2.5 h-2.5" />
-                    <span>E2EE Active</span>
+                    <span>Encryption setup incomplete</span>
                   </span>
                 )}
               </div>
