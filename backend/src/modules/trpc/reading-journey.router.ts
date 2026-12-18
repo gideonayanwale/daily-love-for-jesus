@@ -105,7 +105,7 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
       if (!rows[0]) return null;
       const enrollment = rows[0];
       const start = new Date(enrollment.startDate);
-      const today = new Date();
+      const today = enrollment.status === 'paused' && enrollment.pausedAt ? new Date(enrollment.pausedAt) : new Date();
       const dayNumber = Math.max(1, Math.floor((Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())) / 86400000) + 1);
       const days = await db.select({
         dayNumber: schema.userReadingPlanDays.dayNumber,
@@ -179,6 +179,21 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
             readings,
           }));
           await tx.insert(schema.userReadingPlanDays).values(dayRows);
+          const priorCompletions = await tx.select({
+            bookNumber: schema.userReadingCompletions.bookNumber,
+            chapter: schema.userReadingCompletions.chapter,
+          }).from(schema.userReadingCompletions).where(eq(schema.userReadingCompletions.userId, ctx.user.id));
+          const priorSet = new Set(priorCompletions.map((item: any) => `${item.bookNumber}:${item.chapter}`));
+          for (const day of dayRows) {
+            if (day.readings.length && day.readings.every((item) => priorSet.has(`${item.bookNumber}:${item.chapter}`))) {
+              await tx.update(schema.userReadingPlanDays)
+                .set({ status: 'completed', completedAt: new Date() })
+                .where(and(
+                  eq(schema.userReadingPlanDays.enrollmentId, enrollment.id),
+                  eq(schema.userReadingPlanDays.dayNumber, day.dayNumber),
+                ));
+            }
+          }
           return { enrollmentId: enrollment.id, planName: plan.name, startDate: normalizedStart, durationDays: plan.durationDays };
         });
       }),
@@ -211,12 +226,17 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
         startDate: utcDatePlus(paused.startDate, shiftDays),
       }).where(eq(schema.userReadingPlanEnrollments.id, paused.id));
       if (shiftDays > 0) {
-        const scheduled = await db.select({ id: schema.userReadingPlanDays.id, scheduledDate: schema.userReadingPlanDays.scheduledDate })
-          .from(schema.userReadingPlanDays).where(eq(schema.userReadingPlanDays.enrollmentId, paused.id));
+        const scheduled = await db.select({
+          id: schema.userReadingPlanDays.id,
+          scheduledDate: schema.userReadingPlanDays.scheduledDate,
+          status: schema.userReadingPlanDays.status,
+        }).from(schema.userReadingPlanDays).where(eq(schema.userReadingPlanDays.enrollmentId, paused.id));
         for (const day of scheduled) {
-          await db.update(schema.userReadingPlanDays)
-            .set({ scheduledDate: utcDatePlus(day.scheduledDate, shiftDays) })
-            .where(eq(schema.userReadingPlanDays.id, day.id));
+          if (day.status !== 'completed') {
+            await db.update(schema.userReadingPlanDays)
+              .set({ scheduledDate: utcDatePlus(day.scheduledDate, shiftDays) })
+              .where(eq(schema.userReadingPlanDays.id, day.id));
+          }
         }
       }
       return { success: true };
@@ -278,7 +298,7 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
         }
         const enrollments = await db.select({ id: schema.userReadingPlanEnrollments.id })
           .from(schema.userReadingPlanEnrollments)
-          .where(and(eq(schema.userReadingPlanEnrollments.userId, ctx.user.id), eq(schema.userReadingPlanEnrollments.status, 'active')));
+          .where(and(eq(schema.userReadingPlanEnrollments.userId, ctx.user.id), inArray(schema.userReadingPlanEnrollments.status, ['active', 'paused'])));
         if (enrollments[0]) {
             const allDone = new Set((await db.select({
             bookNumber: schema.userReadingCompletions.bookNumber,
@@ -294,6 +314,15 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
               await db.update(schema.userReadingPlanDays).set({ status: 'completed', completedAt })
                 .where(eq(schema.userReadingPlanDays.id, day.id));
             }
+          }
+          const [totals] = await db.select({ total: sql<number>`count(*)::int` }).from(schema.userReadingPlanDays)
+            .where(eq(schema.userReadingPlanDays.enrollmentId, enrollments[0].id));
+          const [completedTotals] = await db.select({ total: sql<number>`count(*)::int` }).from(schema.userReadingPlanDays)
+            .where(and(eq(schema.userReadingPlanDays.enrollmentId, enrollments[0].id), eq(schema.userReadingPlanDays.status, 'completed')));
+          if (totals?.total && completedTotals?.total >= totals.total) {
+            await db.update(schema.userReadingPlanEnrollments)
+              .set({ status: 'completed', endedAt: completedAt })
+              .where(eq(schema.userReadingPlanEnrollments.id, enrollments[0].id));
           }
         }
         return { success: true, alreadyCompleted: !inserted };

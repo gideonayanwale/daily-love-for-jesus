@@ -147,3 +147,24 @@ INSERT INTO personal_reading_plan_catalog (slug, name, scope, duration_days, des
 ('new-testament-1-month','New Testament in 1 Month','new_testament',30,'A focused one-month New Testament reading plan.'),
 ('entire-bible-1-year','Entire Bible in 1 Year','whole_bible',365,'Read through the complete Bible in one year.')
 ON CONFLICT (slug) DO NOTHING;
+
+-- Preserve existing chapter-completion history when introducing the normalized,
+-- idempotent completion ledger used by Reading Journey analytics.
+INSERT INTO user_reading_completions (user_id, book_number, chapter, verse_count, completed_at, source)
+SELECT
+  progress.user_id,
+  books.book_number,
+  progress.chapter,
+  COALESCE(verses.verse_count, progress.last_verse, 0),
+  progress.updated_at,
+  'legacy_progress'
+FROM user_reading_progress AS progress
+JOIN bible_books AS books ON books.id = progress.book_id
+LEFT JOIN (
+  SELECT book_number, chapter, COUNT(*)::int AS verse_count
+  FROM bible_verses
+  WHERE translation = 'KJV'
+  GROUP BY book_number, chapter
+) AS verses ON verses.book_number = books.book_number AND verses.chapter = progress.chapter
+WHERE progress.completed = true
+ON CONFLICT (user_id, book_number, chapter) DO NOTHING;

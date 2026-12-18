@@ -79,7 +79,7 @@ async function broadcastGatheringEvent(threadId: string, action: string) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
   if (!supabaseUrl || !serviceKey) return;
   try {
-    await fetch(`${supabaseUrl.replace(/\\/$/, '')}/realtime/v1/api/broadcast?private=false`, {
+    await fetch(`${supabaseUrl.replace(/\/$/, '')}/realtime/v1/api/broadcast?private=false`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -380,7 +380,7 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         const db = databaseService.getDb();
         await assertEligible(db, ctx.user.id);
         if (!input.postId && !input.threadId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'A post or discussion is required.' });
-        await assertModerator(db, ctx.user.id, ctx.isSuperAdmin === true);
+        await assertModerator(db, ctx.user.id, ctx.isSuperAdmin === true, ctx.user.role);
         if (input.action === 'lock_thread' || input.action === 'unlock_thread') {
           if (!input.threadId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'A discussion is required for this action.' });
           await db.update(schema.gatheringThreads)
