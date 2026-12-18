@@ -80,7 +80,7 @@ async function broadcastGatheringEvent(threadId: string, action: string) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
   if (!supabaseUrl || !serviceKey) return;
   try {
-    await fetch(`${supabaseUrl.replace(/\/$/, '')}/realtime/v1/api/broadcast?private=false`, {
+    await fetch(`${(supabaseUrl.endsWith('/') ? supabaseUrl.slice(0, -1) : supabaseUrl)}/realtime/v1/api/broadcast?private=false`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -112,7 +112,7 @@ async function getThreadIdentity(tx: any, threadId: string, userId: string) {
   if (existing[0]) return existing[0].alias as string;
 
   const encrypted = encryptIdentity(userId, key);
-  const alias = `Member-${randomBytes(3).toString('hex').toUpperCase()}`;
+  const alias = `Member-${randomBytes(6).toString('hex').toUpperCase()}`;
   await tx.insert(schema.gatheringIdentityMappings).values({
     threadId,
     alias,

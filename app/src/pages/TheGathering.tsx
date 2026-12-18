@@ -328,7 +328,7 @@ function PostCard({ post, onReply, onReport, onHide }: { post: Post; onReply: ()
       {post.body && <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{post.body}</p>}
       {post.attachments?.map((attachment) => (
         <div key={attachment.publicId} className="mt-3">
-          {attachment.resourceType === 'image' ? <img src={attachment.url} alt="Anonymous contribution attachment" loading="lazy" className="max-h-72 rounded-xl object-contain" /> : attachment.resourceType === 'video' ? <video src={attachment.url} controls className="max-h-72 w-full rounded-xl" /> : <audio src={attachment.url} controls className="w-full" />}
+          {attachment.resourceType === 'image' ? <img src={attachment.url} alt="Anonymous contribution attachment" loading="lazy" className="max-h-72 rounded-xl object-contain" /> : attachment.mimeType?.startsWith('audio/') ? <audio src={attachment.url} controls className="w-full" /> : attachment.resourceType === 'video' ? <video src={attachment.url} controls className="max-h-72 w-full rounded-xl" /> : <a href={attachment.url} target="_blank" rel="noreferrer" className="text-xs text-amber-700 underline">Open attachment</a>}
         </div>
       ))}
       <div className="mt-3 flex items-center gap-3">
