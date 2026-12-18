@@ -61,6 +61,12 @@ jobs:
         if: always() && steps['install-app'].outcome == 'success'
         run: npm --prefix app run test -- --run
 
+      - name: Install Backend Dependencies
+        run: npm --prefix backend ci --legacy-peer-deps
+
+      - name: Run Backend Type and Unit Tests
+        run: npm --prefix backend test
+
   # ─── Job 2: Monorepo Build Verification ────────────────────────────────────
   build-production:
     name: Build Production Bundles
