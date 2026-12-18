@@ -9,7 +9,7 @@ import { DatabaseService } from '../../database/database.service';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import * as schema from '@db/schema';
-import { eq, and, or, sql, desc, inArray, asc } from 'drizzle-orm';
+import { eq, and, or, sql, desc, inArray, notInArray, asc } from 'drizzle-orm';
 
 export interface SendPushOptions {
   userIds?: string[];
@@ -1457,6 +1457,9 @@ export class CommunityService {
       .limit(1);
     const community = communityRows[0];
     if (!community) throw new NotFoundException('Community not found.');
+    if (community.status !== 'pending_approval') {
+      throw new BadRequestException('Only communities awaiting approval can be approved or rejected.');
+    }
 
     if (!approve) {
       const rejected = await db.transaction(async (tx) => {
@@ -1497,6 +1500,14 @@ export class CommunityService {
         .set({ status: 'active', approvedBy: requesterId, updatedAt: new Date() })
         .where(eq(schema.communities.id, communityId))
         .returning();
+      // Keep exactly one active Community Owner for each community.
+      await tx.update(schema.communityMembers)
+        .set({ role: 'MEMBER' })
+        .where(and(
+          eq(schema.communityMembers.communityId, communityId),
+          eq(schema.communityMembers.role, 'COMMUNITY_OWNER'),
+          notInArray(schema.communityMembers.userId, [selectedOwnerId]),
+        ));
       // The creator becomes a normal active member if the elevated admin
       // appoints someone else as owner.
       if (community.createdBy) {
@@ -1630,6 +1641,15 @@ export class CommunityService {
       ))
       .limit(1);
     await db.transaction(async (tx) => {
+      // A community has one designated owner. Previous owners remain active
+      // members but lose owner-only permissions when the role is reassigned.
+      await tx.update(schema.communityMembers)
+        .set({ role: 'MEMBER' })
+        .where(and(
+          eq(schema.communityMembers.communityId, communityId),
+          eq(schema.communityMembers.role, 'COMMUNITY_OWNER'),
+          notInArray(schema.communityMembers.userId, [targetUserId]),
+        ));
       if (existing.length) {
         await tx.update(schema.communityMembers)
           .set({ role: 'COMMUNITY_OWNER', status: 'active', approvedBy: requesterId })
@@ -1762,6 +1782,17 @@ export class CommunityService {
     const existing = await db.select({ id: schema.groupMembers.id }).from(schema.groupMembers)
       .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, targetUserId))).limit(1);
     await db.transaction(async (tx) => {
+      if (targetRole === 'teacher') {
+        // Keep one lead teacher; previous lead teachers become assistants.
+        await tx.update(schema.groupMembers)
+          .set({ role: 'assistant_teacher' })
+          .where(and(
+            eq(schema.groupMembers.groupId, groupId),
+            eq(schema.groupMembers.role, 'teacher'),
+            eq(schema.groupMembers.status, 'active'),
+            notInArray(schema.groupMembers.userId, [targetUserId]),
+          ));
+      }
       if (existing.length) {
         await tx.update(schema.groupMembers)
           .set({ role: targetRole, status: 'active', invitedBy: requesterId })
@@ -1787,6 +1818,10 @@ export class CommunityService {
 
   async removeGroupTeacher(requesterId: string, groupId: number, targetUserId: string) {
     await this.assertPlatformRole(requesterId, ['elevated_admin', 'superadmin']);
+    if (!Number.isSafeInteger(groupId) || groupId < 1 ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId)) {
+      throw new BadRequestException('Group and user IDs are invalid.');
+    }
     const db = this.dbService.getDb();
     const existing = await db.select({ id: schema.groupMembers.id, role: schema.groupMembers.role })
       .from(schema.groupMembers)
@@ -1799,6 +1834,25 @@ export class CommunityService {
       await tx.update(schema.groupMembers)
         .set({ role: 'student', status: 'active' })
         .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, targetUserId)));
+      if (existing[0].role === 'teacher') {
+        const nextLead = await tx.select({ userId: schema.groupMembers.userId })
+          .from(schema.groupMembers)
+          .where(and(
+            eq(schema.groupMembers.groupId, groupId),
+            eq(schema.groupMembers.role, 'assistant_teacher'),
+            eq(schema.groupMembers.status, 'active'),
+          ))
+          .orderBy(asc(schema.groupMembers.joinedAt))
+          .limit(1);
+        if (nextLead.length) {
+          await tx.update(schema.groupMembers)
+            .set({ role: 'teacher' })
+            .where(and(
+              eq(schema.groupMembers.groupId, groupId),
+              eq(schema.groupMembers.userId, nextLead[0].userId),
+            ));
+        }
+      }
       await tx.insert(schema.auditLogs).values({
         actorId: requesterId,
         groupId,
