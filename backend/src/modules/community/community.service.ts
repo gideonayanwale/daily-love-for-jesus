@@ -129,6 +129,19 @@ export class CommunityService {
     // Teacher permissions are scoped to an explicit active group assignment.
     // Platform administrators can manage assignments, but do not impersonate
     // teachers or gain access to teacher-only attendance and roster actions.
+    const activeGroup = await db.select({ id: schema.groups.id })
+      .from(schema.groups)
+      .innerJoin(schema.communities, eq(schema.groups.communityId, schema.communities.id))
+      .where(and(
+        eq(schema.groups.id, groupId),
+        eq(schema.groups.status, 'active'),
+        eq(schema.communities.status, 'active'),
+      ))
+      .limit(1);
+    if (!activeGroup.length) {
+      throw new ForbiddenException('Teacher actions are only available in active groups.');
+    }
+
     const membership = await db
       .select()
       .from(schema.groupMembers)
@@ -137,13 +150,12 @@ export class CommunityService {
           eq(schema.groupMembers.groupId, groupId),
           eq(schema.groupMembers.userId, userId),
           eq(schema.groupMembers.status, 'active'),
-          eq(schema.groups.status, 'active'),
-          eq(schema.communities.status, 'active'),
+          inArray(schema.groupMembers.role, allowedRoles),
         ),
       )
       .limit(1);
 
-    if (!membership[0] || !allowedRoles.includes(membership[0].role)) {
+    if (!membership[0]) {
       throw new ForbiddenException(
         `Access denied: requires one of [${allowedRoles.join(', ')}] roles in group ${groupId}`,
       );
@@ -157,9 +169,18 @@ export class CommunityService {
       throw new BadRequestException('A valid group ID is required.');
     }
     const db = this.dbService.getDb();
-    const groups = await db.select({ communityId: schema.groups.communityId })
-      .from(schema.groups).where(eq(schema.groups.id, groupId)).limit(1);
-    if (!groups.length) throw new NotFoundException('Group not found.');
+    const groups = await db.select({
+      communityId: schema.groups.communityId,
+      status: schema.groups.status,
+      communityStatus: schema.communities.status,
+    })
+      .from(schema.groups)
+      .innerJoin(schema.communities, eq(schema.groups.communityId, schema.communities.id))
+      .where(eq(schema.groups.id, groupId))
+      .limit(1);
+    if (!groups.length || groups[0].status !== 'active' || groups[0].communityStatus !== 'active') {
+      throw new NotFoundException('Active group not found.');
+    }
     const platformRole = await this.getUserRole(userId);
     if (platformRole === 'superadmin' || platformRole === 'elevated_admin') return;
     const communityMembership = await db.select({ role: schema.communityMembers.role })
