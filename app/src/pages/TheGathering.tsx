@@ -48,7 +48,7 @@ export default function TheGathering() {
     { threadId: activeThreadId ?? '' },
     { enabled: Boolean(activeThreadId), refetchInterval: 5000 },
   );
-  const posts = (postsQuery.data ?? []) as Post[];
+  const posts = useMemo(() => (postsQuery.data ?? []) as Post[], [postsQuery.data]);
 
   const [newBoxTitle, setNewBoxTitle] = useState('');
   const [newBoxDescription, setNewBoxDescription] = useState('');

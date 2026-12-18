@@ -6,6 +6,12 @@ import { toast } from 'sonner';
 
 type ReadingItem = { bookNumber: number; bookName: string; chapter: number; verseCount: number };
 type Plan = { id: string; slug: string; name: string; scope: string; durationDays: number; description: string | null };
+type ReadingDay = { dayNumber: number; scheduledDate: string | Date; readings: ReadingItem[]; status: string };
+type ActivePlan = { planName: string; durationDays: number; dayNumber: number; startDate: string | Date; completedDays: number; status: 'active' | 'paused'; days: ReadingDay[] };
+type DailyActivity = { date: string; chapters: number };
+type BookMetric = { bookNumber: number; name: string; chapters: number };
+type NeverReadBook = { bookNumber: number; name: string };
+type ReadingAnalytics = { booksRead: number; booksCompleted: number; chaptersRead: number; versesRead: number; currentStreak: number; longestStreak: number; savedPassages: number; weeklyChapters: number; monthlyChapters: number; dailyActivity: DailyActivity[]; mostReadBooks: BookMetric[]; leastReadBooks: BookMetric[]; neverRead: NeverReadBook[] };
 
 export default function ReadingJourney() {
   const navigate = useNavigate();
@@ -15,8 +21,8 @@ export default function ReadingJourney() {
   const analyticsQuery = trpc.readingJourney.analytics.useQuery(undefined, { refetchInterval: 30000 });
   const [showPlanPicker, setShowPlanPicker] = useState(false);
   const catalog = (catalogQuery.data ?? []) as Plan[];
-  const active = activeQuery.data as any;
-  const analytics = analyticsQuery.data as any;
+  const active = activeQuery.data as ActivePlan | null | undefined;
+  const analytics = analyticsQuery.data as ReadingAnalytics | undefined;
 
   const startPlan = trpc.readingJourney.start.useMutation({
     onSuccess: async () => {
@@ -42,10 +48,10 @@ export default function ReadingJourney() {
     onError: (error) => toast.error(error.message),
   });
 
-  const today = active?.days?.find((day: any) => day.dayNumber === active.dayNumber);
+  const today = active?.days.find((day) => day.dayNumber === active.dayNumber);
   const todayReadings = (today?.readings ?? []) as ReadingItem[];
   const dailyActivity = analytics?.dailyActivity ?? [];
-  const maxActivity = Math.max(1, ...dailyActivity.map((day: any) => day.chapters));
+  const maxActivity = Math.max(1, ...dailyActivity.map((day) => day.chapters));
 
   const planProgress = useMemo(() => {
     if (!active) return 0;
@@ -81,7 +87,7 @@ export default function ReadingJourney() {
               </div>
             ) : <p className="mt-3 text-sm text-zinc-500">No scheduled chapters for today. Check the next reading day below.</p>}
           </div>
-          {active.days?.length > 1 && <div className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800"><h3 className="font-semibold">Upcoming readings</h3><div className="mt-3 grid gap-2 sm:grid-cols-2">{active.days.filter((day: any) => day.dayNumber !== active.dayNumber).map((day: any) => <div key={day.dayNumber} className="rounded-xl border p-3 dark:border-zinc-800"><p className="text-xs font-semibold">Day {day.dayNumber} · {new Date(day.scheduledDate).toLocaleDateString()}</p><p className="mt-1 text-xs leading-5 text-zinc-500">{(day.readings as ReadingItem[]).map((item) => `${item.bookName} ${item.chapter}`).join(', ')}</p></div>)}</div></div>}
+          {active.days?.length > 1 && <div className="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800"><h3 className="font-semibold">Upcoming readings</h3><div className="mt-3 grid gap-2 sm:grid-cols-2">{active.days.filter((day) => day.dayNumber !== active.dayNumber).map((day) => <div key={day.dayNumber} className="rounded-xl border p-3 dark:border-zinc-800"><p className="text-xs font-semibold">Day {day.dayNumber} · {new Date(day.scheduledDate).toLocaleDateString()}</p><p className="mt-1 text-xs leading-5 text-zinc-500">{(day.readings as ReadingItem[]).map((item) => `${item.bookName} ${item.chapter}`).join(', ')}</p></div>)}</div></div>}
         </section>
       ) : (
         <section className="rounded-3xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
@@ -117,7 +123,7 @@ export default function ReadingJourney() {
           <h2 className="font-semibold">Reading coverage</h2><p className="mt-1 text-xs text-zinc-500">Books with activity and books not yet started.</p>
           <div className="mt-4 flex items-center justify-between"><span className="text-sm text-zinc-500">Books read at least once</span><strong>{analytics?.booksRead ?? 0} / 66</strong></div>
           <div className="mt-2 h-2 rounded-full bg-zinc-100 dark:bg-zinc-800"><div className="h-2 rounded-full bg-amber-500" style={{ width: `${Math.min(100, ((analytics?.booksRead ?? 0) / 66) * 100)}%` }} /></div>
-          <div className="mt-4 flex flex-wrap gap-2">{(analytics?.neverRead ?? []).slice(0, 12).map((book: any) => <span key={book.bookNumber} className="rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] dark:bg-zinc-800">{book.name}</span>)}</div>
+          <div className="mt-4 flex flex-wrap gap-2">{(analytics?.neverRead ?? []).slice(0, 12).map((book) => <span key={book.bookNumber} className="rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] dark:bg-zinc-800">{book.name}</span>)}</div>
         </div>
       </section>
 
@@ -133,6 +139,6 @@ export default function ReadingJourney() {
 function Metric({ icon, label, value, detail }: { icon: React.ReactNode; label: string; value: number; detail: string }) {
   return <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"><div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">{icon}<span className="text-xs font-semibold">{label}</span></div><p className="mt-3 text-2xl font-bold tabular-nums">{value.toLocaleString()}</p><p className="mt-1 text-[11px] text-zinc-500">{detail}</p></div>;
 }
-function BookList({ title, books }: { title: string; books: Array<{ name: string; chapters: number }> }) {
+function BookList({ title, books }: { title: string; books: BookMetric[] }) {
   return <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"><h2 className="font-semibold">{title}</h2><div className="mt-3 space-y-2">{books.length ? books.map((book) => <div key={book.name} className="flex items-center justify-between text-sm"><span>{book.name}</span><span className="text-xs text-zinc-500">{book.chapters} chapters</span></div>) : <p className="text-sm text-zinc-500">No reading data yet.</p>}</div></div>;
 }
