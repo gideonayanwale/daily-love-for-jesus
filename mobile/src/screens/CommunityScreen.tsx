@@ -124,9 +124,10 @@ export function CommunityScreen() {
     const shouldEncrypt = chatChannel === 'group';
     const encKey = selectedGroup ? String(selectedGroup.id) : 'community-default-key';
     const textToSend = chatInputText.trim();
+    let finalContent: string | null = null;
 
     try {
-      const finalContent = shouldEncrypt
+      finalContent = shouldEncrypt
         ? await encryptMessage(textToSend, encKey)
         : textToSend;
 
@@ -139,12 +140,18 @@ export function CommunityScreen() {
       setChatInputText('');
       loadChatMessages();
     } catch (err: any) {
-      // Fallback: Queue offline and save to local storage
+      // Never queue plaintext when encryption itself failed.
+      if (shouldEncrypt && !finalContent) {
+        Alert.alert('Secure messaging unavailable', err.message || 'This device cannot encrypt messages safely. Update the app before sending.');
+        return;
+      }
+
+      // Network failures may queue the already-encrypted payload locally.
       try {
         await queueMobileOfflineMessage({
           channelType: chatChannel,
           groupId: chatChannel === 'group' ? selectedGroup?.id : undefined,
-          content: textToSend,
+          content: finalContent ?? textToSend,
           isEncrypted: shouldEncrypt,
         });
 
@@ -153,7 +160,7 @@ export function CommunityScreen() {
           channelType: chatChannel,
           groupId: chatChannel === 'group' ? selectedGroup?.id : undefined,
           senderId: 'me',
-          content: textToSend,
+          content: finalContent ?? textToSend,
           decryptedContent: textToSend,
           isEncrypted: shouldEncrypt,
           isPinned: false,

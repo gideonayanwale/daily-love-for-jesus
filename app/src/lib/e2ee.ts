@@ -1,7 +1,9 @@
 /**
- * End-to-End Encryption (E2EE) Helper for Community Group Chats
- * Provides AES-GCM 256-bit client-side encryption and decryption.
- * Plaintext messages and media captions are encrypted before leaving the client.
+ * Client-side encryption helpers for community chat.
+ *
+ * New writes fail closed when Web Crypto is unavailable. The legacy "raw"
+ * decoder remains only so older messages can still be read; it is not used
+ * to create new messages because Base64 is encoding, not encryption.
  */
 
 const E2EE_PREFIX = 'e2ee:v1:';
@@ -25,7 +27,9 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
 }
 
 /**
- * Derives a CryptoKey from a secret / community / group ID
+ * Derives the existing shared-channel key. This is retained for wire
+ * compatibility; channel-key distribution/rotation is a separate security
+ * requirement and a public group ID must not be treated as a secret.
  */
 async function deriveKey(secretKey: string): Promise<CryptoKey> {
   const enc = new TextEncoder();
@@ -51,65 +55,51 @@ async function deriveKey(secretKey: string): Promise<CryptoKey> {
   );
 }
 
-/**
- * Checks if a message payload was end-to-end encrypted
- */
 export function isEncryptedMessage(content: string): boolean {
   return typeof content === 'string' && content.startsWith(E2EE_PREFIX);
 }
 
 /**
- * Encrypts a message or caption client-side using AES-GCM
+ * Encrypts a message with AES-GCM. Never silently downgrades to Base64.
  */
 export async function encryptMessage(
   plainText: string,
   passphrase: string = 'community-default-key',
 ): Promise<string> {
   if (!plainText) return '';
-  if (typeof window === 'undefined' || !window.crypto || !window.crypto.subtle) {
-    // Non-subtle fallback (simple reversible obfuscation if WebCrypto unavailable)
-    return `${E2EE_PREFIX}raw:${btoa(unescape(encodeURIComponent(plainText)))}`;
+  if (
+    typeof window === 'undefined' ||
+    !window.crypto?.subtle ||
+    typeof window.crypto.getRandomValues !== 'function'
+  ) {
+    throw new Error('Secure encryption is unavailable in this browser. Update the browser or use a secure connection before sending this message.');
   }
 
-  try {
-    const key = await deriveKey(passphrase);
-    const iv = window.crypto.getRandomValues(new Uint8Array(12));
-    const enc = new TextEncoder();
+  const key = await deriveKey(passphrase);
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await window.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(plainText),
+  );
 
-    const ciphertext = await window.crypto.subtle.encrypt(
-      {
-        name: 'AES-GCM',
-        iv,
-      },
-      key,
-      enc.encode(plainText),
-    );
-
-    const ivB64 = arrayBufferToBase64(iv.buffer);
-    const ctB64 = arrayBufferToBase64(ciphertext);
-
-    return `${E2EE_PREFIX}${ivB64}:${ctB64}`;
-  } catch (err) {
-    console.warn('[E2EE] Encryption fallback:', err);
-    return `${E2EE_PREFIX}raw:${btoa(unescape(encodeURIComponent(plainText)))}`;
-  }
+  return `${E2EE_PREFIX}${arrayBufferToBase64(iv.buffer)}:${arrayBufferToBase64(ciphertext)}`;
 }
 
 /**
- * Decrypts an end-to-end encrypted message payload
+ * Decrypts AES-GCM messages and retains read-only compatibility with legacy
+ * Base64 payloads that were incorrectly labelled as encrypted.
  */
 export async function decryptMessage(
   encryptedPayload: string,
   passphrase: string = 'community-default-key',
 ): Promise<string> {
   if (!encryptedPayload) return '';
-  if (!isEncryptedMessage(encryptedPayload)) {
-    return encryptedPayload; // Not encrypted, return as is
-  }
+  if (!isEncryptedMessage(encryptedPayload)) return encryptedPayload;
 
   const payload = encryptedPayload.substring(E2EE_PREFIX.length);
 
-  // Check fallback raw
+  // Legacy compatibility only. New messages are never written in this form.
   if (payload.startsWith('raw:')) {
     try {
       return decodeURIComponent(escape(atob(payload.substring(4))));
@@ -119,32 +109,26 @@ export async function decryptMessage(
   }
 
   const parts = payload.split(':');
-  if (parts.length !== 2) {
-    return encryptedPayload;
-  }
+  if (parts.length !== 2) return encryptedPayload;
 
-  const [ivB64, ctB64] = parts;
-
-  if (typeof window === 'undefined' || !window.crypto || !window.crypto.subtle) {
-    return encryptedPayload;
+  if (
+    typeof window === 'undefined' ||
+    !window.crypto?.subtle
+  ) {
+    return '🔒 [Encrypted Message]';
   }
 
   try {
+    const [ivB64, ctB64] = parts;
     const key = await deriveKey(passphrase);
     const iv = new Uint8Array(base64ToArrayBuffer(ivB64));
     const ciphertext = base64ToArrayBuffer(ctB64);
-
     const decrypted = await window.crypto.subtle.decrypt(
-      {
-        name: 'AES-GCM',
-        iv,
-      },
+      { name: 'AES-GCM', iv },
       key,
       ciphertext,
     );
-
-    const dec = new TextDecoder();
-    return dec.decode(decrypted);
+    return new TextDecoder().decode(decrypted);
   } catch (err) {
     console.warn('[E2EE] Decryption error:', err);
     return '🔒 [Encrypted Message]';
