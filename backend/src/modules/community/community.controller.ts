@@ -224,9 +224,9 @@ export class CommunityController {
   async approveCommunity(
     @CurrentUser('id') userId: string,
     @Param('id') communityId: string,
-    @Body() body: { approve: boolean },
+    @Body() body: { approve: boolean; ownerUserId?: string },
   ) {
-    return this.communityService.approveCommunity(userId, communityId, body.approve);
+    return this.communityService.approveCommunity(userId, communityId, body.approve, body.ownerUserId);
   }
 
   @Get('communities/:id/members')
