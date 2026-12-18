@@ -762,7 +762,7 @@ export default function Community() {
                 groupId={activeGroupId}
                 groupName={groupDetails.group.name}
                 isGroupAdmin={isTeacher}
-                currentUserRole={isTeacher ? 'admin' : 'user'}
+                currentUserRole={isSuperAdmin ? 'superadmin' : user?.role === 'elevated_admin' ? 'elevated_admin' : isTeacher ? 'admin' : 'user'}
               />
             </section>
           )}
