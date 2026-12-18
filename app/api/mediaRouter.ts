@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { nanoid } from "nanoid";
@@ -92,7 +92,9 @@ export const mediaRouter = createRouter({
 
       // Build the string to sign (params sorted alphabetically)
       const paramsToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}`;
-      const signature = createHmac("sha1", cloudinary.apiSecret)
+      // Cloudinary upload signatures are SHA-1 of the sorted parameters
+      // concatenated with the API secret (not an HMAC-SHA1 digest).
+      const signature = createHash("sha1")
         .update(paramsToSign + cloudinary.apiSecret)
         .digest("hex");
 
