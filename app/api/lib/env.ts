@@ -37,7 +37,8 @@ export const env = {
   telegramChannelId: get("TELEGRAM_CHANNEL_ID", ""),
 
   // Cloudinary Media Storage
-  cloudinaryCloudName: get("CLOUDINARY_CLOUD_NAME"),
-  cloudinaryApiKey: get("CLOUDINARY_API_KEY"),
-  cloudinaryApiSecret: get("CLOUDINARY_API_SECRET"),
+  cloudinaryCloudName: get("CLOUDINARY_CLOUD_NAME", ""),
+  cloudinaryApiKey: get("CLOUDINARY_API_KEY", ""),
+  cloudinaryApiSecret: get("CLOUDINARY_API_SECRET", ""),
+  cloudinaryUrl: get("CLOUDINARY_URL", ""),
 };

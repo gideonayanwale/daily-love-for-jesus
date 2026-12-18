@@ -3,6 +3,13 @@ export interface BibleTranslationInfo {
   fullName: string;
   language: string;
   isPopular?: boolean;
+  code?: string;
+  deliveryMode?: "local" | "external" | "provider";
+  externalUrl?: string | null;
+  license?: string | null;
+  publisher?: string | null;
+  publicationYear?: number | null;
+  attribution?: string | null;
 }
 
 export interface VerseResult {
@@ -55,6 +62,16 @@ export const POPULAR_TRANSLATIONS: BibleTranslationInfo[] = [
   { shortName: "SYNOD", fullName: "русский Синодальный Перевод", language: "Russian русский", isPopular: true },
   // Arabic
   { shortName: "NAV", fullName: "كتاب الحياة (Book of Life)", language: "Arabic العربية", isPopular: true },
+  { shortName: "BMYO", fullName: "Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní (Biblica, 2017)", language: "Yorùbá", isPopular: true, code: "OYCB", deliveryMode: "external", externalUrl: "https://www.bible.com/bible/911/GEN.1.BMYO", license: "CC BY-SA 4.0" },
+  { shortName: "DaBible", fullName: "Yoruba Bible (DaBible)", language: "Yorùbá", isPopular: true, code: "DABIBLE_YO", deliveryMode: "provider", externalUrl: "https://dabible.com" },
+  { shortName: "YBCV", fullName: "Bibeli Mimọ — Crowther Edition with Section Headings", language: "Yorùbá", isPopular: true, code: "YBCV", deliveryMode: "external", externalUrl: "https://www.bible.com/versions/2754-ybcv-bibeli-mim%E1%BB%8D" },
+  { shortName: "YCE", fullName: "Yoruba Bible (Bible Society of Nigeria, 2010)", language: "Yorùbá", isPopular: true, code: "YCE", deliveryMode: "external", externalUrl: "https://www.bible.com/versions/207-yce-yoruba-bible" },
+  { shortName: "YOROLD", fullName: "Old Yoruba Bible — Bibeli Memo (Crowther line)", language: "Yorùbá", isPopular: true, code: "YOROLD", deliveryMode: "external", externalUrl: "https://archive.org/download/YOROLD_DBS_HS/Yoruba-%281900%29-Bible-%28Bibeli-Memo%29.pdf", license: "Public Domain" },
+  { shortName: "YORBS", fullName: "Yoruba 1960 Edition — BIBELI MIMỌ", language: "Yorùbá", isPopular: false, code: "YORBS", deliveryMode: "external", externalUrl: "https://arc.dbs.org/data/scripture/YORUBS/index.html" },
+  { shortName: "YORBS", fullName: "Yoruba 1960 Edition — BIBELI MIMỌ", language: "Yorùbá", isPopular: false, code: "YORBS", deliveryMode: "external", externalUrl: "https://arc.dbs.org/data/scripture/YORUBS/index.html" },
+  { shortName: "YOR1969", fullName: "Bibeli Mimo — United Bible Societies corrected 1969 edition", language: "Yorùbá", isPopular: true, code: "YOR1969", deliveryMode: "external", externalUrl: "https://www.churchofjesuschrist.org/study/manual/translations-and-downloads/languages/yoruba?lang=eng", license: "Publisher terms not verified" },
+  { shortName: "YOR1980", fullName: "Bibeli Yoruba Atọ́ka — Yoruba Reference Bible (1980)", language: "Yorùbá", isPopular: false, code: "YOR1980", deliveryMode: "external", externalUrl: "https://arc.dbs.org/data/scripture/YORYBA/", license: "Copyright KAYBAL Bible Mission; online access only" },
+  { shortName: "BM2004", fullName: "The Bible in Yoruba — Bibeli Mimọ (2004)", language: "Yorùbá", isPopular: false, code: "YORBSN", deliveryMode: "external", externalUrl: "https://arc.dbs.org/data/scripture/YORBSN/index.html", license: "Reserved" },
 ];
 
 class BibleService {

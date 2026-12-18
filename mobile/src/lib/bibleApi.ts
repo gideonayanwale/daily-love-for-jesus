@@ -23,6 +23,9 @@ export interface MobileTranslation {
   shortName: string;
   fullName: string;
   language: string;
+  code?: string;
+  deliveryMode?: 'local' | 'external' | 'provider';
+  externalUrl?: string;
 }
 
 export const POPULAR_TRANSLATIONS: MobileTranslation[] = [
@@ -37,6 +40,15 @@ export const POPULAR_TRANSLATIONS: MobileTranslation[] = [
   { shortName: 'SUV', fullName: 'Swahili Union Version', language: 'Swahili Kiswahili' },
   { shortName: 'LUT', fullName: 'Luther Bibel', language: 'German Deutsch' },
   { shortName: 'CUV', fullName: 'Chinese Union Version', language: 'Chinese 中文' },
+  { shortName: 'BMYO', fullName: 'Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní (Biblica, 2017)', language: 'Yorùbá', code: 'OYCB', deliveryMode: 'local' },
+  { shortName: 'DaBible', fullName: 'Yoruba Bible (DaBible)', language: 'Yorùbá', code: 'DABIBLE_YO', deliveryMode: 'provider', externalUrl: 'https://dabible.com' },
+  { shortName: 'YBCV', fullName: 'Bibeli Mimọ — Crowther Edition with Section Headings', language: 'Yorùbá', code: 'YBCV', deliveryMode: 'external', externalUrl: 'https://www.bible.com/versions/2754-ybcv-bibeli-mim%E1%BB%8D' },
+  { shortName: 'YCE', fullName: 'Yoruba Bible (Bible Society of Nigeria, 2010)', language: 'Yorùbá', code: 'YCE', deliveryMode: 'external', externalUrl: 'https://www.bible.com/versions/207-yce-yoruba-bible' },
+  { shortName: 'YOROLD', fullName: 'Old Yoruba Bible — Bibeli Memo (Crowther line)', language: 'Yorùbá', code: 'YOROLD', deliveryMode: 'external', externalUrl: 'https://archive.org/download/YOROLD_DBS_HS/Yoruba-%281900%29-Bible-%28Bibeli-Memo%29.pdf' },
+  { shortName: 'YORBS', fullName: 'Yoruba 1960 Edition — BIBELI MIMỌ', language: 'Yorùbá', code: 'YORBS', deliveryMode: 'external', externalUrl: 'https://arc.dbs.org/data/scripture/YORUBS/index.html' },
+  { shortName: 'BM2004', fullName: 'The Bible in Yoruba — Bibeli Mimọ (2004)', language: 'Yorùbá', code: 'YORBSN', deliveryMode: 'external', externalUrl: 'https://arc.dbs.org/data/scripture/YORBSN/index.html' },
+  { shortName: 'YOR1969', fullName: 'Bibeli Mimo — United Bible Societies corrected 1969 edition', language: 'Yorùbá', code: 'YOR1969', deliveryMode: 'external', externalUrl: 'https://www.churchofjesuschrist.org/study/manual/translations-and-downloads/languages/yoruba?lang=eng' },
+  { shortName: 'YOR1980', fullName: 'Bibeli Yoruba Atọ́ka — Yoruba Reference Bible (1980)', language: 'Yorùbá', code: 'YOR1980', deliveryMode: 'external', externalUrl: 'https://arc.dbs.org/data/scripture/YORYBA/' },
 ];
 
 export const BIBLE_BOOKS: BibleBook[] = [

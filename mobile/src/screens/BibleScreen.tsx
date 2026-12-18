@@ -10,6 +10,7 @@ import {
   FlatList,
   Share,
   Alert,
+  Linking,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { GlassCard } from '../components/GlassCard';
@@ -607,9 +608,13 @@ export function BibleScreen() {
               data={POPULAR_TRANSLATIONS}
               keyExtractor={(item) => item.shortName}
               renderItem={({ item }) => {
-                const isInbuilt = item.shortName === 'KJV';
-                const isDownloaded = downloadedVersions.includes(item.shortName);
-                const isSelected = translation === item.shortName;
+                const itemCode = item.code ?? item.shortName;
+                const deliveryMode = item.deliveryMode ?? 'local';
+                const isExternal = deliveryMode === 'external' && Boolean(item.externalUrl);
+                const isProvider = deliveryMode === 'provider';
+                const isInbuilt = itemCode === 'KJV';
+                const isDownloaded = downloadedVersions.includes(itemCode);
+                const isSelected = translation === itemCode;
 
                 return (
                   <View
@@ -621,7 +626,14 @@ export function BibleScreen() {
                   >
                     <TouchableOpacity
                       onPress={() => {
-                        setTranslation(item.shortName);
+                        if (isExternal && item.externalUrl) {
+                          void Linking.openURL(item.externalUrl).catch(() => {
+                            Alert.alert('Unable to open Bible version', 'Please check your internet connection and try again.');
+                          });
+                          setIsTransModalVisible(false);
+                          return;
+                        }
+                        setTranslation(itemCode);
                         setIsTransModalVisible(false);
                       }}
                       className="flex-1 mr-2"
@@ -641,6 +653,16 @@ export function BibleScreen() {
                             </Text>
                           </View>
                         )}
+                        {isExternal && (
+                          <View className="px-1.5 py-0.5 rounded bg-sky-500/20">
+                            <Text className="text-sky-300 text-[9px] font-bold">Online reader</Text>
+                          </View>
+                        )}
+                        {isProvider && (
+                          <View className="px-1.5 py-0.5 rounded bg-violet-500/20">
+                            <Text className="text-violet-300 text-[9px] font-bold">Provider</Text>
+                          </View>
+                        )}
                         {isDownloaded && !isInbuilt && (
                           <View className="px-1.5 py-0.5 rounded bg-emerald-500/20">
                             <Text className="text-emerald-400 text-[9px] font-bold">
@@ -653,9 +675,9 @@ export function BibleScreen() {
                       <Text className="text-amber-400/60 text-[10px]">{item.language}</Text>
                     </TouchableOpacity>
 
-                    {!isInbuilt && !isDownloaded && (
+                    {!isExternal && !isProvider && !isInbuilt && !isDownloaded && (
                       <TouchableOpacity
-                        onPress={() => handleDownloadTranslation(item.shortName)}
+                        onPress={() => handleDownloadTranslation(itemCode)}
                         className="px-2.5 py-1.5 rounded-lg bg-amber-500 active:bg-amber-600"
                       >
                         <Text className="text-slate-950 font-bold text-[10px]">

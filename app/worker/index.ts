@@ -11,7 +11,9 @@ export interface Env {
   };
   // Environment variables / secrets
   SUPABASE_URL?: string;
+  VITE_SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   DATABASE_URL?: string;
   NEON_DATABASE_URL?: string;
@@ -21,7 +23,14 @@ export interface Env {
   ADMIN_EMAIL?: string;
   API_BIBLE_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
   TELEGRAM_CHANNEL_ID?: string;
+  GEMINI_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  CLOUDINARY_CLOUD_NAME?: string;
+  CLOUDINARY_API_KEY?: string;
+  CLOUDINARY_API_SECRET?: string;
+  CLOUDINARY_URL?: string;
 }
 
 export default {

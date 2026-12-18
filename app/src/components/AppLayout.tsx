@@ -6,6 +6,8 @@ import {
   Music,
   CalendarHeart,
   Users,
+  MessageSquare,
+  BookMarked,
   Settings,
   WifiOff,
   Sun,
@@ -27,6 +29,8 @@ const navItems = [
   { path: '/devotionals', label: 'Devotionals', icon: CalendarHeart },
   { path: '/hymns', label: 'Hymns', icon: Music },
   { path: '/community', label: 'Community', icon: Users },
+  { path: '/gathering', label: 'The Gathering', icon: MessageSquare },
+  { path: '/reading-journey', label: 'Reading Journey', icon: BookMarked },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -37,7 +41,7 @@ export default function AppLayout() {
   const { user, isAuthenticated, isSuperAdmin, isLoading: authLoading } = useAuth();
   const { refetch: trackGuestPageView } = trpc.ping.useQuery(undefined, { enabled: false, retry: false });
   const visibleNavItems = navItems.filter((item) => {
-    if (item.path === '/community' || item.path === '/settings') return isAuthenticated;
+    if (item.path === '/community' || item.path === '/gathering' || item.path === '/reading-journey' || item.path === '/settings') return isAuthenticated;
     return true;
   });
 

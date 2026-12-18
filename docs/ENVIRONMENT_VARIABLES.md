@@ -19,6 +19,10 @@ This comprehensive reference document lists all environment variables, API keys,
 | `TELEGRAM_BOT_TOKEN` | Optional | **SECRET** (Server) | Telegram bot token for devotional sync | [@BotFather on Telegram](#5-telegram-integration-optional) |
 | `TELEGRAM_CHANNEL_ID` | Required for Telegram ingestion | Server | Exact Telegram channel ID (preferred) or @username | Channel info / Forward message |
 | `TELEGRAM_WEBHOOK_SECRET` | Required in production for webhook ingestion | **SECRET** (Server) | Telegram webhook secret token checked before parsing updates | Generate a random 32-character URL-safe secret |
+| `CLOUDINARY_CLOUD_NAME` | Required for Cloudinary media | Server config | Cloudinary cloud identifier; not a credential | Cloudinary Console → Product Environment |
+| `CLOUDINARY_API_KEY` | Required for signed uploads | **SECRET** (Server) | Cloudinary API key used to sign uploads | Cloudinary Console → Settings → API Keys |
+| `CLOUDINARY_API_SECRET` / `CLOUDINARY_URL` | Required for signed uploads | **SECRET** (Server) | API secret or full credential URL; never expose in browser/mobile bundles | Cloudinary Console → Settings → API Keys |
+| `GATHERING_IDENTITY_ENCRYPTION_KEY` | Required to enable anonymous posting | **SECRET** (Backend only) | 32-byte base64 key for AES-256-GCM identity mapping; never expose to clients | Generate with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"` |
 | `API_BIBLE_KEY` | Optional | **SECRET** (Server) | American Bible Society API Key | [scripture.api.bible](#6-bible-api-integration-optional) |
 
 ---
@@ -107,7 +111,14 @@ If you wish to use the official American Bible Society collection:
 
 ---
 
-## 7. Configuring in Vercel
+## 7. Deployment provider responsibilities
+
+- **Vercel is the canonical full-stack deployment.** Keep the repository-root `vercel.json` as the source of truth: it defines the frontend and backend services. Do not replace it with `app/vercel.json`, which is only for deploying the Vite app directory on its own.
+- **Netlify is a secondary deployment target.** Its base directory is `app`; use `app/netlify.toml` for the Vite build and Hono function routing. Set server-only credentials in Netlify site environment variables, not in the Vite client bundle.
+- **Cloudflare is a separate Worker target, not currently the public app host.** The root `wrangler.toml` is the canonical deployment config; build `app/dist/public` before deploying so the `ASSETS` binding is populated. Both Wrangler configs use the same compatibility date and explicitly enable `nodejs_compat_populate_process_env` because the Hono API reads configuration through `process.env`. The connected Worker currently serves a `Hello world` placeholder, so do not route production traffic to it until the repository Worker has been built, deployed as a separate preview, and smoke-tested. Cloudflare deployment credentials (`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`) are CI/deployment credentials, not browser variables; keep them in the deployment environment only.
+- **Cloudinary stores media bytes.** Clients should upload directly to Cloudinary using short-lived server-signed upload parameters. Keep API secrets in server environments only; store only Cloudinary asset metadata and IDs in the application database.
+
+## 8. Configuring in Vercel
 
 When deploying on Vercel:
 1. Go to your project on the [Vercel Dashboard](https://vercel.com/dashboard).
@@ -121,4 +132,18 @@ When deploying on Vercel:
    - `DATABASE_URL`
    - `NEON_DATABASE_URL`
    - `APP_SECRET`
+   - `ADMIN_USER_ID`
+   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `TELEGRAM_WEBHOOK_SECRET` when Telegram ingestion is enabled
+   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` (or `CLOUDINARY_URL`) when signed Cloudinary uploads are enabled
 4. Trigger a **Redeploy** (or push a commit to `main`).
+
+
+## The Gathering identity encryption
+
+Set `GATHERING_IDENTITY_ENCRYPTION_KEY` in the **backend runtime only**. Generate a 32-byte key encoded as base64:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+Do not prefix this variable with `VITE_` or `EXPO_PUBLIC_`, commit its value, or put it in a client-side environment file. The server uses AES-256-GCM for the account-to-thread-alias mapping and a separately derived keyed lookup index. Keep a secure backup of the key; rotating it requires re-encrypting existing identity mappings before replacing the old key. Anonymous posting remains disabled when the key is absent or invalid.

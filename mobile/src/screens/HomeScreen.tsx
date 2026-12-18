@@ -173,6 +173,12 @@ export function HomeScreen() {
             />
           </GlassCard>
 
+          <GlassCard title="Reading Journey" subtitle="Personal Bible plans, progress and reading streaks">
+            <PrimaryButton title="Open Reading Journey" onPress={() => navigation.navigate('ReadingJourney')} />
+          </GlassCard>
+          <GlassCard title="The Gathering" subtitle="Anonymous suggestions and community discussions">
+            <PrimaryButton title="Open The Gathering" onPress={() => navigation.navigate('TheGathering')} />
+          </GlassCard>
           <GlassCard title="Sunday School & Fellowship" subtitle="Class attendance, rosters & announcements">
             <PrimaryButton
               title="Open Community"
