@@ -126,13 +126,9 @@ export class CommunityService {
     }
     const db = this.dbService.getDb();
 
-    // Only a server-assigned Elevated Admin or configured Super Admin can
-    // bypass group membership; legacy profile admin strings are ignored.
-    const platformRole = await this.getUserRole(userId);
-    if (platformRole === 'superadmin' || platformRole === 'elevated_admin') {
-      return { role: 'teacher', status: 'active' };
-    }
-
+    // Teacher permissions are scoped to an explicit active group assignment.
+    // Platform administrators can manage assignments, but do not impersonate
+    // teachers or gain access to teacher-only attendance and roster actions.
     const membership = await db
       .select()
       .from(schema.groupMembers)
@@ -152,6 +148,27 @@ export class CommunityService {
     }
 
     return membership[0];
+  }
+
+  private async assertCanManageGroup(userId: string, groupId: number) {
+    if (!Number.isSafeInteger(groupId) || groupId < 1) {
+      throw new BadRequestException('A valid group ID is required.');
+    }
+    const db = this.dbService.getDb();
+    const groups = await db.select({ communityId: schema.groups.communityId })
+      .from(schema.groups).where(eq(schema.groups.id, groupId)).limit(1);
+    if (!groups.length) throw new NotFoundException('Group not found.');
+    const platformRole = await this.getUserRole(userId);
+    if (platformRole === 'superadmin' || platformRole === 'elevated_admin') return;
+    const communityMembership = await db.select({ role: schema.communityMembers.role })
+      .from(schema.communityMembers)
+      .where(and(
+        eq(schema.communityMembers.communityId, groups[0].communityId),
+        eq(schema.communityMembers.userId, userId),
+        eq(schema.communityMembers.status, 'active'),
+      )).limit(1);
+    if (['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(communityMembership[0]?.role ?? '')) return;
+    await this.assertGroupRole(userId, groupId, ['teacher', 'assistant_teacher']);
   }
 
   private generateInviteCode(): string {
@@ -1046,8 +1063,19 @@ export class CommunityService {
     const group = groups[0];
     if (!group) throw new NotFoundException('Group not found');
     const requesterRole = await this.getUserRole(userId);
-    if (!membership.length && !['admin', 'elevated_admin', 'superadmin'].includes(requesterRole)) {
-      throw new ForbiddenException('You are not an active member of this group.');
+    const communityMembership = await db
+      .select({ role: schema.communityMembers.role })
+      .from(schema.communityMembers)
+      .where(and(
+        eq(schema.communityMembers.communityId, group.communityId),
+        eq(schema.communityMembers.userId, userId),
+        eq(schema.communityMembers.status, 'active'),
+      ))
+      .limit(1);
+    const isCommunityLeader = ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(communityMembership[0]?.role ?? '');
+    const isPlatformAdmin = ['elevated_admin', 'superadmin'].includes(requesterRole);
+    if (!membership.length && !isCommunityLeader && !isPlatformAdmin) {
+      throw new ForbiddenException('You are not an active member or administrator of this group community.');
     }
 
     const recentAnnouncements = await db
@@ -1292,7 +1320,8 @@ export class CommunityService {
       throw new ForbiddenException('Only superadmin and elevated_admin can view the full directory.');
     }
 
-    const db = this.dbService.getDb();
+    // The account directory and platform roles are authoritative in Supabase.
+    const db = this.dbService.getAccountDb();
     return db
       .select({
         id: schema.users.id,
@@ -1357,11 +1386,15 @@ export class CommunityService {
 
     const community = inserted[0];
 
+    // A pending fellowship must not grant active owner permissions before
+    // elevated-admin approval. The creator becomes owner when the approval
+    // decision is recorded (or immediately for an elevated administrator).
     await db.insert(schema.communityMembers).values({
       communityId: community.id,
       userId,
-      role: 'COMMUNITY_OWNER',
-      status: 'active',
+      role: isAutoApproved ? 'COMMUNITY_OWNER' : 'MEMBER',
+      status: isAutoApproved ? 'active' : 'pending',
+      approvedBy: isAutoApproved ? userId : null,
     });
 
     return {
@@ -1396,12 +1429,20 @@ export class CommunityService {
       .orderBy(desc(schema.communities.createdAt));
   }
 
-  async approveCommunity(requesterId: string, communityId: string, approve: boolean) {
+  async approveCommunity(
+    requesterId: string,
+    communityId: string,
+    approve: boolean,
+    ownerUserId?: string,
+  ) {
     if (typeof communityId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(communityId)) {
       throw new BadRequestException('Community ID must be a valid UUID.');
     }
     if (typeof approve !== 'boolean') {
       throw new BadRequestException('Approval decision must be a boolean.');
+    }
+    if (ownerUserId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerUserId)) {
+      throw new BadRequestException('Community owner ID must be a valid UUID.');
     }
     const requesterRole = await this.getUserRole(requesterId);
     if (requesterRole !== 'superadmin' && requesterRole !== 'elevated_admin') {
@@ -1409,25 +1450,362 @@ export class CommunityService {
     }
 
     const db = this.dbService.getDb();
-    const updated = await db
-      .update(schema.communities)
-      .set({
-        status: approve ? 'active' : 'archived',
-        approvedBy: requesterId,
-        updatedAt: new Date(),
-      })
+    const communityRows = await db
+      .select()
+      .from(schema.communities)
       .where(eq(schema.communities.id, communityId))
-      .returning();
+      .limit(1);
+    const community = communityRows[0];
+    if (!community) throw new NotFoundException('Community not found.');
 
-    if (!updated.length) {
-      throw new NotFoundException('Community not found.');
+    if (!approve) {
+      const rejected = await db.transaction(async (tx) => {
+        const rows = await tx.update(schema.communities)
+          .set({ status: 'archived', approvedBy: requesterId, updatedAt: new Date() })
+          .where(eq(schema.communities.id, communityId))
+          .returning();
+        await tx.update(schema.communityMembers)
+          .set({ status: 'removed', approvedBy: requesterId })
+          .where(eq(schema.communityMembers.communityId, communityId));
+        await tx.insert(schema.auditLogs).values({
+          actorId: requesterId,
+          communityId,
+          action: 'reject_community',
+          resourceType: 'community',
+          resourceId: communityId,
+          metadata: { previousStatus: community.status },
+          occurredAt: new Date(),
+        });
+        return rows[0];
+      });
+      return { success: true, message: 'Community rejected.', community: rejected };
     }
+
+    const selectedOwnerId = ownerUserId ?? community.createdBy ?? undefined;
+    if (!selectedOwnerId) {
+      throw new BadRequestException('Select a registered user to own this community before approving it.');
+    }
+    const accountDb = this.dbService.getAccountDb();
+    const ownerRows = await accountDb.select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.id, selectedOwnerId))
+      .limit(1);
+    if (!ownerRows.length) throw new NotFoundException('Selected community owner is not a registered user.');
+
+    const activated = await db.transaction(async (tx) => {
+      const rows = await tx.update(schema.communities)
+        .set({ status: 'active', approvedBy: requesterId, updatedAt: new Date() })
+        .where(eq(schema.communities.id, communityId))
+        .returning();
+      // The creator becomes a normal active member if the elevated admin
+      // appoints someone else as owner.
+      if (community.createdBy) {
+        await tx.update(schema.communityMembers)
+          .set({ role: 'MEMBER', status: 'active', approvedBy: requesterId })
+          .where(and(
+            eq(schema.communityMembers.communityId, communityId),
+            eq(schema.communityMembers.userId, community.createdBy),
+          ));
+      }
+      const existingOwnerMembership = await tx.select({ id: schema.communityMembers.id })
+        .from(schema.communityMembers)
+        .where(and(
+          eq(schema.communityMembers.communityId, communityId),
+          eq(schema.communityMembers.userId, selectedOwnerId),
+        ))
+        .limit(1);
+      if (existingOwnerMembership.length) {
+        await tx.update(schema.communityMembers)
+          .set({ role: 'COMMUNITY_OWNER', status: 'active', approvedBy: requesterId })
+          .where(and(
+            eq(schema.communityMembers.communityId, communityId),
+            eq(schema.communityMembers.userId, selectedOwnerId),
+          ));
+      } else {
+        await tx.insert(schema.communityMembers).values({
+          communityId,
+          userId: selectedOwnerId,
+          role: 'COMMUNITY_OWNER',
+          status: 'active',
+          approvedBy: requesterId,
+          invitedBy: requesterId,
+        });
+      }
+      await tx.insert(schema.auditLogs).values({
+        actorId: requesterId,
+        communityId,
+        action: 'approve_community_assign_owner',
+        resourceType: 'community',
+        resourceId: communityId,
+        metadata: { ownerUserId: selectedOwnerId, previousStatus: community.status },
+        occurredAt: new Date(),
+      });
+      return rows[0];
+    });
 
     return {
       success: true,
-      message: approve ? 'Community approved and activated!' : 'Community rejected.',
-      community: updated[0],
+      message: 'Community approved and owner assigned.',
+      community: activated,
+      ownerUserId: selectedOwnerId,
     };
+  }
+
+  async getAdminCommunities(requesterId: string) {
+    await this.assertPlatformRole(requesterId, ['elevated_admin', 'superadmin']);
+    const db = this.dbService.getDb();
+    return db.select({
+      id: schema.communities.id,
+      name: schema.communities.name,
+      slug: schema.communities.slug,
+      status: schema.communities.status,
+      ownerUserId: schema.communityMembers.userId,
+      ownerName: schema.users.name,
+      ownerEmail: schema.users.email,
+    })
+      .from(schema.communities)
+      .leftJoin(schema.communityMembers, and(
+        eq(schema.communityMembers.communityId, schema.communities.id),
+        eq(schema.communityMembers.role, 'COMMUNITY_OWNER'),
+        eq(schema.communityMembers.status, 'active'),
+      ))
+      .leftJoin(schema.users, eq(schema.communityMembers.userId, schema.users.id))
+      .where(eq(schema.communities.status, 'active'))
+      .orderBy(asc(schema.communities.name));
+  }
+
+  async getCommunityRoleCandidates(requesterId: string, communityId: string) {
+    await this.assertPlatformRole(requesterId, ['elevated_admin', 'superadmin']);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(communityId)) {
+      throw new BadRequestException('Community ID must be a valid UUID.');
+    }
+    const db = this.dbService.getDb();
+    const community = await db.select({ id: schema.communities.id })
+      .from(schema.communities)
+      .where(and(eq(schema.communities.id, communityId), eq(schema.communities.status, 'active')))
+      .limit(1);
+    if (!community.length) throw new NotFoundException('Active community not found.');
+    return db.select({
+      userId: schema.communityMembers.userId,
+      role: schema.communityMembers.role,
+      name: schema.users.name,
+      email: schema.users.email,
+    })
+      .from(schema.communityMembers)
+      .innerJoin(schema.users, eq(schema.communityMembers.userId, schema.users.id))
+      .where(and(
+        eq(schema.communityMembers.communityId, communityId),
+        eq(schema.communityMembers.status, 'active'),
+      ))
+      .orderBy(asc(schema.users.name));
+  }
+
+  async assignCommunityOwner(requesterId: string, communityId: string, targetUserId: string) {
+    await this.assertPlatformRole(requesterId, ['elevated_admin', 'superadmin']);
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(communityId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId)
+    ) {
+      throw new BadRequestException('Community and user IDs must be valid UUIDs.');
+    }
+    const db = this.dbService.getDb();
+    const community = await db.select({ id: schema.communities.id, status: schema.communities.status })
+      .from(schema.communities)
+      .where(eq(schema.communities.id, communityId))
+      .limit(1);
+    if (!community.length || community[0].status !== 'active') {
+      throw new NotFoundException('Active community not found.');
+    }
+    const accountDb = this.dbService.getAccountDb();
+    const target = await accountDb.select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.id, targetUserId))
+      .limit(1);
+    if (!target.length) throw new NotFoundException('Target user not found.');
+    const existing = await db.select({ id: schema.communityMembers.id })
+      .from(schema.communityMembers)
+      .where(and(
+        eq(schema.communityMembers.communityId, communityId),
+        eq(schema.communityMembers.userId, targetUserId),
+      ))
+      .limit(1);
+    await db.transaction(async (tx) => {
+      if (existing.length) {
+        await tx.update(schema.communityMembers)
+          .set({ role: 'COMMUNITY_OWNER', status: 'active', approvedBy: requesterId })
+          .where(and(
+            eq(schema.communityMembers.communityId, communityId),
+            eq(schema.communityMembers.userId, targetUserId),
+          ));
+      } else {
+        await tx.insert(schema.communityMembers).values({
+          communityId,
+          userId: targetUserId,
+          role: 'COMMUNITY_OWNER',
+          status: 'active',
+          invitedBy: requesterId,
+          approvedBy: requesterId,
+        });
+      }
+      await tx.insert(schema.auditLogs).values({
+        actorId: requesterId,
+        communityId,
+        action: 'assign_community_owner',
+        resourceType: 'community_member',
+        resourceId: targetUserId,
+        metadata: { targetUserId, targetRole: 'COMMUNITY_OWNER' },
+        occurredAt: new Date(),
+      });
+    });
+    return { success: true, communityId, userId: targetUserId, role: 'COMMUNITY_OWNER' };
+  }
+
+  async getAdminGroups(requesterId: string) {
+    await this.assertPlatformRole(requesterId, ['elevated_admin', 'superadmin']);
+    const db = this.dbService.getDb();
+    const rows = await db.select({
+      groupId: schema.groups.id,
+      groupName: schema.groups.name,
+      communityId: schema.communities.id,
+      communityName: schema.communities.name,
+      userId: schema.groupMembers.userId,
+      role: schema.groupMembers.role,
+      name: schema.users.name,
+      email: schema.users.email,
+    })
+      .from(schema.groups)
+      .innerJoin(schema.communities, eq(schema.groups.communityId, schema.communities.id))
+      .leftJoin(schema.groupMembers, and(
+        eq(schema.groupMembers.groupId, schema.groups.id),
+        eq(schema.groupMembers.status, 'active'),
+        inArray(schema.groupMembers.role, ['teacher', 'assistant_teacher']),
+      ))
+      .leftJoin(schema.users, eq(schema.groupMembers.userId, schema.users.id))
+      .where(eq(schema.groups.status, 'active'))
+      .orderBy(asc(schema.communities.name), asc(schema.groups.name));
+    const grouped = new Map<number, {
+      groupId: number; groupName: string; communityId: string; communityName: string;
+      teachers: Array<{ userId: string; role: string; name: string | null; email: string | null }>;
+    }>();
+    for (const row of rows) {
+      let group = grouped.get(row.groupId);
+      if (!group) {
+        group = { groupId: row.groupId, groupName: row.groupName, communityId: row.communityId,
+          communityName: row.communityName, teachers: [] };
+        grouped.set(row.groupId, group);
+      }
+      if (row.userId) group.teachers.push({
+        userId: row.userId, role: row.role ?? 'teacher', name: row.name, email: row.email,
+      });
+    }
+    return Array.from(grouped.values());
+  }
+
+  async getTeacherCandidates(requesterId: string, groupId: number) {
+    await this.assertPlatformRole(requesterId, ['elevated_admin', 'superadmin']);
+    if (!Number.isSafeInteger(groupId) || groupId < 1) throw new BadRequestException('A valid group ID is required.');
+    const db = this.dbService.getDb();
+    const group = await db.select({ communityId: schema.groups.communityId, status: schema.groups.status })
+      .from(schema.groups).where(eq(schema.groups.id, groupId)).limit(1);
+    if (!group.length || group[0].status !== 'active') throw new NotFoundException('Active group not found.');
+    return db.select({
+      userId: schema.communityMembers.userId,
+      role: schema.groupMembers.role,
+      name: schema.users.name,
+      email: schema.users.email,
+    })
+      .from(schema.communityMembers)
+      .innerJoin(schema.users, eq(schema.communityMembers.userId, schema.users.id))
+      .leftJoin(schema.groupMembers, and(
+        eq(schema.groupMembers.groupId, groupId),
+        eq(schema.groupMembers.userId, schema.communityMembers.userId),
+      ))
+      .where(and(
+        eq(schema.communityMembers.communityId, group[0].communityId),
+        eq(schema.communityMembers.status, 'active'),
+      ))
+      .orderBy(asc(schema.users.name));
+  }
+
+  async assignGroupTeacher(
+    requesterId: string,
+    groupId: number,
+    targetUserId: string,
+    targetRole: 'teacher' | 'assistant_teacher' = 'teacher',
+  ) {
+    await this.assertPlatformRole(requesterId, ['elevated_admin', 'superadmin']);
+    if (!Number.isSafeInteger(groupId) || groupId < 1 ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId) ||
+      !['teacher', 'assistant_teacher'].includes(targetRole)) {
+      throw new BadRequestException('Group, user, or teacher role is invalid.');
+    }
+    const db = this.dbService.getDb();
+    const group = await db.select({ communityId: schema.groups.communityId, status: schema.groups.status })
+      .from(schema.groups).where(eq(schema.groups.id, groupId)).limit(1);
+    if (!group.length || group[0].status !== 'active') throw new NotFoundException('Active group not found.');
+    const communityMember = await db.select({ id: schema.communityMembers.id })
+      .from(schema.communityMembers)
+      .where(and(
+        eq(schema.communityMembers.communityId, group[0].communityId),
+        eq(schema.communityMembers.userId, targetUserId),
+        eq(schema.communityMembers.status, 'active'),
+      )).limit(1);
+    if (!communityMember.length) throw new ForbiddenException('A Sunday School administrator must be an active member of the group community.');
+    const accountDb = this.dbService.getAccountDb();
+    const target = await accountDb.select({ id: schema.users.id }).from(schema.users)
+      .where(eq(schema.users.id, targetUserId)).limit(1);
+    if (!target.length) throw new NotFoundException('Target user not found.');
+    const existing = await db.select({ id: schema.groupMembers.id }).from(schema.groupMembers)
+      .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, targetUserId))).limit(1);
+    await db.transaction(async (tx) => {
+      if (existing.length) {
+        await tx.update(schema.groupMembers)
+          .set({ role: targetRole, status: 'active', invitedBy: requesterId })
+          .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, targetUserId)));
+      } else {
+        await tx.insert(schema.groupMembers).values({
+          groupId, userId: targetUserId, role: targetRole, status: 'active', invitedBy: requesterId,
+        });
+      }
+      await tx.insert(schema.auditLogs).values({
+        actorId: requesterId,
+        groupId,
+        communityId: group[0].communityId,
+        action: 'assign_group_teacher_role',
+        resourceType: 'group_member',
+        resourceId: targetUserId,
+        metadata: { targetUserId, targetRole },
+        occurredAt: new Date(),
+      });
+    });
+    return { success: true, groupId, userId: targetUserId, role: targetRole };
+  }
+
+  async removeGroupTeacher(requesterId: string, groupId: number, targetUserId: string) {
+    await this.assertPlatformRole(requesterId, ['elevated_admin', 'superadmin']);
+    const db = this.dbService.getDb();
+    const existing = await db.select({ id: schema.groupMembers.id, role: schema.groupMembers.role })
+      .from(schema.groupMembers)
+      .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, targetUserId)))
+      .limit(1);
+    if (!existing.length || !['teacher', 'assistant_teacher'].includes(existing[0].role)) {
+      throw new NotFoundException('Active Sunday School administrator assignment not found.');
+    }
+    await db.transaction(async (tx) => {
+      await tx.update(schema.groupMembers)
+        .set({ role: 'student', status: 'active' })
+        .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, targetUserId)));
+      await tx.insert(schema.auditLogs).values({
+        actorId: requesterId,
+        groupId,
+        action: 'remove_group_teacher_role',
+        resourceType: 'group_member',
+        resourceId: targetUserId,
+        metadata: { targetUserId, previousRole: existing[0].role },
+        occurredAt: new Date(),
+      });
+    });
+    return { success: true, groupId, userId: targetUserId, role: 'student' };
   }
 
   async getCommunityMembers(requesterId: string, communityId: string) {
@@ -1770,7 +2148,7 @@ export class CommunityService {
     onlyAdminsCanPost: boolean,
   ) {
     if (typeof onlyAdminsCanPost !== 'boolean') throw new BadRequestException('onlyAdminsCanPost must be boolean.');
-    await this.assertGroupRole(userId, groupId, ['teacher']);
+    await this.assertCanManageGroup(userId, groupId);
     const db = this.dbService.getDb();
     await db
       .update(schema.groups)
