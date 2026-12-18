@@ -112,9 +112,8 @@ export function CommunityChat({
 
   const isSuperadmin = currentUserRole === 'superadmin';
   const isElevatedAdmin = currentUserRole === 'elevated_admin' || isSuperadmin;
-  const isCommunityAdmin = currentUserRole === 'admin' || isGroupAdmin || isElevatedAdmin;
   const canPostInGeneral = isElevatedAdmin;
-  const canAccessLeadership = isCommunityAdmin;
+  const canAccessLeadership = isElevatedAdmin;
   const canModerateInGroup = isGroupAdmin || isElevatedAdmin;
   const currentChannelKey = `${activeChannel}_${communityId || ''}_${groupId || ''}_${activeDmUser?.id || ''}`;
 
@@ -502,7 +501,7 @@ export function CommunityChat({
   };
 
   // Elevate user role
-  const handleElevateUser = async (targetUserId: string, targetRole: 'elevated_admin' | 'admin' | 'user') => {
+  const handleElevateUser = async (targetUserId: string, targetRole: 'elevated_admin' | 'user') => {
     try {
       const res = await fetch('/api/admin/elevate', {
         method: 'POST',
@@ -1199,23 +1198,13 @@ export function CommunityChat({
                           Send DM
                         </button>
 
-                        {/* Promote to Community Admin */}
-                        {u.role === 'user' && (
+                        {/* Only the configured Super Admin can appoint or revoke Elevated Admins */}
+                        {isSuperadmin && (u.role === 'user' || u.role === 'elevated_admin') && (
                           <button
-                            onClick={() => handleElevateUser(u.id, 'admin')}
-                            className="px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-[10px]"
-                          >
-                            Make Admin
-                          </button>
-                        )}
-
-                        {/* Superadmin designating Elevated Admin */}
-                        {isSuperadmin && u.role !== 'elevated_admin' && (
-                          <button
-                            onClick={() => handleElevateUser(u.id, 'elevated_admin')}
+                            onClick={() => handleElevateUser(u.id, u.role === 'elevated_admin' ? 'user' : 'elevated_admin')}
                             className="px-2 py-1 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[10px]"
                           >
-                            Make Elevated Admin
+                            {u.role === 'elevated_admin' ? 'Revoke Elevated Admin' : 'Make Elevated Admin'}
                           </button>
                         )}
                       </div>
