@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import {
   Send,
   Pin,
@@ -9,17 +9,13 @@ import {
   Users,
   MessageSquare,
   Megaphone,
-  Check,
-  UserCheck,
   PlusCircle,
   Clock,
-  Sparkles,
   Image as ImageIcon,
   CloudUpload,
   Crown,
   Building2,
   X,
-  ExternalLink,
   Bookmark,
   WifiOff,
   Archive,
@@ -59,6 +55,31 @@ interface ChatMessageItem {
   isOfflineQueued?: boolean;
 }
 
+interface ChatDirectoryUser {
+  id: string;
+  name: string | null;
+  email: string | null;
+  role: string;
+  avatar?: string | null;
+}
+
+interface PendingCommunityApproval {
+  community: { id: string; name: string; description?: string | null };
+  creator?: { id?: string | null; name?: string | null; email?: string | null } | null;
+}
+
+interface ChatArchiveSnapshot {
+  id: number;
+  archiveDate: string;
+  storageProvider: string;
+  messageCount: number;
+  fileSizeBytes: number;
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
 interface CommunityChatProps {
   currentUserId?: string;
   currentUserRole?: string;
@@ -82,19 +103,21 @@ export function CommunityChat({
   isGroupAdmin = false,
 }: CommunityChatProps) {
   const [activeChannel, setActiveChannel] = useState<'general' | 'leadership' | 'community' | 'group' | 'dm'>('group');
-  const [activeDmUser, setActiveDmUser] = useState<any | null>(null);
-  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
+  const [activeDmUser, setActiveDmUser] = useState<ChatDirectoryUser | null>(null);
+  const initialChannelKey = `group_${communityId || ''}_${groupId || ''}_`;
+  const [messages, setMessages] = useState<ChatMessageItem[]>(() =>
+    (getLocalChatMessages(initialChannelKey) as ChatMessageItem[] | null) ?? [],
+  );
   const [inputText, setInputText] = useState('');
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
-  const [showMediaInput, setShowMediaInput] = useState(false);
   const [isAnnouncement, setIsAnnouncement] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [onlyAdminsCanPost, setOnlyAdminsCanPost] = useState(false);
   const [isBackingUpCloudinary, setIsBackingUpCloudinary] = useState(false);
 
   // Directory & Approvals Modals for Elevated Admin
-  const [allUsers, setAllUsers] = useState<any[]>([]);
-  const [pendingCommunities, setPendingCommunities] = useState<any[]>([]);
+  const [allUsers, setAllUsers] = useState<ChatDirectoryUser[]>([]);
+  const [pendingCommunities, setPendingCommunities] = useState<PendingCommunityApproval[]>([]);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [showCreateCommunityModal, setShowCreateCommunityModal] = useState(false);
   const [newCommunityName, setNewCommunityName] = useState('');
@@ -102,7 +125,7 @@ export function CommunityChat({
 
   // Secondary Supabase Project Cold Storage Archive State
   const [showRestoreModal, setShowRestoreModal] = useState(false);
-  const [availableArchives, setAvailableArchives] = useState<any[]>([]);
+  const [availableArchives, setAvailableArchives] = useState<ChatArchiveSnapshot[]>([]);
   const [isLoadingArchives, setIsLoadingArchives] = useState(false);
   const [isCreatingSnapshot, setIsCreatingSnapshot] = useState(false);
   const [isRestoringSnapshot, setIsRestoringSnapshot] = useState(false);
@@ -117,43 +140,17 @@ export function CommunityChat({
   const canModerateInGroup = isGroupAdmin || isElevatedAdmin;
   const currentChannelKey = `${activeChannel}_${communityId || ''}_${groupId || ''}_${activeDmUser?.id || ''}`;
 
-  // Instant local cache load for 0ms transition
-  useEffect(() => {
-    const cached = getLocalChatMessages(currentChannelKey);
-    if (cached && cached.length > 0) {
-      setMessages(cached as ChatMessageItem[]);
-    }
-  }, [currentChannelKey]);
-
-  // Sync offline queue when connection is active
-  const syncOfflineQueue = async () => {
-    try {
-      const { syncedCount } = await syncOfflineMessages(async (payload) => {
-        const res = await fetch('/api/chat/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error('Sync failed');
-        return res.json();
-      });
-      if (syncedCount > 0) {
-        toast.success(`Online: Successfully synchronized ${syncedCount} offline message(s)!`);
-        loadMessages();
-      }
-    } catch {
-      // background sync catch
-    }
+  const switchChannel = (
+    channel: ChatMessageItem['channelType'],
+    dmUser: ChatDirectoryUser | null = null,
+  ) => {
+    const nextKey = `${channel}_${communityId || ''}_${groupId || ''}_${dmUser?.id || ''}`;
+    setActiveChannel(channel);
+    setActiveDmUser(dmUser);
+    setMessages((getLocalChatMessages(nextKey) as ChatMessageItem[] | null) ?? []);
   };
 
-  useEffect(() => {
-    window.addEventListener('online', syncOfflineQueue);
-    syncOfflineQueue();
-    return () => window.removeEventListener('online', syncOfflineQueue);
-  }, [currentChannelKey]);
-
-  // Poll or load messages
-  const loadMessages = async () => {
+  const loadMessages = useCallback(async () => {
     try {
       let query = `/api/chat/messages?channelType=${activeChannel}`;
       if (activeChannel === 'community' && communityId) {
@@ -166,10 +163,8 @@ export function CommunityChat({
 
       const res = await fetch(query, { headers: { ...(await getAuthHeader()) } });
       if (res.ok) {
-        const rawData: ChatMessageItem[] = await res.json();
-        
-        // Transparent client-side E2EE decryption
-        const decryptedList = await Promise.all(
+        const rawData = (await res.json()) as ChatMessageItem[];
+        const decryptedList: ChatMessageItem[] = await Promise.all(
           (rawData || []).map(async (msg) => {
             if (msg.isEncrypted || isEncryptedMessage(msg.content)) {
               const encKey = msg.communityId || (msg.groupId ? String(msg.groupId) : 'community-default-key');
@@ -177,53 +172,78 @@ export function CommunityChat({
               return { ...msg, decryptedContent: decrypted };
             }
             return { ...msg, decryptedContent: msg.content };
-          })
+          }),
         );
-
-        saveLocalChatMessages(currentChannelKey, decryptedList as any);
+        saveLocalChatMessages(currentChannelKey, decryptedList);
         setMessages(decryptedList);
       }
     } catch {
       // Offline fallback: keep existing messages
     }
-  };
+  }, [activeChannel, communityId, groupId, activeDmUser?.id, currentChannelKey]);
+
+  const syncOfflineQueue = useCallback(async () => {
+    try {
+      const { syncedCount } = await syncOfflineMessages(async (payload) => {
+        const res = await fetch('/api/chat/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Sync failed');
+        return res.json();
+      });
+      if (syncedCount > 0) {
+        toast.success(`Online: Successfully synchronized ${syncedCount} offline message(s)!`);
+        await loadMessages();
+      }
+    } catch {
+      // Background sync is best-effort while connectivity is recovering.
+    }
+  }, [loadMessages]);
 
   useEffect(() => {
-    loadMessages();
-    const interval = setInterval(loadMessages, 5000);
-    return () => clearInterval(interval);
-  }, [activeChannel, communityId, groupId, activeDmUser?.id]);
+    const handleOnline = () => { void syncOfflineQueue(); };
+    window.addEventListener('online', handleOnline);
+    void syncOfflineQueue();
+    return () => window.removeEventListener('online', handleOnline);
+  }, [syncOfflineQueue]);
+
+  useEffect(() => {
+    void loadMessages();
+    const interval = window.setInterval(() => { void loadMessages(); }, 5000);
+    return () => window.clearInterval(interval);
+  }, [loadMessages]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
   // Load Elevated Admin Data if applicable
-  const loadElevatedAdminData = async () => {
+  const loadElevatedAdminData = useCallback(async () => {
     if (!isElevatedAdmin) return;
     try {
+      const headers = await getAuthHeader();
       const [usersRes, pendingRes] = await Promise.all([
-        fetch('/api/admin/users', { headers: { ...(await getAuthHeader()) } }),
-        fetch('/api/communities/pending', { headers: { ...(await getAuthHeader()) } }),
+        fetch('/api/admin/users', { headers }),
+        fetch('/api/communities/pending', { headers }),
       ]);
       if (usersRes.ok) {
-        const users = await usersRes.json();
-        setAllUsers(users || []);
+        const users = (await usersRes.json()) as ChatDirectoryUser[];
+        setAllUsers(Array.isArray(users) ? users : []);
       }
       if (pendingRes.ok) {
-        const pending = await pendingRes.json();
-        setPendingCommunities(pending || []);
+        const pending = (await pendingRes.json()) as PendingCommunityApproval[];
+        setPendingCommunities(Array.isArray(pending) ? pending : []);
       }
     } catch {
       // Ignored
     }
-  };
+  }, [isElevatedAdmin]);
 
   useEffect(() => {
-    if (isElevatedAdmin) {
-      loadElevatedAdminData();
-    }
-  }, [isElevatedAdmin]);
+    void loadElevatedAdminData();
+  }, [loadElevatedAdminData]);
 
   // File to Base64 media handler
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -290,12 +310,14 @@ export function CommunityChat({
 
       setInputText('');
       setMediaUrl(null);
-      setShowMediaInput(false);
+      
       setIsAnnouncement(false);
       loadMessages();
-    } catch (err: any) {
+    } catch (error: unknown) {
+      const errorText = getErrorMessage(error, 'Could not send message');
+      const isNetworkError = error instanceof TypeError || errorText.includes('fetch') || errorText.includes('NetworkError');
       // Check if network error or offline
-      if (typeof navigator !== 'undefined' && (!navigator.onLine || err.name === 'TypeError' || err.message?.includes('fetch') || err.message?.includes('NetworkError'))) {
+      if (typeof navigator !== 'undefined' && (!navigator.onLine || isNetworkError)) {
         queueOfflineMessage({
           channelType: activeChannel,
           communityId: activeChannel === 'community' ? communityId : undefined,
@@ -330,15 +352,15 @@ export function CommunityChat({
 
         const updated = [...messages, tempItem];
         setMessages(updated);
-        saveLocalChatMessages(currentChannelKey, updated as any);
+        saveLocalChatMessages(currentChannelKey, updated);
         setInputText('');
         setMediaUrl(null);
-        setShowMediaInput(false);
+        
         setIsAnnouncement(false);
         toast.info('Saved locally to storage (Queued to sync when online)');
         return;
       }
-      toast.error(err.message || 'Could not send message');
+      toast.error(errorText);
     } finally {
       setIsSending(false);
     }
@@ -434,8 +456,8 @@ export function CommunityChat({
 
       const res = await fetch(query, { headers: { ...(await getAuthHeader()) } });
       if (res.ok) {
-        const data = await res.json();
-        setAvailableArchives(data || []);
+        const data = (await res.json()) as ChatArchiveSnapshot[];
+        setAvailableArchives(Array.isArray(data) ? data : []);
       }
     } catch {
       toast.error('Failed to load available archives');
@@ -462,8 +484,8 @@ export function CommunityChat({
       } else {
         toast.error(data.message || 'Snapshot creation failed');
       }
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to archive snapshot');
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Failed to archive snapshot'));
     } finally {
       setIsCreatingSnapshot(false);
     }
@@ -475,26 +497,26 @@ export function CommunityChat({
       const res = await fetch(`/api/chat/archives/${snapshotId}/download`, {
         headers: { ...(await getAuthHeader()) },
       });
-      const data = await res.json();
+      const data = (await res.json()) as { message?: string; messages?: ChatMessageItem[] };
       if (!res.ok) throw new Error(data.message || 'Failed to download snapshot');
 
-      const decrypted = await Promise.all(
-        (data.messages || []).map(async (m: any) => {
-          if (m.isEncrypted || isEncryptedMessage(m.content)) {
-            const encKey = m.communityId || (m.groupId ? String(m.groupId) : 'community-default-key');
-            const plain = await decryptMessage(m.content, encKey);
-            return { ...m, decryptedContent: plain };
+      const decrypted: ChatMessageItem[] = await Promise.all(
+        (data.messages ?? []).map(async (message) => {
+          if (message.isEncrypted || isEncryptedMessage(message.content)) {
+            const encKey = message.communityId || (message.groupId ? String(message.groupId) : 'community-default-key');
+            const plain = await decryptMessage(message.content, encKey);
+            return { ...message, decryptedContent: plain };
           }
-          return { ...m, decryptedContent: m.content };
-        })
+          return { ...message, decryptedContent: message.content };
+        }),
       );
 
-      saveLocalChatMessages(currentChannelKey, decrypted as any);
+      saveLocalChatMessages(currentChannelKey, decrypted);
       setMessages(decrypted);
       setShowRestoreModal(false);
       toast.success(`Restored ${decrypted.length} messages from Secondary Cloud Archive into local storage!`);
-    } catch (err: any) {
-      toast.error(err.message || 'Restore failed');
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Restore failed'));
     } finally {
       setIsRestoringSnapshot(false);
     }
@@ -611,8 +633,7 @@ export function CommunityChat({
           {/* General Announcements Channel */}
           <button
             onClick={() => {
-              setActiveChannel('general');
-              setActiveDmUser(null);
+              switchChannel('general');
             }}
             className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${
               activeChannel === 'general'
@@ -628,8 +649,7 @@ export function CommunityChat({
           {canAccessLeadership && (
             <button
               onClick={() => {
-                setActiveChannel('leadership');
-                setActiveDmUser(null);
+                switchChannel('leadership');
               }}
               className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors ${
                 activeChannel === 'leadership'
@@ -653,8 +673,7 @@ export function CommunityChat({
           {groupId && (
             <button
               onClick={() => {
-                setActiveChannel('group');
-                setActiveDmUser(null);
+                switchChannel('group');
               }}
               className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors ${
                 activeChannel === 'group'
@@ -674,8 +693,7 @@ export function CommunityChat({
           {communityId && (
             <button
               onClick={() => {
-                setActiveChannel('community');
-                setActiveDmUser(null);
+                switchChannel('community');
               }}
               className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors ${
                 activeChannel === 'community'
@@ -703,8 +721,7 @@ export function CommunityChat({
               <button
                 key={u.id}
                 onClick={() => {
-                  setActiveChannel('dm');
-                  setActiveDmUser(u);
+                  switchChannel('dm', u);
                 }}
                 className={`w-full text-left px-3 py-1.5 rounded-xl text-xs flex items-center gap-2 transition-colors ${
                   activeChannel === 'dm' && activeDmUser?.id === u.id
@@ -1189,8 +1206,7 @@ export function CommunityChat({
                         {/* Direct Message button */}
                         <button
                           onClick={() => {
-                            setActiveChannel('dm');
-                            setActiveDmUser(u);
+                            switchChannel('dm', u);
                             setShowAdminModal(false);
                           }}
                           className="px-2 py-1 rounded bg-amber-100 text-amber-800 font-semibold text-[10px]"
