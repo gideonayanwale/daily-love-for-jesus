@@ -25,7 +25,7 @@ async function authHeaders(): Promise<Record<string, string>> {
 
 export default function CommunityOwnerAdmin() {
   const utils = trpc.useUtils();
-  const { isSuperAdmin } = useAuth();
+  const { user, isSuperAdmin } = useAuth();
   const [selectedCommunityId, setSelectedCommunityId] = useState('');
   const [selectedOwnerId, setSelectedOwnerId] = useState('');
   const [pendingCommunities, setPendingCommunities] = useState<PendingCommunity[]>([]);
@@ -279,7 +279,7 @@ export default function CommunityOwnerAdmin() {
             <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>
           ) : (
             <div className="space-y-2">
-              {directoryUsers.filter((person) => person.role === 'user' || person.role === 'elevated_admin').map((person) => (
+              {directoryUsers.filter((person) => person.id !== user?.id && (person.role === 'user' || person.role === 'elevated_admin')).map((person) => (
                 <div key={person.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold truncate">{person.name || 'Member'}</p>
