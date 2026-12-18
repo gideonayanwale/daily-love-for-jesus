@@ -711,6 +711,7 @@ export const gatheringReports = pgTable("gathering_reports", {
 export const gatheringModerationActions = pgTable("gathering_moderation_actions", {
   id: serial("id").primaryKey(),
   actorId: uuid("actor_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  boxId: uuid("box_id").references(() => gatheringBoxes.id, { onDelete: "restrict" }),
   postId: uuid("post_id").references(() => gatheringPosts.id, { onDelete: "restrict" }),
   threadId: uuid("thread_id").references(() => gatheringThreads.id, { onDelete: "restrict" }),
   action: varchar("action", { length: 30 }).notNull(),

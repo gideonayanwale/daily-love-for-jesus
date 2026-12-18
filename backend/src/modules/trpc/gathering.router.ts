@@ -1,7 +1,7 @@
 import { createCipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import type { DatabaseService } from '../../database/database.service';
 
@@ -192,7 +192,7 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         closesAt: schema.gatheringBoxes.closesAt,
         createdAt: schema.gatheringBoxes.createdAt,
       }).from(schema.gatheringBoxes)
-        .where(eq(schema.gatheringBoxes.status, 'active'))
+        .where(inArray(schema.gatheringBoxes.status, ['active', 'closed']))
         .orderBy(desc(schema.gatheringBoxes.createdAt));
     }),
 
@@ -223,6 +223,31 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
           status: schema.gatheringBoxes.status,
         });
         return box;
+      }),
+
+
+    setBoxStatus: protectedProcedure
+      .input(z.object({
+        boxId: z.string().uuid(),
+        status: z.enum(['active', 'closed', 'archived']),
+        reason: z.string().trim().min(3).max(1000).optional(),
+      }))
+      .mutation(async ({ ctx, input }: any) => {
+        const db = databaseService.getDb();
+        await assertEligible(db, ctx.user.id);
+        await assertModerator(db, ctx.user.id, ctx.isSuperAdmin === true, ctx.user.role);
+        const [box] = await db.update(schema.gatheringBoxes)
+          .set({ status: input.status, updatedAt: new Date() })
+          .where(eq(schema.gatheringBoxes.id, input.boxId))
+          .returning({ id: schema.gatheringBoxes.id });
+        if (!box) throw new TRPCError({ code: 'NOT_FOUND', message: 'Suggestion box not found.' });
+        await db.insert(schema.gatheringModerationActions).values({
+          actorId: ctx.user.id,
+          boxId: input.boxId,
+          action: 'box_status_changed',
+          reason: input.reason ?? `Suggestion box status changed to ${input.status}.`,
+        });
+        return { success: true };
       }),
 
     threads: protectedProcedure
@@ -335,6 +360,8 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         const thread = threadRows[0];
         if (!thread) throw new TRPCError({ code: 'NOT_FOUND', message: 'Discussion not found.' });
         if (thread.status !== 'open') throw new TRPCError({ code: 'FORBIDDEN', message: 'This discussion is locked.' });
+        const [boxState] = await db.select({ status: schema.gatheringBoxes.status }).from(schema.gatheringBoxes).where(eq(schema.gatheringBoxes.id, thread.boxId)).limit(1);
+        if (boxState?.status !== 'active') throw new TRPCError({ code: 'FORBIDDEN', message: 'This suggestion box is closed to new contributions.' });
         if (input.parentPostId) {
           const parent = await db.select({ id: schema.gatheringPosts.id }).from(schema.gatheringPosts)
             .where(and(eq(schema.gatheringPosts.id, input.parentPostId), eq(schema.gatheringPosts.threadId, input.threadId), eq(schema.gatheringPosts.status, 'visible'))).limit(1);

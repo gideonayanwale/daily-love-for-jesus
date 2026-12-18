@@ -203,6 +203,7 @@ export const appRouter = t.router({
     eligibility: t.procedure.query(async () => ({ eligible: false, communityCount: 0, identityProtectionConfigured: false, canManageBoxes: false })),
     boxes: t.procedure.query(async () => [] as any[]),
     createBox: t.procedure.input(z.object({ title: z.string(), description: z.string().optional() })).mutation(async () => ({} as any)),
+    setBoxStatus: t.procedure.input(z.object({ boxId: z.string(), status: z.enum(['active','closed','archived']), reason: z.string().optional() })).mutation(async () => ({ success: true })),
     threads: t.procedure.input(z.object({ boxId: z.string() })).query(async () => [] as any[]),
     createThread: t.procedure.input(z.object({ boxId: z.string(), title: z.string(), body: z.string().optional(), attachments: z.array(z.any()).optional() })).mutation(async () => ({ id: '', title: '', status: 'open' })),
     posts: t.procedure.input(z.object({ threadId: z.string() })).query(async () => [] as any[]),

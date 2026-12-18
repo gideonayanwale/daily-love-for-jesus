@@ -55,6 +55,21 @@ export class MobileFeaturesController {
     });
   }
 
+
+  @Post('gathering/boxes/:boxId/status')
+  async setGatheringBoxStatus(
+    @Param('boxId') boxId: string,
+    @Body() body: { status: 'active' | 'closed' | 'archived'; reason?: string },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return (await this.caller(req, res)).gathering.setBoxStatus({
+      boxId,
+      status: body.status,
+      reason: body.reason,
+    });
+  }
+
   @Get('gathering/boxes/:boxId/threads')
   async gatheringThreads(
     @Param('boxId') boxId: string,

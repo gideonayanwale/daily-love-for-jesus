@@ -65,6 +65,7 @@ CREATE INDEX IF NOT EXISTS idx_gathering_reports_status_created ON gathering_rep
 CREATE TABLE IF NOT EXISTS gathering_moderation_actions (
   id bigserial PRIMARY KEY,
   actor_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  box_id uuid REFERENCES gathering_boxes(id) ON DELETE RESTRICT,
   post_id uuid REFERENCES gathering_posts(id) ON DELETE RESTRICT,
   thread_id uuid REFERENCES gathering_threads(id) ON DELETE RESTRICT,
   action varchar(30) NOT NULL,

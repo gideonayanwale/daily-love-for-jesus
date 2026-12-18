@@ -34,6 +34,8 @@ export default function TheGathering() {
   const boxes = boxesQuery.data ?? [];
   const [boxId, setBoxId] = useState<string | null>(null);
   const activeBoxId = boxId ?? boxes[0]?.id ?? null;
+  const activeBox = boxes.find((box) => box.id === activeBoxId);
+  const boxIsOpen = activeBox?.status === 'active';
   const threadsQuery = trpc.gathering.threads.useQuery(
     { boxId: activeBoxId ?? '' },
     { enabled: Boolean(activeBoxId), refetchInterval: 10000 },
@@ -70,6 +72,7 @@ export default function TheGathering() {
     },
     onError: (error) => toast.error(error.message),
   });
+  const setBoxStatus = trpc.gathering.setBoxStatus.useMutation({ onSuccess: () => utils.gathering.boxes.invalidate(), onError: (error) => toast.error(error.message) });
   const createThread = trpc.gathering.createThread.useMutation({
     onSuccess: async (result) => {
       setThreadTitle('');
@@ -192,7 +195,7 @@ export default function TheGathering() {
   }
 
   function submitContribution() {
-    if (!canContribute || !activeBoxId) return;
+    if (!canContribute || !activeBoxId || !boxIsOpen) return;
     if (!activeThreadId) {
       if (!threadTitle.trim()) {
         toast.error('Enter a discussion title.');
@@ -256,6 +259,8 @@ export default function TheGathering() {
             <button key={box.id} onClick={() => { setBoxId(box.id); setThreadId(null); setShowNewThread(false); }} className={`w-full rounded-2xl border p-3 text-left transition ${activeBoxId === box.id ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'}`}>
               <span className="block text-sm font-semibold">{box.title}</span>
               {box.description && <span className="mt-1 block text-xs leading-5 text-zinc-500">{box.description}</span>}
+              <span className="mt-1 block text-[10px] uppercase tracking-wide text-zinc-400">{box.status}</span>
+              {canManageBoxes && <span className="mt-2 flex gap-2"><span onClick={(event) => event.stopPropagation()}><button onClick={() => setBoxStatus.mutate({ boxId: box.id, status: box.status === 'active' ? 'closed' : 'active', reason: 'Updated by an authorized administrator.' })} className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">{box.status === 'active' ? 'Close' : 'Reopen'}</button></span><span onClick={(event) => event.stopPropagation()}><button onClick={() => setBoxStatus.mutate({ boxId: box.id, status: 'archived', reason: 'Archived by an authorized administrator.' })} className="text-[10px] text-rose-600">Archive</button></span></span>}
             </button>
           ))}
         </aside>
@@ -298,6 +303,7 @@ export default function TheGathering() {
           )}
 
           <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+            {!boxIsOpen && activeBoxId && <p className="rounded-lg bg-zinc-100 p-3 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">This suggestion box is closed. Existing discussions remain readable.</p>}
             {replyTo && <div className="flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2 text-xs dark:bg-amber-950/30"><span>Replying to {replyTo.authorAlias}</span><button onClick={() => setReplyTo(null)}><X className="h-4 w-4" /></button></div>}
             {!activeThreadId && <input value={threadTitle} onChange={(e) => setThreadTitle(e.target.value)} placeholder="Give your discussion a title" className="w-full rounded-xl border bg-transparent px-3 py-3 text-sm dark:border-zinc-700" />}
             <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder={activeThreadId ? 'Write an anonymous reply…' : 'Describe your suggestion or question…'} rows={4} className="w-full resize-y rounded-xl border bg-transparent px-3 py-3 text-sm dark:border-zinc-700" />
@@ -309,7 +315,7 @@ export default function TheGathering() {
                 {uploading && <span className="text-xs text-zinc-500">Uploading…</span>}
                 {recording && <span className="text-xs text-rose-600">Recording…</span>}
               </div>
-              <button disabled={!canContribute || uploading || createPost.isPending || createThread.isPending || (!message.trim() && attachments.length === 0)} onClick={submitContribution} className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 disabled:opacity-40"><Send className="h-4 w-4" />{activeThreadId ? 'Send anonymously' : 'Start discussion'}</button>
+              <button disabled={!canContribute || !boxIsOpen || uploading || createPost.isPending || createThread.isPending || (!message.trim() && attachments.length === 0)} onClick={submitContribution} className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 disabled:opacity-40"><Send className="h-4 w-4" />{activeThreadId ? 'Send anonymously' : 'Start discussion'}</button>
             </div>
             <p className="text-[11px] leading-5 text-zinc-500">Do not include your name or contact details in your post. A voice recording may reveal who you are. Contributions are retained; ordinary deletion is not available.</p>
           </div>
