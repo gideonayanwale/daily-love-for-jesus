@@ -66,7 +66,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 export default function Community() {
   const navigate = useNavigate()
-  const { isAuthenticated, isLoading: authLoading } = useAuth()
+  const { user, isSuperAdmin, isAuthenticated, isLoading: authLoading } = useAuth()
   const [inviteCode, setInviteCode] = useState('')
   const [userWhatsApp, setUserWhatsApp] = useState(() => {
     try {
