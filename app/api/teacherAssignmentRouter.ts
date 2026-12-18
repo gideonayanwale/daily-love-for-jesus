@@ -55,7 +55,7 @@ export const teacherAssignmentRouter = createRouter({
         group = { groupId: row.groups.id, groupName: row.groups.name, communityName: row.communities.name, teachers: [] };
         grouped.set(row.groups.id, group);
       }
-      if (row.users.id) {
+      if (row.users?.id) {
         group.teachers.push({
           userId: row.users.id,
           role: row.groupMembers?.role ?? 'teacher',
@@ -81,8 +81,8 @@ export const teacherAssignmentRouter = createRouter({
         where: eq(groups.id, input.groupId),
       });
 
-      if (!group) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Group not found' });
+      if (!group || group.status !== 'active') {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Active group not found' });
       }
 
       // Get existing active teacher userIds for this group
@@ -144,7 +144,7 @@ export const teacherAssignmentRouter = createRouter({
       const db = await getDb();
 
       const group = await db.query.groups.findFirst({ where: eq(groups.id, input.groupId) });
-      if (!group) throw new TRPCError({ code: 'NOT_FOUND', message: 'Group not found' });
+      if (!group || group.status !== 'active') throw new TRPCError({ code: 'NOT_FOUND', message: 'Active group not found' });
       const eligible = await db.query.communityMembers.findFirst({
         where: and(
           eq(communityMembers.communityId, group.communityId),
@@ -213,7 +213,7 @@ export const teacherAssignmentRouter = createRouter({
       const existing = await db.query.groupMembers.findFirst({
         where: and(eq(groupMembers.groupId, input.groupId), eq(groupMembers.userId, input.userId)),
       });
-      if (!existing || !['teacher', 'assistant_teacher'].includes(existing.role)) {
+      if (!existing || existing.status !== 'active' || !['teacher', 'assistant_teacher'].includes(existing.role)) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Active teacher assignment not found' });
       }
 
