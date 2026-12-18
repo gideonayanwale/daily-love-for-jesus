@@ -1,7 +1,7 @@
 import { createRouter, elevatedAdminQuery } from './middleware';
 import { getDb } from './queries/connection';
 import { groups, communities, groupMembers, users } from '@db/schema';
-import { eq, and, notInArray, inArray } from 'drizzle-orm';
+import { eq, and, notInArray, inArray, asc } from 'drizzle-orm';
 import { z } from 'zod';
 import { communityMembers, auditLogs } from '@db/schema';
 import { TRPCError } from '@trpc/server';
@@ -161,6 +161,17 @@ export const teacherAssignmentRouter = createRouter({
         ),
       });
 
+      if (input.role === 'teacher') {
+        await db.update(groupMembers)
+          .set({ role: 'assistant_teacher' })
+          .where(and(
+            eq(groupMembers.groupId, input.groupId),
+            eq(groupMembers.role, 'teacher'),
+            eq(groupMembers.status, 'active'),
+            notInArray(groupMembers.userId, [input.userId]),
+          ));
+      }
+
       if (existing) {
         await db
           .update(groupMembers)
@@ -215,6 +226,26 @@ export const teacherAssignmentRouter = createRouter({
             eq(groupMembers.userId, input.userId)
           )
         );
+
+      if (existing.role === 'teacher') {
+        const nextLead = await db.select({ userId: groupMembers.userId })
+          .from(groupMembers)
+          .where(and(
+            eq(groupMembers.groupId, input.groupId),
+            eq(groupMembers.role, 'assistant_teacher'),
+            eq(groupMembers.status, 'active'),
+          ))
+          .orderBy(asc(groupMembers.joinedAt))
+          .limit(1);
+        if (nextLead.length) {
+          await db.update(groupMembers)
+            .set({ role: 'teacher' })
+            .where(and(
+              eq(groupMembers.groupId, input.groupId),
+              eq(groupMembers.userId, nextLead[0].userId),
+            ));
+        }
+      }
 
       await db.insert(auditLogs).values({
         actorId: ctx.user.id,
