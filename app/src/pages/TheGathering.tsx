@@ -256,14 +256,18 @@ export default function TheGathering() {
             </div>
           )}
           {boxes.map((box) => (
-            <button key={box.id} onClick={() => { setBoxId(box.id); setThreadId(null); setShowNewThread(false); }} className={`w-full rounded-2xl border p-3 text-left transition ${activeBoxId === box.id ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'}`}>
-              <span className="block text-sm font-semibold">{box.title}</span>
-              {box.description && <span className="mt-1 block text-xs leading-5 text-zinc-500">{box.description}</span>}
-              <span className="mt-1 block text-[10px] uppercase tracking-wide text-zinc-400">{box.status}</span>
-              {canManageBoxes && <span className="mt-2 flex gap-2"><span onClick={(event) => event.stopPropagation()}><button onClick={() => setBoxStatus.mutate({ boxId: box.id, status: box.status === 'active' ? 'closed' : 'active', reason: 'Updated by an authorized administrator.' })} className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">{box.status === 'active' ? 'Close' : 'Reopen'}</button></span><span onClick={(event) => event.stopPropagation()}><button onClick={() => setBoxStatus.mutate({ boxId: box.id, status: 'archived', reason: 'Archived by an authorized administrator.' })} className="text-[10px] text-rose-600">Archive</button></span></span>}
-            </button>
-          ))}
-        </aside>
+            <div key={box.id} className={`rounded-2xl border p-3 transition ${activeBoxId === box.id ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'}`}>
+              <button onClick={() => { setBoxId(box.id); setThreadId(null); setShowNewThread(false); }} className="w-full text-left">
+                <span className="block text-sm font-semibold">{box.title}</span>
+                {box.description && <span className="mt-1 block text-xs leading-5 text-zinc-500">{box.description}</span>}
+                <span className="mt-1 block text-[10px] uppercase tracking-wide text-zinc-400">{box.status}</span>
+              </button>
+              {canManageBoxes && <div className="mt-2 flex gap-3">
+                <button onClick={() => setBoxStatus.mutate({ boxId: box.id, status: box.status === 'active' ? 'closed' : 'active', reason: 'Updated by an authorized administrator.' })} className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">{box.status === 'active' ? 'Close' : 'Reopen'}</button>
+                <button onClick={() => { setBoxStatus.mutate({ boxId: box.id, status: 'archived', reason: 'Archived by an authorized administrator.' }); if (activeBoxId === box.id) setBoxId(null); }} className="text-[10px] text-rose-600">Archive</button>
+              </div>}
+            </div>
+          ))}        </aside>
 
         <section className="min-w-0 space-y-4">
           <div className="flex items-center justify-between gap-3">
