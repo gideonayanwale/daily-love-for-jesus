@@ -220,7 +220,9 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
       if (!paused) return { success: false };
       const now = new Date();
       const pauseStarted = paused.pausedAt ?? now;
-      const shiftDays = Math.max(0, Math.ceil((now.getTime() - pauseStarted.getTime()) / 86400000));
+      const nowUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const pausedUtc = Date.UTC(pauseStarted.getUTCFullYear(), pauseStarted.getUTCMonth(), pauseStarted.getUTCDate());
+      const shiftDays = Math.max(0, Math.round((nowUtc - pausedUtc) / 86400000));
       await db.update(schema.userReadingPlanEnrollments).set({
         status: 'active',
         pausedAt: null,
