@@ -16,6 +16,8 @@ const Devotionals = lazy(() => import('./pages/Devotionals'))
 const DevotionalDetail = lazy(() => import('./pages/DevotionalDetail'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Community = lazy(() => import('./pages/Community'))
+const TheGathering = lazy(() => import('./pages/TheGathering'))
+const ReadingJourney = lazy(() => import('./pages/ReadingJourney'))
 const Login = lazy(() => import('./pages/Login'))
 const DevotionalAdmin = lazy(() => import('./pages/admin/DevotionalAdmin'))
 
@@ -51,6 +53,8 @@ function App() {
               </PrivateRoute>
             }
           />
+          <Route path="gathering" element={<PrivateRoute><Suspense fallback={<Loading />}><TheGathering /></Suspense></PrivateRoute>} />
+          <Route path="reading-journey" element={<PrivateRoute><Suspense fallback={<Loading />}><ReadingJourney /></Suspense></PrivateRoute>} />
           <Route path="settings" element={<PrivateRoute><Suspense fallback={<Loading />}><Settings /></Suspense></PrivateRoute>} />
           <Route
             path="admin/devotionals"
