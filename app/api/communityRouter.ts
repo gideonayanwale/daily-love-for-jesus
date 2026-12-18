@@ -37,7 +37,7 @@ export const communityRouter = createRouter({
       })
       .from(communityMembers)
       .innerJoin(communities, eq(communityMembers.communityId, communities.id))
-      .where(and(eq(communityMembers.userId, ctx.user.id), eq(communityMembers.status, "active")));
+      .where(and(eq(communityMembers.userId, ctx.user.id), eq(communityMembers.status, "active"), eq(communities.status, "active")));
 
     return rows;
   }),
@@ -62,7 +62,7 @@ export const communityRouter = createRouter({
       .from(groupMembers)
       .innerJoin(groups, eq(groupMembers.groupId, groups.id))
       .innerJoin(communities, eq(groups.communityId, communities.id))
-      .where(and(eq(groupMembers.userId, ctx.user.id), eq(groupMembers.status, "active")));
+      .where(and(eq(groupMembers.userId, ctx.user.id), eq(groupMembers.status, "active"), eq(groups.status, "active"), eq(communities.status, "active")));
 
     return rows;
   }),
@@ -98,8 +98,8 @@ export const communityRouter = createRouter({
         where: eq(groups.id, input.groupId),
       });
 
-      if (!group) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Group not found" });
+      if (!group || group.status !== "active") {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Active group not found" });
       }
 
       const communityMembership = await db.query.communityMembers.findFirst({
