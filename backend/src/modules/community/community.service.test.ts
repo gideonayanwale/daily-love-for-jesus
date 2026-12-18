@@ -62,12 +62,12 @@ test('only an active, explicitly assigned teacher can access teacher-only action
   assert.equal((membership as { role: string }).role, 'teacher');
 });
 
-test('inactive teacher assignments are rejected', async () => {
+test('active student memberships cannot access teacher-only actions', async () => {
   const service = createService({
-    groupMembership: [{ groupId: 1, userId: 'former-teacher-id', role: 'teacher', status: 'removed' }],
+    groupMembership: [{ groupId: 1, userId: 'student-id', role: 'student', status: 'active' }],
   });
   await assert.rejects(
-    () => service.assertGroupRole('former-teacher-id', 1, ['teacher', 'assistant_teacher']),
+    () => service.assertGroupRole('student-id', 1, ['teacher', 'assistant_teacher']),
     ForbiddenException,
   );
 });
