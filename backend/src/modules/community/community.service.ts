@@ -1698,7 +1698,11 @@ export class CommunityService {
         userId: row.userId, role: row.role ?? 'teacher', name: row.name, email: row.email,
       });
     }
-    return Array.from(grouped.values());
+    return Array.from(grouped.values()).map((group) => ({
+      ...group,
+      currentTeacher: group.teachers.find((teacher) => teacher.role === 'teacher') ?? null,
+      assistantTeachers: group.teachers.filter((teacher) => teacher.role === 'assistant_teacher'),
+    }));
   }
 
   async getTeacherCandidates(requesterId: string, groupId: number) {
