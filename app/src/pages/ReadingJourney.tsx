@@ -117,7 +117,7 @@ export default function ReadingJourney() {
       <section className="grid gap-5 lg:grid-cols-2">
         <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="font-semibold">Daily reading activity</h2><p className="mt-1 text-xs text-zinc-500">Completed chapters over the last 30 days.</p>
-          <div className="mt-5 flex h-32 items-end gap-1">{dailyActivity.map((day: any) => <div key={day.date} title={`${day.date}: ${day.chapters} chapters`} className="min-w-0 flex-1 rounded-t bg-amber-400/80" style={{ height: `${Math.max(4, (day.chapters / maxActivity) * 100)}%` }} />)}</div>
+          <div className="mt-5 flex h-32 items-end gap-1">{dailyActivity.map((day) => <div key={day.date} title={`${day.date}: ${day.chapters} chapters`} className="min-w-0 flex-1 rounded-t bg-amber-400/80" style={{ height: `${Math.max(4, (day.chapters / maxActivity) * 100)}%` }} />)}</div>
         </div>
         <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="font-semibold">Reading coverage</h2><p className="mt-1 text-xs text-zinc-500">Books with activity and books not yet started.</p>
