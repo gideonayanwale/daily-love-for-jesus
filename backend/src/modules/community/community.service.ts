@@ -155,7 +155,7 @@ export class CommunityService {
       )
       .limit(1);
 
-    if (!membership[0]) {
+    if (!membership[0] || !allowedRoles.includes(membership[0].role)) {
       throw new ForbiddenException(
         `Access denied: requires one of [${allowedRoles.join(', ')}] roles in group ${groupId}`,
       );
