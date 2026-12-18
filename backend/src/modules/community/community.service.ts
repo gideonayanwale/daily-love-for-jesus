@@ -1494,6 +1494,13 @@ export class CommunityService {
       .where(eq(schema.users.id, selectedOwnerId))
       .limit(1);
     if (!ownerRows.length) throw new NotFoundException('Selected community owner is not a registered user.');
+    const mirroredOwner = await db.select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.id, selectedOwnerId))
+      .limit(1);
+    if (!mirroredOwner.length) {
+      throw new BadRequestException('The selected owner profile has not synchronized to the app database yet. Run the account sync and retry.');
+    }
 
     const activated = await db.transaction(async (tx) => {
       const rows = await tx.update(schema.communities)
@@ -1633,6 +1640,13 @@ export class CommunityService {
       .where(eq(schema.users.id, targetUserId))
       .limit(1);
     if (!target.length) throw new NotFoundException('Target user not found.');
+    const mirroredTarget = await db.select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.id, targetUserId))
+      .limit(1);
+    if (!mirroredTarget.length) {
+      throw new BadRequestException('The selected owner profile has not synchronized to the app database yet. Run the account sync and retry.');
+    }
     const existing = await db.select({ id: schema.communityMembers.id })
       .from(schema.communityMembers)
       .where(and(
