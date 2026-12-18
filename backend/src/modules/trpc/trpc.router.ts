@@ -111,7 +111,7 @@ export function buildAppRouter(
     ping: publicProcedure.query(() => ({ ok: true, ts: Date.now() })),
 
     auth: createRouter({
-      me: protectedProcedure.query((opts) => opts.ctx.user),
+      me: protectedProcedure.query(({ ctx }) => ({ ...ctx.user, isSuperAdmin: ctx.isSuperAdmin === true })),
       updateProfile: protectedProcedure
         .input(
           z.object({
@@ -414,6 +414,43 @@ export function buildAppRouter(
         )
         .mutation(async ({ ctx, input }) => {
           return communityService.registerPushToken(ctx.user.id, input.token, input.platform);
+        }),
+      listForRoleManagement: adminProcedure.query(async ({ ctx }) => {
+        return communityService.getAdminCommunities(ctx.user.id);
+      }),
+      listOwnerCandidates: adminProcedure
+        .input(z.object({ communityId: z.string().uuid() }))
+        .query(async ({ ctx, input }) => {
+          return communityService.getCommunityRoleCandidates(ctx.user.id, input.communityId);
+        }),
+      assignOwner: adminProcedure
+        .input(z.object({ communityId: z.string().uuid(), userId: z.string().uuid() }))
+        .mutation(async ({ ctx, input }) => {
+          return communityService.assignCommunityOwner(ctx.user.id, input.communityId, input.userId);
+        }),
+    }),
+    teacherAssignment: createRouter({
+      listGroups: adminProcedure.query(async ({ ctx }) => {
+        return communityService.getAdminGroups(ctx.user.id);
+      }),
+      listEligibleUsers: adminProcedure
+        .input(z.object({ groupId: z.number().int().positive() }))
+        .query(async ({ ctx, input }) => {
+          return communityService.getTeacherCandidates(ctx.user.id, input.groupId);
+        }),
+      assign: adminProcedure
+        .input(z.object({
+          groupId: z.number().int().positive(),
+          userId: z.string().uuid(),
+          role: z.enum(['teacher', 'assistant_teacher']).default('teacher'),
+        }))
+        .mutation(async ({ ctx, input }) => {
+          return communityService.assignGroupTeacher(ctx.user.id, input.groupId, input.userId, input.role);
+        }),
+      remove: adminProcedure
+        .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
+        .mutation(async ({ ctx, input }) => {
+          return communityService.removeGroupTeacher(ctx.user.id, input.groupId, input.userId);
         }),
     }),
   });
