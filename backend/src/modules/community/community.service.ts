@@ -137,6 +137,8 @@ export class CommunityService {
           eq(schema.groupMembers.groupId, groupId),
           eq(schema.groupMembers.userId, userId),
           eq(schema.groupMembers.status, 'active'),
+          eq(schema.groups.status, 'active'),
+          eq(schema.communities.status, 'active'),
         ),
       )
       .limit(1);
@@ -1008,6 +1010,7 @@ export class CommunityService {
         and(
           eq(schema.communityMembers.userId, userId),
           eq(schema.communityMembers.status, 'active'),
+          eq(schema.communities.status, 'active'),
         ),
       );
   }
