@@ -758,6 +758,7 @@ export default function Community() {
           {teacherTab === 'chat' && (
             <section className="space-y-4">
               <CommunityChat
+                key={`community-chat-${groupDetails.group.communityId}-${activeGroupId}`}
                 communityId={String(groupDetails.group.communityId)}
                 groupId={activeGroupId}
                 groupName={groupDetails.group.name}
