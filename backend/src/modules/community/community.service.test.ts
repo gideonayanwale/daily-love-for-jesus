@@ -14,6 +14,11 @@ function createService(options: {
   const accountRows = options.accountRole ? [{ role: options.accountRole }] : [];
   const query = (rows: unknown[]) => ({
     from: () => ({
+      innerJoin: () => ({
+        where: () => ({
+          limit: async () => rows,
+        }),
+      }),
       where: () => ({
         limit: async () => rows,
       }),
