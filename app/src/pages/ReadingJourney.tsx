@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { trpc } from '@/providers/trpc';
 import { BookMarked, CalendarDays, CheckCircle2, Flame, Pause, Play, BookOpen, Bookmark } from 'lucide-react';
@@ -13,6 +13,7 @@ export default function ReadingJourney() {
   const catalogQuery = trpc.readingJourney.catalog.useQuery();
   const activeQuery = trpc.readingJourney.active.useQuery(undefined, { refetchInterval: 30000 });
   const analyticsQuery = trpc.readingJourney.analytics.useQuery(undefined, { refetchInterval: 30000 });
+  const [showPlanPicker, setShowPlanPicker] = useState(false);
   const catalog = (catalogQuery.data ?? []) as Plan[];
   const active = activeQuery.data as any;
   const analytics = analyticsQuery.data as any;
@@ -20,6 +21,7 @@ export default function ReadingJourney() {
   const startPlan = trpc.readingJourney.start.useMutation({
     onSuccess: async () => {
       await Promise.all([utils.readingJourney.active.invalidate(), utils.readingJourney.analytics.invalidate()]);
+      setShowPlanPicker(false);
       toast.success('Your reading plan has started.');
     },
     onError: (error) => toast.error(error.message),
@@ -58,11 +60,11 @@ export default function ReadingJourney() {
         <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-zinc-300">Choose a reading plan, keep your history and follow your progress through Scripture.</p>
       </header>
 
-      {active ? (
+      {active && !showPlanPicker ? (
         <section className="rounded-3xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">Current plan</p><h2 className="mt-1 text-xl font-bold">{active.planName}</h2><p className="mt-1 text-xs text-zinc-500">Day {active.dayNumber} of {active.durationDays} · Started {new Date(active.startDate).toLocaleDateString()}</p></div>
-            <div className="flex gap-2">{active.status === 'active' ? <button onClick={() => pausePlan.mutate()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs dark:border-zinc-700"><Pause className="h-3.5 w-3.5" />Pause</button> : <button onClick={() => resumePlan.mutate()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs dark:border-zinc-700"><Play className="h-3.5 w-3.5" />Resume</button>}</div>
+            <div className="flex gap-2"><button onClick={() => setShowPlanPicker(true)} className="rounded-lg border px-3 py-2 text-xs dark:border-zinc-700">Change plan</button>{active.status === 'active' ? <button onClick={() => pausePlan.mutate()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs dark:border-zinc-700"><Pause className="h-3.5 w-3.5" />Pause</button> : <button onClick={() => resumePlan.mutate()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs dark:border-zinc-700"><Play className="h-3.5 w-3.5" />Resume</button>}</div>
           </div>
           <div className="mt-5 h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"><div className="h-full rounded-full bg-amber-500" style={{ width: `${planProgress}%` }} /></div>
           <p className="mt-2 text-xs text-zinc-500">{active.completedDays} of {active.durationDays} scheduled days completed ({planProgress}%).</p>
@@ -83,7 +85,7 @@ export default function ReadingJourney() {
         </section>
       ) : (
         <section className="rounded-3xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
-          <h2 className="text-lg font-bold">Choose your reading plan</h2><p className="mt-1 text-sm text-zinc-500">Starting a new plan preserves your previous reading history.</p>
+          <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Choose your reading plan</h2><p className="mt-1 text-sm text-zinc-500">Starting a new plan preserves your previous reading history.</p></div>{active && <button onClick={() => setShowPlanPicker(false)} className="rounded-lg border px-3 py-2 text-xs dark:border-zinc-700">Keep current plan</button>}</div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {catalog.map((plan) => (
               <article key={plan.id} className="rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">

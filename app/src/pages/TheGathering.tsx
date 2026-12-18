@@ -264,6 +264,10 @@ export default function TheGathering() {
         <section className="min-w-0 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-semibold">Discussions</h2>
+            {canManageBoxes && activeThreadId && <button onClick={() => {
+              const selected = threads.find((item) => item.id === activeThreadId);
+              moderate.mutate({ threadId: activeThreadId, action: selected?.status === 'locked' ? 'unlock_thread' : 'lock_thread', reason: 'Discussion state changed by an authorized moderator.' });
+            }} className="rounded-lg border px-3 py-2 text-xs dark:border-zinc-700">{threads.find((item) => item.id === activeThreadId)?.status === 'locked' ? 'Unlock discussion' : 'Lock discussion'}</button>}
             {activeBoxId && <button onClick={() => { setThreadId(null); setShowNewThread(true); setThreadTitle(''); setMessage(''); setReplyTo(null); }} className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-zinc-950">New discussion</button>}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -277,20 +281,18 @@ export default function TheGathering() {
             <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
               <div className="flex items-center gap-2 text-xs text-zinc-500"><Lock className="h-3.5 w-3.5" /> Contributors appear under thread-specific aliases only.</div>
               {topLevelPosts.map((post) => (
-                <div key={post.id} className="space-y-2">
-                  <PostCard post={post} onReply={() => setReplyTo(post)} onReport={() => {
+                <PostTree
+                  key={post.id}
+                  post={post}
+                  replies={replies}
+                  depth={0}
+                  onReply={setReplyTo}
+                  onReport={(item) => {
                     const reason = window.prompt('Why are you reporting this contribution?');
-                    if (reason?.trim()) reportPost.mutate({ postId: post.id, reason });
-                  }} onHide={canManageBoxes ? () => moderate.mutate({ postId: post.id, action: 'hide', reason: 'Hidden by an authorized platform administrator.' }) : undefined} />
-                  {(replies[post.id] ?? []).map((reply) => (
-                    <div key={reply.id} className="ml-5 border-l-2 border-amber-200 pl-3 dark:border-amber-900">
-                      <PostCard post={reply} onReply={() => setReplyTo(reply)} onReport={() => {
-                        const reason = window.prompt('Why are you reporting this contribution?');
-                        if (reason?.trim()) reportPost.mutate({ postId: reply.id, reason });
-                      }} />
-                    </div>
-                  ))}
-                </div>
+                    if (reason?.trim()) reportPost.mutate({ postId: item.id, reason });
+                  }}
+                  onHide={canManageBoxes ? (item) => moderate.mutate({ postId: item.id, action: 'hide', reason: 'Hidden by an authorized moderator.' }) : undefined}
+                />
               ))}
               {!posts.length && <p className="py-8 text-center text-sm text-zinc-500">No contributions yet.</p>}
             </div>
@@ -314,6 +316,29 @@ export default function TheGathering() {
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+function PostTree({ post, replies, depth, onReply, onReport, onHide }: {
+  post: Post;
+  replies: Record<string, Post[]>;
+  depth: number;
+  onReply: (post: Post) => void;
+  onReport: (post: Post) => void;
+  onHide?: (post: Post) => void;
+}) {
+  return (
+    <div className={depth > 0 ? 'ml-4 border-l-2 border-amber-200 pl-3 dark:border-amber-900' : 'space-y-2'}>
+      <PostCard
+        post={post}
+        onReply={() => onReply(post)}
+        onReport={() => onReport(post)}
+        onHide={onHide ? () => onHide(post) : undefined}
+      />
+      {(replies[post.id] ?? []).map((reply) => (
+        <PostTree key={reply.id} post={reply} replies={replies} depth={depth + 1} onReply={onReply} onReport={onReport} onHide={onHide} />
+      ))}
     </div>
   );
 }

@@ -12,6 +12,7 @@ export function ReadingJourneyScreen() {
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [showPlanPicker, setShowPlanPicker] = useState(false);
 
   async function refresh() {
     const [plans, current, stats] = await Promise.all([
@@ -35,6 +36,7 @@ export function ReadingJourneyScreen() {
     try {
       await mobileReadingJourneyApi.start(planId);
       await refresh();
+      setShowPlanPicker(false);
     } catch (error) {
       Alert.alert('Reading plan', error instanceof Error ? error.message : 'Unable to start plan.');
     } finally { setSaving(false); }
@@ -58,11 +60,11 @@ export function ReadingJourneyScreen() {
     <View className="flex-1 bg-slate-900">
       <NavBar title="Reading Journey" />
       <ScrollView className="flex-1 p-4" contentContainerStyle={{ paddingBottom: 40 }}>
-        {active ? (
+        {active && !showPlanPicker ? (
           <GlassCard title={active.planName} subtitle={`Day ${active.dayNumber} of ${active.durationDays}`}>
             <View className="h-2 rounded-full bg-white/10 overflow-hidden"><View className="h-2 bg-amber-500" style={{ width: `${Math.min(100, (active.completedDays / active.durationDays) * 100)}%` }} /></View>
             <Text className="text-white/60 text-xs mt-2">{active.completedDays} of {active.durationDays} scheduled days completed.</Text>
-            <View className="flex-row gap-2 mt-4">
+            <View className="flex-row gap-2 mt-4"><TouchableOpacity onPress={() => setShowPlanPicker(true)} className="flex-1 rounded-xl border border-white/20 p-3"><Text className="text-white text-center text-xs">Change plan</Text></TouchableOpacity>
               <TouchableOpacity onPress={async () => { await mobileReadingJourneyApi.pause(); await refresh(); }} className="flex-1 rounded-xl border border-white/20 p-3"><Text className="text-white text-center text-xs">Pause</Text></TouchableOpacity>
               <TouchableOpacity onPress={async () => { await mobileReadingJourneyApi.resume(); await refresh(); }} className="flex-1 rounded-xl border border-white/20 p-3"><Text className="text-white text-center text-xs">Resume</Text></TouchableOpacity>
             </View>
@@ -72,6 +74,7 @@ export function ReadingJourneyScreen() {
           </GlassCard>
         ) : (
           <GlassCard title="Choose a reading plan" subtitle="Previous reading history is preserved when you change plans.">
+            {active && <TouchableOpacity onPress={() => setShowPlanPicker(false)} className="mb-3 rounded-xl border border-white/20 p-3"><Text className="text-white text-center text-xs">Keep current plan</Text></TouchableOpacity>}
             {catalog.map((plan) => <View key={plan.id} className="border-t border-white/10 py-3"><Text className="text-white font-semibold">{plan.name}</Text><Text className="text-white/50 text-xs mt-1">{plan.durationDays} days · {plan.scope.replaceAll('_', ' ')}</Text><TouchableOpacity disabled={saving} onPress={() => void start(plan.id)} className="mt-2 rounded-lg bg-amber-500 p-3"><Text className="text-slate-950 text-center text-xs font-bold">Start plan</Text></TouchableOpacity></View>)}
           </GlassCard>
         )}
