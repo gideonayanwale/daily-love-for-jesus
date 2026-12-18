@@ -117,6 +117,30 @@ If you wish to use the official American Bible Society collection:
 - **Cloudflare is a separate Worker target, not currently the public app host.** The root `wrangler.toml` is the canonical deployment config; build `app/dist/public` before deploying so the `ASSETS` binding is populated. Both Wrangler configs use the same compatibility date and explicitly enable `nodejs_compat_populate_process_env` because the Hono API reads configuration through `process.env`. The connected Worker currently serves a `Hello world` placeholder, so do not route production traffic to it until the repository Worker has been built, deployed as a separate preview, and smoke-tested. Cloudflare deployment credentials (`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`) are CI/deployment credentials, not browser variables; keep them in the deployment environment only.
 - **Cloudinary stores media bytes.** Clients should upload directly to Cloudinary using short-lived server-signed upload parameters. Keep API secrets in server environments only; store only Cloudinary asset metadata and IDs in the application database.
 
+## 7.1 Provider environment matrix
+
+Keep these values consistent across the deployments that serve the application:
+
+| Variable | Vercel | Netlify | Cloudflare Worker |
+| :--- | :--- | :--- | :--- |
+| `ADMIN_USER_ID` | Server environment variable | Server environment variable | Worker secret |
+| `CLOUDINARY_CLOUD_NAME` | Server environment variable | Server environment variable | Worker variable/secret |
+| `CLOUDINARY_API_KEY` | Server-only secret | Server-only secret | Worker secret |
+| `CLOUDINARY_API_SECRET` | Server-only secret | Server-only secret | Worker secret |
+| `CLOUDINARY_URL` | Optional server-only alternative | Optional server-only alternative | Optional Worker secret |
+
+Do not create `VITE_ADMIN_USER_ID`, `VITE_CLOUDINARY_API_KEY`, or `VITE_CLOUDINARY_API_SECRET`. Browser bundles must never receive the Super Admin UUID or Cloudinary API secret.
+
+**Super Admin setup:** copy the account's Supabase Auth **User UID** from Authentication → Users and set it as `ADMIN_USER_ID` in every server deployment. The email address is not an authorization credential. If this value is missing or incorrect, the configured Super Admin will be treated as a normal user and cannot appoint Elevated Admins.
+
+**Cloudinary setup:** copy the Cloud Name, API Key, and API Secret from Cloudinary Console → Settings → API Keys. The API Key and API Secret are required by the server to sign direct uploads. The ChatGPT Cloudinary connection can inspect/manage assets, but it does not automatically inject these credentials into Vercel, Netlify, or Cloudflare.
+
+**Netlify access:** if the Netlify environment-variable API denies writes, add these values through Site configuration → Environment variables, then trigger a new deploy. The current connected Netlify integration denied environment-variable updates, so this part requires your dashboard action.
+
+**Cloudflare deployment:** the connected Worker currently serves a placeholder rather than this repository's application. Do not point production traffic at it. Connect the GitHub repository to Workers Builds or deploy the repository's root `wrangler.toml` from a controlled build after the required Worker secrets are configured.
+
+---
+
 ## 8. Configuring in Vercel
 
 When deploying on Vercel:
