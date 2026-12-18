@@ -3,7 +3,7 @@ import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import { canSeeAdminNavigation } from '@/components/adminRouteAccess';
 import { format } from 'date-fns';
-import { Loader2, Calendar, Bookmark, BookOpen, Music, CalendarHeart, Users, Settings, ShieldCheck, ArrowRight, Share2, Heart } from 'lucide-react';
+import { Loader2, Calendar, Bookmark, BookOpen, BookMarked, MessageSquare, Music, CalendarHeart, Users, Settings, ShieldCheck, ArrowRight, Share2, Heart } from 'lucide-react';
 
 function getRoleBadge(role?: string, isSuperAdmin = false) {
   if (isSuperAdmin) {
