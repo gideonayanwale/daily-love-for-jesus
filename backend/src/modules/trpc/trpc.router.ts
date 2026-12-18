@@ -12,6 +12,8 @@ import { TelegramService } from '../telegram/telegram.service';
 import { FavoritesService } from '../favorites/favorites.service';
 import { CommunityService } from '../community/community.service';
 import * as cookie from 'cookie';
+import { buildGatheringRouter } from './gathering.router';
+import { buildReadingJourneyRouter } from './reading-journey.router';
 
 export interface TrpcContext {
   req: any;
@@ -416,6 +418,8 @@ export function buildAppRouter(
           return communityService.registerPushToken(ctx.user.id, input.token, input.platform);
         }),
     }),
+    gathering: buildGatheringRouter(createRouter, protectedProcedure, databaseService),
+    readingJourney: buildReadingJourneyRouter(createRouter, protectedProcedure, databaseService),
   });
 }
 
