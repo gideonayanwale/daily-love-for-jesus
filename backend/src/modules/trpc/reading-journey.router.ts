@@ -4,9 +4,9 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import type { DatabaseService } from '../../database/database.service';
 
-type ChapterItem = { bookNumber: number; bookName: string; chapter: number; verseCount: number };
+export type ChapterItem = { bookNumber: number; bookName: string; chapter: number; verseCount: number };
 
-function makeDailySchedule(chapters: ChapterItem[], days: number): ChapterItem[][] {
+export function makeDailySchedule(chapters: ChapterItem[], days: number): ChapterItem[][] {
   const schedule: ChapterItem[][] = [];
   let cursor = 0;
   let remainingVerses = chapters.reduce((sum, chapter) => sum + chapter.verseCount, 0);
@@ -45,7 +45,7 @@ function utcDatePlus(date: Date, days: number) {
   return value;
 }
 
-function streakMetrics(dates: string[]) {
+export function streakMetrics(dates: string[]) {
   const set = new Set(dates);
   const sorted = [...set].sort();
   let longest = 0;

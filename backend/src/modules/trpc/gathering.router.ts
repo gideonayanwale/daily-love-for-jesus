@@ -18,11 +18,11 @@ function identityKeys() {
   return { key, indexKey };
 }
 
-function identityIndex(userId: string, indexKey: Buffer): string {
+export function identityIndex(userId: string, indexKey: Buffer): string {
   return createHmac('sha256', indexKey).update(userId).digest('hex');
 }
 
-function encryptIdentity(userId: string, key: Buffer) {
+export function encryptIdentity(userId: string, key: Buffer) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   const ciphertext = Buffer.concat([cipher.update(userId, 'utf8'), cipher.final()]);
