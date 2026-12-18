@@ -79,6 +79,24 @@ export function ReadingJourneyScreen() {
           <View className="flex-1 min-w-[44%]"><GlassCard title="Current streak"><Text className="text-2xl font-bold text-white">{analytics?.currentStreak ?? 0} days</Text><Text className="text-white/50 text-xs">Longest: {analytics?.longestStreak ?? 0}</Text></GlassCard></View>
           <View className="flex-1 min-w-[44%]"><GlassCard title="Saved passages"><Text className="text-2xl font-bold text-white">{analytics?.savedPassages ?? 0}</Text><Text className="text-white/50 text-xs">Not counted as completed reading</Text></GlassCard></View>
         </View>
+        <View className="flex-row gap-2">
+          <View className="flex-1"><GlassCard title="This week"><Text className="text-2xl font-bold text-white">{analytics?.weeklyChapters ?? 0}</Text><Text className="text-white/50 text-xs">Chapters completed</Text></GlassCard></View>
+          <View className="flex-1"><GlassCard title="This month"><Text className="text-2xl font-bold text-white">{analytics?.monthlyChapters ?? 0}</Text><Text className="text-white/50 text-xs">Chapters completed</Text></GlassCard></View>
+        </View>
+        <GlassCard title="Daily reading activity">
+          <View className="h-24 flex-row items-end gap-1">
+            {(analytics?.dailyActivity ?? []).slice(-14).map((day: any) => <View key={day.date} className="flex-1 rounded-t bg-amber-500" style={{ height: `${Math.max(4, Math.min(100, (day.chapters / Math.max(1, ...((analytics?.dailyActivity ?? []).map((item: any) => item.chapters)))) * 100))}%` }} />)}
+          </View>
+          <Text className="text-white/40 text-[10px] mt-2">Last 14 days</Text>
+        </GlassCard>
+        <GlassCard title="Most-read books">
+          {(analytics?.mostReadBooks ?? []).slice(0, 5).map((book: any) => <Text key={book.name} className="text-white/70 text-xs py-1">{book.name} · {book.chapters} chapters</Text>)}
+          {!(analytics?.mostReadBooks ?? []).length && <Text className="text-white/40 text-xs">No completed chapters yet.</Text>}
+        </GlassCard>
+        <GlassCard title="Least-read books">
+          {(analytics?.leastReadBooks ?? []).slice(0, 5).map((book: any) => <Text key={book.name} className="text-white/70 text-xs py-1">{book.name} · {book.chapters} chapters</Text>)}
+          {!(analytics?.leastReadBooks ?? []).length && <Text className="text-white/40 text-xs">No completed chapters yet.</Text>}
+        </GlassCard>
         <GlassCard title="Books not yet read">
           <Text className="text-white/70 text-xs leading-5">{(analytics?.neverRead ?? []).slice(0, 20).map((book: any) => book.name).join(' · ') || 'All books have at least one completed chapter.'}</Text>
         </GlassCard>

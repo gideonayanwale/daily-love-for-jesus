@@ -156,7 +156,7 @@ export function TheGatheringScreen() {
           <TextInput value={message} onChangeText={setMessage} multiline placeholder="Write your message…" placeholderTextColor="#94a3b8" className="min-h-24 rounded-xl border border-white/10 bg-white/5 p-3 text-white" />
           {attachments.map((asset) => <Text key={asset.publicId} className="text-emerald-300 text-xs mt-2">Voice note attached</Text>)}
           <View className="flex-row gap-2 mt-3">
-            <TouchableOpacity onPress={() => void recordVoiceNote()} className="flex-1 rounded-xl border border-white/20 p-3"><Text className="text-white text-center text-xs">{recording ? 'Stop & upload voice note' : 'Record voice note'}</Text></TouchableOpacity>
+            <TouchableOpacity disabled={!eligibility.identityProtectionConfigured} onPress={() => void recordVoiceNote()} className="flex-1 rounded-xl border border-white/20 p-3"><Text className="text-white text-center text-xs">{recording ? 'Stop & upload voice note' : 'Record voice note'}</Text></TouchableOpacity>
             <TouchableOpacity disabled={saving || !eligibility.identityProtectionConfigured} onPress={() => void submit()} className="flex-1 rounded-xl bg-amber-500 p-3 opacity-100"><Text className="text-slate-950 text-center text-xs font-bold">{saving ? 'Sending…' : 'Post anonymously'}</Text></TouchableOpacity>
           </View>
           <Text className="text-white/40 text-[10px] mt-3">Contributions are retained. Ordinary deletion is unavailable.</Text>
