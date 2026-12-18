@@ -287,6 +287,13 @@ export const communityRouter = createRouter({
       if (!accountDb) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account database is unavailable." });
       const target = await accountDb.query.users.findFirst({ where: eq(users.id, input.userId) });
       if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Target user not found." });
+      const mirroredTarget = await db.query.users.findFirst({ where: eq(users.id, input.userId) });
+      if (!mirroredTarget) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "The selected owner profile has not synchronized to the app database yet. Run the account sync and retry.",
+        });
+      }
       const existing = await db.query.communityMembers.findFirst({
         where: and(
           eq(communityMembers.communityId, input.communityId),
