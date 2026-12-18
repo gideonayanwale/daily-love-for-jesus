@@ -22,6 +22,7 @@ This comprehensive reference document lists all environment variables, API keys,
 | `CLOUDINARY_CLOUD_NAME` | Required for Cloudinary media | Server config | Cloudinary cloud identifier; not a credential | Cloudinary Console → Product Environment |
 | `CLOUDINARY_API_KEY` | Required for signed uploads | **SECRET** (Server) | Cloudinary API key used to sign uploads | Cloudinary Console → Settings → API Keys |
 | `CLOUDINARY_API_SECRET` / `CLOUDINARY_URL` | Required for signed uploads | **SECRET** (Server) | API secret or full credential URL; never expose in browser/mobile bundles | Cloudinary Console → Settings → API Keys |
+| `GATHERING_IDENTITY_ENCRYPTION_KEY` | Required to enable anonymous posting | **SECRET** (Backend only) | 32-byte base64 key for AES-256-GCM identity mapping; never expose to clients | Generate with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"` |
 | `API_BIBLE_KEY` | Optional | **SECRET** (Server) | American Bible Society API Key | [scripture.api.bible](#6-bible-api-integration-optional) |
 
 ---
@@ -135,3 +136,14 @@ When deploying on Vercel:
    - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `TELEGRAM_WEBHOOK_SECRET` when Telegram ingestion is enabled
    - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` (or `CLOUDINARY_URL`) when signed Cloudinary uploads are enabled
 4. Trigger a **Redeploy** (or push a commit to `main`).
+
+
+## The Gathering identity encryption
+
+Set `GATHERING_IDENTITY_ENCRYPTION_KEY` in the **backend runtime only**. Generate a 32-byte key encoded as base64:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+Do not prefix this variable with `VITE_` or `EXPO_PUBLIC_`, commit its value, or put it in a client-side environment file. The server uses AES-256-GCM for the account-to-thread-alias mapping and a separately derived keyed lookup index. Keep a secure backup of the key; rotating it requires re-encrypting existing identity mappings before replacing the old key. Anonymous posting remains disabled when the key is absent or invalid.

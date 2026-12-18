@@ -142,7 +142,7 @@ export const appRouter = t.router({
   media: t.router({
     uploadUrl: t.procedure
       .input(z.object({ fileName: z.string(), mimeType: z.string(), folder: z.string().optional() }))
-      .mutation(async () => ({ uploadUrl: '' as string, fields: {} as Record<string, string | number> })),
+      .mutation(async () => ({ uploadUrl: '' as string, fields: {} as Record<string, string | number | boolean> })),
     archiveToSupabase: t.procedure
       .input(z.object({ cloudinaryUrl: z.string(), fileName: z.string() }))
       .mutation(async () => ({ supabaseUrl: '' as string })),

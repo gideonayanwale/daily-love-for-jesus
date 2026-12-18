@@ -96,6 +96,7 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
         scope: schema.personalReadingPlanCatalog.scope,
         durationDays: schema.personalReadingPlanCatalog.durationDays,
         startDate: schema.userReadingPlanEnrollments.startDate,
+        pausedAt: schema.userReadingPlanEnrollments.pausedAt,
         status: schema.userReadingPlanEnrollments.status,
         startedAt: schema.userReadingPlanEnrollments.startedAt,
       }).from(schema.userReadingPlanEnrollments)

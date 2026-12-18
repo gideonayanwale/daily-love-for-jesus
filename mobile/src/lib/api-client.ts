@@ -385,7 +385,7 @@ export const mobileGatheringApi = {
       method: 'POST', body: JSON.stringify({ body, parentPostId, attachments }),
     }),
   uploadSignature: (resourceType: 'image' | 'video' | 'raw' = 'image') =>
-    request<{ uploadUrl: string; publicId: string; resourceType: string; fields: Record<string, string | number> }>('/api/mobile/gathering/uploads/signature', {
+    request<{ uploadUrl: string; publicId: string; resourceType: string; fields: Record<string, string | number | boolean> }>('/api/mobile/gathering/uploads/signature', {
       method: 'POST', body: JSON.stringify({ resourceType }),
     }),
   reportPost: (postId: string, reason: string) =>
