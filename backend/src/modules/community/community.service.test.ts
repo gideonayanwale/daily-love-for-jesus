@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ForbiddenException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import type { DatabaseService } from '../../database/database.service';
+import { CommunityService } from './community.service';
+
+function createService(options: {
+  groupMembership?: unknown[];
+  accountRole?: string;
+  adminUserId?: string;
+} = {}) {
+  const groupRows = options.groupMembership ?? [];
+  const accountRows = options.accountRole ? [{ role: options.accountRole }] : [];
+  const query = (rows: unknown[]) => ({
+    from: () => ({
+      where: () => ({
+        limit: async () => rows,
+      }),
+    }),
+  });
+  const db = {
+    select: () => query(groupRows),
+  };
+  const accountDb = {
+    select: () => query(accountRows),
+  };
+  const databaseService = {
+    getDb: () => db,
+    getAccountDb: () => accountDb,
+  } as unknown as DatabaseService;
+  const configService = {
+    get: (key: string) => key === 'security.adminUserId' ? options.adminUserId ?? '' : undefined,
+  } as unknown as ConfigService;
+  return new CommunityService(databaseService, configService);
+}
+
+test('configured Super Admin identity is derived from the server configuration', async () => {
+  const service = createService({ adminUserId: 'verified-super-admin' });
+  assert.equal(await service.getUserRole('verified-super-admin'), 'superadmin');
+  assert.equal(await service.getUserRole('another-user'), 'user');
+});
+
+test('legacy admin profile values never grant platform authority', async () => {
+  const service = createService({ accountRole: 'admin' });
+  assert.equal(await service.getUserRole('legacy-admin'), 'user');
+});
+
+test('Elevated Admin cannot impersonate a teacher in an unassigned group', async () => {
+  const service = createService();
+  await assert.rejects(
+    () => service.assertGroupRole('elevated-admin-id', 1, ['teacher', 'assistant_teacher']),
+    ForbiddenException,
+  );
+});
+
+test('only an active, explicitly assigned teacher can access teacher-only actions', async () => {
+  const service = createService({
+    groupMembership: [{ groupId: 1, userId: 'teacher-id', role: 'teacher', status: 'active' }],
+  });
+  const membership = await service.assertGroupRole('teacher-id', 1, ['teacher', 'assistant_teacher']);
+  assert.equal((membership as { role: string }).role, 'teacher');
+});
+
+test('inactive teacher assignments are rejected', async () => {
+  const service = createService({
+    groupMembership: [{ groupId: 1, userId: 'former-teacher-id', role: 'teacher', status: 'removed' }],
+  });
+  await assert.rejects(
+    () => service.assertGroupRole('former-teacher-id', 1, ['teacher', 'assistant_teacher']),
+    ForbiddenException,
+  );
+});
