@@ -21,7 +21,7 @@ export function TheGatheringScreen() {
   const [attachments, setAttachments] = useState<MobileAttachment[]>([]);
 
   const activeBoxId = boxId ?? boxes[0]?.id ?? null;
-  const activeThreadId = threadId ?? threads[0]?.id ?? null;
+  const activeThreadId = threadId === '__new__' ? null : threadId ?? threads[0]?.id ?? null;
 
   useEffect(() => {
     let alive = true;
@@ -145,7 +145,7 @@ export function TheGatheringScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
           {boxes.map((box) => <TouchableOpacity key={box.id} onPress={() => { setBoxId(box.id); setThreadId(null); }} className={`mr-2 rounded-xl border px-3 py-2 ${activeBoxId === box.id ? 'border-amber-400 bg-amber-500/20' : 'border-white/10 bg-white/5'}`}><Text className="text-white text-xs font-semibold">{box.title}</Text></TouchableOpacity>)}
         </ScrollView>
-        <Text className="text-white font-bold text-base mb-2">Discussions</Text>
+        <View className="flex-row items-center justify-between mb-2"><Text className="text-white font-bold text-base">Discussions</Text><TouchableOpacity onPress={() => { setThreadId("__new__"); setReplyTo(null); }}><Text className="text-amber-300 text-xs font-semibold">New discussion</Text></TouchableOpacity></View>
         {threads.map((thread) => <TouchableOpacity key={thread.id} onPress={() => setThreadId(thread.id)} className={`mb-2 rounded-xl p-3 border ${activeThreadId === thread.id ? 'border-amber-400 bg-amber-500/10' : 'border-white/10 bg-white/5'}`}><Text className="text-white text-sm font-semibold">{thread.title}</Text><Text className="text-white/40 text-xs mt-1">{thread.status}</Text></TouchableOpacity>)}
         {!threads.length && <Text className="text-white/50 text-xs mb-3">No discussions yet. Start one below.</Text>}
         {posts.map((post) => <View key={post.id} className={`mb-2 rounded-xl border border-white/10 bg-white/5 p-3 ${post.parentPostId ? 'ml-5' : ''}`}><Text className="text-amber-300 text-xs font-semibold">{post.authorAlias}</Text><Text className="text-white text-sm mt-2">{post.body}</Text>{post.attachments?.map((asset) => <TouchableOpacity key={asset.publicId} onPress={() => Linking.openURL(asset.url)} className="mt-2"><Text className="text-amber-300 text-xs underline">Open attachment</Text></TouchableOpacity>)}<TouchableOpacity onPress={() => setReplyTo(post)} className="mt-3"><Text className="text-amber-300 text-xs">Reply</Text></TouchableOpacity></View>)}

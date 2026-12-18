@@ -29,7 +29,8 @@ export default function TheGathering() {
   const { user, isSuperAdmin } = useAuth();
   const utils = trpc.useUtils();
   const eligibility = trpc.gathering.eligibility.useQuery();
-  const boxesQuery = trpc.gathering.boxes.useQuery(undefined, { enabled: eligibility.data?.eligible === true });
+  const boxesQuery = trpc.gathering.boxes.useQuery(undefined, { enabled: eligibility.data?.eligible === true, refetchInterval: 30000 });
+  const myCommunitiesQuery = trpc.community.myCommunities.useQuery(undefined, { enabled: eligibility.data?.eligible === true });
   const boxes = boxesQuery.data ?? [];
   const [boxId, setBoxId] = useState<string | null>(null);
   const activeBoxId = boxId ?? boxes[0]?.id ?? null;
@@ -39,7 +40,8 @@ export default function TheGathering() {
   );
   const threads = threadsQuery.data ?? [];
   const [threadId, setThreadId] = useState<string | null>(null);
-  const activeThreadId = threadId ?? threads[0]?.id ?? null;
+  const [showNewThread, setShowNewThread] = useState(false);
+  const activeThreadId = showNewThread ? null : threadId ?? threads[0]?.id ?? null;
   const postsQuery = trpc.gathering.posts.useQuery(
     { threadId: activeThreadId ?? '' },
     { enabled: Boolean(activeThreadId), refetchInterval: 5000 },
@@ -74,6 +76,7 @@ export default function TheGathering() {
       setMessage('');
       setAttachments([]);
       setThreadId(result.id);
+      setShowNewThread(false);
       await utils.gathering.threads.invalidate({ boxId: activeBoxId! });
       await utils.gathering.posts.invalidate({ threadId: result.id });
     },
@@ -102,6 +105,7 @@ export default function TheGathering() {
   });
 
   const isPlatformAdmin = isSuperAdmin || user?.role === 'elevated_admin';
+  const canManageBoxes = isPlatformAdmin || (myCommunitiesQuery.data ?? []).some((membership: any) => ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN', 'COMMUNITY_MODERATOR'].includes(membership.role));
   const canContribute = eligibility.data?.eligible === true && eligibility.data.identityProtectionConfigured === true;
   const replies = useMemo(() => posts.reduce<Record<string, Post[]>>((acc, post) => {
     if (post.parentPostId) (acc[post.parentPostId] ??= []).push(post);
@@ -238,7 +242,7 @@ export default function TheGathering() {
         <aside className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">Suggestion boxes</h2>
-            {isPlatformAdmin && <button onClick={() => setShowBoxForm((v) => !v)} className="rounded-lg border p-2 text-amber-700 dark:border-zinc-700 dark:text-amber-300"><Plus className="h-4 w-4" /></button>}
+            {canManageBoxes && <button onClick={() => setShowBoxForm((v) => !v)} className="rounded-lg border p-2 text-amber-700 dark:border-zinc-700 dark:text-amber-300"><Plus className="h-4 w-4" /></button>}
           </div>
           {showBoxForm && (
             <div className="space-y-2 rounded-2xl border p-3 dark:border-zinc-700">
@@ -248,7 +252,7 @@ export default function TheGathering() {
             </div>
           )}
           {boxes.map((box) => (
-            <button key={box.id} onClick={() => { setBoxId(box.id); setThreadId(null); }} className={`w-full rounded-2xl border p-3 text-left transition ${activeBoxId === box.id ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'}`}>
+            <button key={box.id} onClick={() => { setBoxId(box.id); setThreadId(null); setShowNewThread(false); }} className={`w-full rounded-2xl border p-3 text-left transition ${activeBoxId === box.id ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30' : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'}`}>
               <span className="block text-sm font-semibold">{box.title}</span>
               {box.description && <span className="mt-1 block text-xs leading-5 text-zinc-500">{box.description}</span>}
             </button>
@@ -258,11 +262,11 @@ export default function TheGathering() {
         <section className="min-w-0 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-semibold">Discussions</h2>
-            {activeBoxId && <button onClick={() => { setThreadId(null); setThreadTitle(''); setMessage(''); setReplyTo(null); }} className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-zinc-950">New discussion</button>}
+            {activeBoxId && <button onClick={() => { setThreadId(null); setShowNewThread(true); setThreadTitle(''); setMessage(''); setReplyTo(null); }} className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-zinc-950">New discussion</button>}
           </div>
           <div className="flex flex-wrap gap-2">
             {threads.map((thread) => (
-              <button key={thread.id} onClick={() => setThreadId(thread.id)} className={`rounded-full border px-3 py-2 text-xs ${activeThreadId === thread.id ? 'border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200' : 'border-zinc-200 dark:border-zinc-700'}`}>{thread.title}</button>
+              <button key={thread.id} onClick={() => { setThreadId(thread.id); setShowNewThread(false); }} className={`rounded-full border px-3 py-2 text-xs ${activeThreadId === thread.id ? 'border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200' : 'border-zinc-200 dark:border-zinc-700'}`}>{thread.title}</button>
             ))}
             {!threads.length && <p className="text-sm text-zinc-500">No discussions yet. Start the first one.</p>}
           </div>
@@ -275,7 +279,7 @@ export default function TheGathering() {
                   <PostCard post={post} onReply={() => setReplyTo(post)} onReport={() => {
                     const reason = window.prompt('Why are you reporting this contribution?');
                     if (reason?.trim()) reportPost.mutate({ postId: post.id, reason });
-                  }} onHide={isPlatformAdmin ? () => moderate.mutate({ postId: post.id, action: 'hide', reason: 'Hidden by an authorized platform administrator.' }) : undefined} />
+                  }} onHide={canManageBoxes ? () => moderate.mutate({ postId: post.id, action: 'hide', reason: 'Hidden by an authorized platform administrator.' }) : undefined} />
                   {(replies[post.id] ?? []).map((reply) => (
                     <div key={reply.id} className="ml-5 border-l-2 border-amber-200 pl-3 dark:border-amber-900">
                       <PostCard post={reply} onReply={() => setReplyTo(reply)} onReport={() => {

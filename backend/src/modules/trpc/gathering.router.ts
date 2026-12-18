@@ -46,8 +46,8 @@ async function assertEligible(db: any, userId: string) {
   }
 }
 
-async function assertModerator(db: any, userId: string, isSuperAdmin: boolean, boxId?: string) {
-  if (isSuperAdmin) return;
+async function assertModerator(db: any, userId: string, isSuperAdmin: boolean, platformRole?: string) {
+  if (isSuperAdmin || platformRole === 'elevated_admin') return;
   const profile = await db.select({ role: schema.users.role })
     .from(schema.users).where(eq(schema.users.id, userId)).limit(1);
   if (profile[0]?.role === 'elevated_admin') return;
@@ -72,6 +72,32 @@ const attachmentSchema = z.object({
   bytes: z.number().int().positive().max(25 * 1024 * 1024),
   format: z.string().max(20).optional(),
 });
+
+
+async function broadcastGatheringEvent(threadId: string, action: string) {
+  const supabaseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? '';
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+  if (!supabaseUrl || !serviceKey) return;
+  try {
+    await fetch(`${supabaseUrl.replace(/\\/$/, '')}/realtime/v1/api/broadcast?private=false`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      body: JSON.stringify({
+        messages: [{
+          topic: `gathering:${threadId}`,
+          event: 'discussion_changed',
+          payload: { threadId, action },
+        }],
+      }),
+    });
+  } catch (error) {
+    console.warn('[gathering] Realtime broadcast failed:', error);
+  }
+}
 
 async function getThreadIdentity(tx: any, threadId: string, userId: string) {
   const { key, indexKey } = identityKeys();
@@ -163,7 +189,7 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
       .mutation(async ({ ctx, input }: any) => {
         const db = databaseService.getDb();
         await assertEligible(db, ctx.user.id);
-        await assertModerator(db, ctx.user.id, ctx.isSuperAdmin === true);
+        await assertModerator(db, ctx.user.id, ctx.isSuperAdmin === true, ctx.user.role);
         if (input.opensAt && input.closesAt && input.closesAt <= input.opensAt) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'The closing date must be after the opening date.' });
         }
@@ -221,7 +247,7 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         if ((box.opensAt && box.opensAt > now) || (box.closesAt && box.closesAt < now)) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'This suggestion box is not currently accepting discussions.' });
         }
-        return db.transaction(async (tx: any) => {
+        const created = await db.transaction(async (tx: any) => {
           const [thread] = await tx.insert(schema.gatheringThreads).values({
             boxId: input.boxId,
             title: input.title,
@@ -235,6 +261,8 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
           });
           return { id: thread.id, title: input.title, status: 'open' };
         });
+        await broadcastGatheringEvent(created.id, 'thread_created');
+        return created;
       }),
 
     posts: protectedProcedure
@@ -288,7 +316,7 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
             .where(and(eq(schema.gatheringPosts.id, input.parentPostId), eq(schema.gatheringPosts.threadId, input.threadId), eq(schema.gatheringPosts.status, 'visible'))).limit(1);
           if (!parent.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The reply target is not part of this discussion.' });
         }
-        return db.transaction(async (tx: any) => {
+        const created = await db.transaction(async (tx: any) => {
           const alias = await getThreadIdentity(tx, input.threadId, ctx.user.id);
           const [post] = await tx.insert(schema.gatheringPosts).values({
             threadId: input.threadId,
@@ -301,6 +329,8 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
             .where(eq(schema.gatheringThreads.id, input.threadId));
           return { id: post.id, createdAt: post.createdAt, authorAlias: alias };
         });
+        await broadcastGatheringEvent(input.threadId, 'post_created');
+        return created;
       }),
 
     uploadSignature: protectedProcedure
@@ -369,6 +399,11 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
           action: input.action,
           reason: input.reason,
         });
+        if (input.threadId) await broadcastGatheringEvent(input.threadId, 'moderated');
+        else if (input.postId) {
+          const [postThread] = await db.select({ threadId: schema.gatheringPosts.threadId }).from(schema.gatheringPosts).where(eq(schema.gatheringPosts.id, input.postId)).limit(1);
+          if (postThread) await broadcastGatheringEvent(postThread.threadId, 'moderated');
+        }
         return { success: true, auditRecorded: true };
       }),
   });

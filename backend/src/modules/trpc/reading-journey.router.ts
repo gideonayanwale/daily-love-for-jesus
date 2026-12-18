@@ -143,6 +143,7 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
           chapter: schema.bibleVerses.chapter,
           verseCount: sql<number>`count(*)::int`,
         }).from(schema.bibleVerses)
+          .where(eq(schema.bibleVerses.translation, 'KJV'))
           .groupBy(schema.bibleVerses.bookNumber, schema.bibleVerses.chapter)
           .orderBy(asc(schema.bibleVerses.bookNumber), asc(schema.bibleVerses.chapter));
         const bookNames = new Map(books.map((book: any) => [book.bookNumber, book.name]));
@@ -163,7 +164,7 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
         return db.transaction(async (tx: any) => {
           await tx.update(schema.userReadingPlanEnrollments)
             .set({ status: 'changed', endedAt: new Date() })
-            .where(and(eq(schema.userReadingPlanEnrollments.userId, ctx.user.id), eq(schema.userReadingPlanEnrollments.status, 'active')));
+            .where(and(eq(schema.userReadingPlanEnrollments.userId, ctx.user.id), inArray(schema.userReadingPlanEnrollments.status, ['active', 'paused'])));
           const [enrollment] = await tx.insert(schema.userReadingPlanEnrollments).values({
             userId: ctx.user.id,
             planId: plan.id,
@@ -193,11 +194,32 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
 
     resume: protectedProcedure.mutation(async ({ ctx }: any) => {
       const db = databaseService.getDb();
-      const [row] = await db.update(schema.userReadingPlanEnrollments)
-        .set({ status: 'active', pausedAt: null })
+      const [paused] = await db.select({
+        id: schema.userReadingPlanEnrollments.id,
+        startDate: schema.userReadingPlanEnrollments.startDate,
+        pausedAt: schema.userReadingPlanEnrollments.pausedAt,
+      }).from(schema.userReadingPlanEnrollments)
         .where(and(eq(schema.userReadingPlanEnrollments.userId, ctx.user.id), eq(schema.userReadingPlanEnrollments.status, 'paused')))
-        .returning({ id: schema.userReadingPlanEnrollments.id });
-      return { success: Boolean(row) };
+        .orderBy(desc(schema.userReadingPlanEnrollments.startedAt)).limit(1);
+      if (!paused) return { success: false };
+      const now = new Date();
+      const pauseStarted = paused.pausedAt ?? now;
+      const shiftDays = Math.max(0, Math.ceil((now.getTime() - pauseStarted.getTime()) / 86400000));
+      await db.update(schema.userReadingPlanEnrollments).set({
+        status: 'active',
+        pausedAt: null,
+        startDate: utcDatePlus(paused.startDate, shiftDays),
+      }).where(eq(schema.userReadingPlanEnrollments.id, paused.id));
+      if (shiftDays > 0) {
+        const scheduled = await db.select({ id: schema.userReadingPlanDays.id, scheduledDate: schema.userReadingPlanDays.scheduledDate })
+          .from(schema.userReadingPlanDays).where(eq(schema.userReadingPlanDays.enrollmentId, paused.id));
+        for (const day of scheduled) {
+          await db.update(schema.userReadingPlanDays)
+            .set({ scheduledDate: utcDatePlus(day.scheduledDate, shiftDays) })
+            .where(eq(schema.userReadingPlanDays.id, day.id));
+        }
+      }
+      return { success: true };
     }),
 
     completeChapter: protectedProcedure
@@ -208,7 +230,7 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
           .from(schema.bibleBooks).where(eq(schema.bibleBooks.bookNumber, input.bookNumber)).limit(1);
         if (!book || input.chapter > book.chapters) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid Bible chapter.' });
         const [verseCount] = await db.select({ count: sql<number>`count(*)::int` })
-          .from(schema.bibleVerses).where(and(eq(schema.bibleVerses.bookNumber, input.bookNumber), eq(schema.bibleVerses.chapter, input.chapter)));
+          .from(schema.bibleVerses).where(and(eq(schema.bibleVerses.translation, 'KJV'), eq(schema.bibleVerses.bookNumber, input.bookNumber), eq(schema.bibleVerses.chapter, input.chapter)));
         const completedAt = new Date();
         const [inserted] = await db.insert(schema.userReadingCompletions).values({
           userId: ctx.user.id,
@@ -218,6 +240,29 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
           completedAt,
           source: 'reading_journey',
         }).onConflictDoNothing().returning({ id: schema.userReadingCompletions.id });
+        const existingProgress = await db.select({ id: schema.userReadingProgress.id })
+          .from(schema.userReadingProgress)
+          .where(and(
+            eq(schema.userReadingProgress.userId, ctx.user.id),
+            eq(schema.userReadingProgress.bookId, book.id),
+            eq(schema.userReadingProgress.chapter, input.chapter),
+          )).limit(1);
+        if (existingProgress[0]) {
+          await db.update(schema.userReadingProgress).set({
+            completed: true,
+            lastVerse: verseCount?.count ?? 0,
+            updatedAt: completedAt,
+          }).where(eq(schema.userReadingProgress.id, existingProgress[0].id));
+        } else {
+          await db.insert(schema.userReadingProgress).values({
+            userId: ctx.user.id,
+            bookId: book.id,
+            chapter: input.chapter,
+            completed: true,
+            lastVerse: verseCount?.count ?? 0,
+            updatedAt: completedAt,
+          });
+        }
         if (inserted) {
           await db.insert(schema.readingLogs).values({
             userId: ctx.user.id,
@@ -235,9 +280,7 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
           .from(schema.userReadingPlanEnrollments)
           .where(and(eq(schema.userReadingPlanEnrollments.userId, ctx.user.id), eq(schema.userReadingPlanEnrollments.status, 'active')));
         if (enrollments[0]) {
-          const [done] = await db.select({ bookNumber: schema.userReadingCompletions.bookNumber, chapter: schema.userReadingCompletions.chapter })
-            .from(schema.userReadingCompletions).where(eq(schema.userReadingCompletions.userId, ctx.user.id));
-          const allDone = new Set((await db.select({
+            const allDone = new Set((await db.select({
             bookNumber: schema.userReadingCompletions.bookNumber,
             chapter: schema.userReadingCompletions.chapter,
           }).from(schema.userReadingCompletions).where(eq(schema.userReadingCompletions.userId, ctx.user.id)))
@@ -283,6 +326,11 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
         byDay.set(day, (byDay.get(day) ?? 0) + 1);
       }
       const streak = streakMetrics([...byDay.keys()]);
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const weekStart = utcDatePlus(new Date(), -6).toISOString().slice(0, 10);
+      const monthStart = utcDatePlus(new Date(), -29).toISOString().slice(0, 10);
+      const weeklyChapters = [...byDay.entries()].filter(([day]) => day >= weekStart && day <= todayKey).reduce((sum, [, count]) => sum + count, 0);
+      const monthlyChapters = [...byDay.entries()].filter(([day]) => day >= monthStart && day <= todayKey).reduce((sum, [, count]) => sum + count, 0);
       const recentDays = Array.from({ length: 30 }, (_, index) => {
         const date = utcDatePlus(new Date(), index - 29).toISOString().slice(0, 10);
         return { date, chapters: byDay.get(date) ?? 0 };
@@ -314,6 +362,8 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
         leastReadBooks: booksRead.map((book: any) => ({ name: book.name, chapters: counts.get(book.bookNumber) ?? 0 }))
           .sort((a: any, b: any) => a.chapters - b.chapters).slice(0, 5),
         dailyActivity: recentDays,
+        weeklyChapters,
+        monthlyChapters,
         currentStreak: streak.currentStreak,
         longestStreak: streak.longestStreak,
         planProgress,
