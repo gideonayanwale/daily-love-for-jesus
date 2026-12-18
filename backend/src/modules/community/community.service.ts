@@ -1975,7 +1975,7 @@ export class CommunityService {
       if (!Number.isSafeInteger(data.groupId) || data.groupId! < 1) throw new BadRequestException('A valid groupId is required for group messages.');
       const groupRows = await db.select().from(schema.groups).where(eq(schema.groups.id, data.groupId)).limit(1);
       const group = groupRows[0];
-      if (!group) throw new NotFoundException('Group not found.');
+      if (!group || group.status !== 'active') throw new NotFoundException('Active group not found.');
       const membership = await db.select({ id: schema.groupMembers.id, role: schema.groupMembers.role })
         .from(schema.groupMembers)
         .where(and(
@@ -2003,6 +2003,13 @@ export class CommunityService {
       if (!data.communityId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.communityId)) {
         throw new BadRequestException('A valid communityId is required for community messages.');
       }
+      const activeCommunity = await db.select({ id: schema.communities.id })
+        .from(schema.communities)
+        .where(and(
+          eq(schema.communities.id, data.communityId),
+          eq(schema.communities.status, 'active'),
+        )).limit(1);
+      if (!activeCommunity.length) throw new NotFoundException('Active community not found.');
       const membership = await db.select({ id: schema.communityMembers.id })
         .from(schema.communityMembers)
         .where(and(
@@ -2080,6 +2087,13 @@ export class CommunityService {
       if (!options.communityId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(options.communityId)) {
         throw new BadRequestException('A valid communityId is required.');
       }
+      const activeCommunity = await db.select({ id: schema.communities.id })
+        .from(schema.communities)
+        .where(and(
+          eq(schema.communities.id, options.communityId),
+          eq(schema.communities.status, 'active'),
+        )).limit(1);
+      if (!activeCommunity.length) throw new NotFoundException('Active community not found.');
       const membership = await db.select({ id: schema.communityMembers.id }).from(schema.communityMembers)
         .where(and(
           eq(schema.communityMembers.communityId, options.communityId),
