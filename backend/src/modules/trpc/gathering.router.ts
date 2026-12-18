@@ -158,9 +158,9 @@ function signedCloudinaryDeliveryUrl(asset: any): string {
   const digest = createHash('sha1')
     .update(`${path}${apiSecret}`)
     .digest('base64')
-    .replace(/\\+/g, '-')
-    .replace(/\\//g, '_')
-    .replace(/=+$/, '')
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')
     .slice(0, 8);
   return `https://res.cloudinary.com/${cloudName}/${asset.resourceType}/authenticated/s--${digest}--/${path}`;
 }
@@ -364,10 +364,10 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         const cloud = cloudinaryCredentials();
         const publicId = `the-gathering/${randomBytes(18).toString('hex')}`;
         const timestamp = Math.floor(Date.now() / 1000);
-        const params: Record<string, string | number> = { public_id: publicId, timestamp, type: 'authenticated' };
+        const params: Record<string, string | number | boolean> = { public_id: publicId, timestamp, type: 'authenticated', overwrite: false };
         if (input.resourceType === 'image') params.transformation = 'fl_strip_profile';
         const canonical = Object.keys(params).sort().map((key) => `${key}=${params[key]}`).join('&');
-        const signature = createHmac('sha1', cloud.apiSecret).update(canonical + cloud.apiSecret).digest('hex');
+        const signature = createHash('sha1').update(canonical + cloud.apiSecret).digest('hex');
         return {
           uploadUrl: `https://api.cloudinary.com/v1_1/${cloud.cloudName}/${input.resourceType}/upload`,
           publicId,

@@ -101,6 +101,8 @@ export default function ReadingJourney() {
         <Metric icon={<BookOpen className="h-4 w-4" />} label="Books read" value={analytics?.booksRead ?? 0} detail={`${analytics?.booksCompleted ?? 0} completed`} />
         <Metric icon={<CheckCircle2 className="h-4 w-4" />} label="Chapters read" value={analytics?.chaptersRead ?? 0} detail={`${analytics?.versesRead ?? 0} verses covered`} />
         <Metric icon={<Flame className="h-4 w-4" />} label="Current streak" value={analytics?.currentStreak ?? 0} detail={`Longest: ${analytics?.longestStreak ?? 0} days`} />
+        <Metric icon={<CalendarDays className="h-4 w-4" />} label="This week" value={analytics?.weeklyChapters ?? 0} detail="Chapters completed" />
+        <Metric icon={<BookOpen className="h-4 w-4" />} label="This month" value={analytics?.monthlyChapters ?? 0} detail="Chapters completed" />
         <Metric icon={<Bookmark className="h-4 w-4" />} label="Saved passages" value={analytics?.savedPassages ?? 0} detail="Bookmarks, not reading completions" />
       </section>
 
