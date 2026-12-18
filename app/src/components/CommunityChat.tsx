@@ -285,9 +285,10 @@ export function CommunityChat({
     const shouldEncrypt = activeChannel === 'community' || activeChannel === 'group';
     const encKey = communityId || (groupId ? String(groupId) : 'community-default-key');
     const textToSend = inputText.trim();
+    let finalContent = textToSend;
 
     try {
-      const finalContent = shouldEncrypt
+      finalContent = shouldEncrypt
         ? await encryptMessage(textToSend || '[Media Attachment]', encKey)
         : textToSend;
 
@@ -326,7 +327,7 @@ export function CommunityChat({
           communityId: activeChannel === 'community' ? communityId : undefined,
           groupId: activeChannel === 'group' ? groupId : undefined,
           receiverId: activeChannel === 'dm' ? activeDmUser?.id : undefined,
-          content: textToSend,
+          content: finalContent,
           mediaUrl: mediaUrl || undefined,
           isAnnouncement,
           isEncrypted: shouldEncrypt,
@@ -339,7 +340,7 @@ export function CommunityChat({
           groupId: activeChannel === 'group' ? groupId : undefined,
           receiverId: activeChannel === 'dm' ? activeDmUser?.id : undefined,
           senderId: currentUserId || 'me',
-          content: textToSend,
+          content: finalContent,
           mediaUrl: mediaUrl || undefined,
           isEncrypted: shouldEncrypt,
           isPinned: false,
