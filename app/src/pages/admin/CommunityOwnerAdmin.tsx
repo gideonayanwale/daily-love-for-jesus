@@ -81,9 +81,9 @@ export default function CommunityOwnerAdmin() {
   });
 
   const loadAdminData = useCallback(async () => {
-    setIsLoadingAdminData(true);
     try {
       const headers = await authHeaders();
+      setIsLoadingAdminData(true);
       const [pendingResponse, usersResponse] = await Promise.all([
         fetch('/api/communities/pending', { headers }),
         fetch('/api/admin/users', { headers }),
