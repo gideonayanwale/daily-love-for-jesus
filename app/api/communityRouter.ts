@@ -294,6 +294,13 @@ export const communityRouter = createRouter({
         ),
       });
       await db.transaction(async (tx) => {
+        await tx.update(communityMembers)
+          .set({ role: "MEMBER" })
+          .where(and(
+            eq(communityMembers.communityId, input.communityId),
+            eq(communityMembers.role, "COMMUNITY_OWNER"),
+            notInArray(communityMembers.userId, [input.userId]),
+          ));
         if (existing) {
           await tx.update(communityMembers)
             .set({ role: "COMMUNITY_OWNER", status: "active", approvedBy: ctx.user.id })
