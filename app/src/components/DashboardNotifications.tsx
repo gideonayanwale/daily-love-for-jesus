@@ -15,10 +15,31 @@ export default function DashboardNotifications() {
 
   useEffect(() => {
     let active = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
     const refresh = () => { if (active) void utils.notifications.summary.invalidate(); };
-    const channel = supabase.channel('notifications:all', { config: { private: true } })
-      .on('broadcast', { event: 'notification_created' }, refresh).subscribe();
-    return () => { active = false; void supabase.removeChannel(channel); };
+    const subscribe = () => {
+      if (!active || channel) return;
+      channel = supabase.channel('notifications:all', { config: { private: true } })
+        .on('broadcast', { event: 'notification_created' }, refresh)
+        .subscribe();
+    };
+    const unsubscribe = () => {
+      if (!channel) return;
+      void supabase.removeChannel(channel);
+      channel = null;
+    };
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) subscribe();
+      else unsubscribe();
+    });
+    void supabase.auth.getSession().then(({ data }) => {
+      if (data.session) subscribe();
+    });
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+      unsubscribe();
+    };
   }, [utils]);
 
   const markRead = trpc.notifications.markRead.useMutation({

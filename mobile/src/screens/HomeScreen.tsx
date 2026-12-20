@@ -101,6 +101,7 @@ export function HomeScreen() {
 
   useEffect(() => {
     let mounted = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
     const refresh = async () => {
       try {
         const summary = await mobileNotificationsApi.getSummary();
@@ -112,17 +113,35 @@ export function HomeScreen() {
         // Keep the dashboard usable if the account service is temporarily unavailable.
       }
     };
-    void refresh();
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    if (process.env.EXPO_PUBLIC_SUPABASE_URL) {
-      channel = supabase
-        .channel('notifications:all', { config: { private: true } })
+    const subscribe = () => {
+      if (!mounted || channel || !process.env.EXPO_PUBLIC_SUPABASE_URL) return;
+      channel = supabase.channel('notifications:all', { config: { private: true } })
         .on('broadcast', { event: 'notification_created' }, () => { void refresh(); })
         .subscribe();
-    }
+    };
+    const unsubscribe = () => {
+      if (!channel) return;
+      void supabase.removeChannel(channel);
+      channel = null;
+    };
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        subscribe();
+        void refresh();
+      } else {
+        unsubscribe();
+      }
+    });
+    void supabase.auth.getSession().then(({ data }) => {
+      if (data.session) {
+        subscribe();
+        void refresh();
+      }
+    });
     return () => {
       mounted = false;
-      if (channel) void supabase.removeChannel(channel);
+      authListener.subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
