@@ -258,90 +258,41 @@ export function BibleScreen() {
 
   return (
     <View className="flex-1 bg-slate-950">
-      {/* Header Bar */}
-      <View className="pt-12 pb-3 px-4 bg-slate-900/80 border-b border-white/10">
+      {/* Compact reader header */}
+      <View className="border-b border-white/10 bg-slate-900/95 px-4 pb-3 pt-12">
         <View className="flex-row items-center justify-between">
-          {/* Book & Chapter Trigger with Back Button */}
-          <View className="flex-row items-center space-x-2">
-            <TouchableOpacity
-              onPress={() => navigation.goBack()}
-              className="px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/15 active:bg-white/20 mr-1"
-              accessibilityLabel="Back to Home"
-            >
-              <Text className="text-white font-bold text-xs">←</Text>
+          <View className="mr-3 flex-1 flex-row items-center">
+            <TouchableOpacity onPress={() => navigation.goBack()} className="mr-2 rounded-xl bg-white/10 px-3 py-2" accessibilityLabel="Back">
+              <Text className="text-sm font-bold text-white">←</Text>
             </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setIsBookModalVisible(true)}
-              className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 active:bg-white/20"
-            >
-              <Text className="text-white font-bold text-sm">{selectedBook.name}{translation === 'DABIBLE_YO' ? ' · Yorùbá' : ''}</Text>
+            <TouchableOpacity onPress={() => setIsBookModalVisible(true)} className="mr-2 min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2">
+              <Text numberOfLines={1} className="text-sm font-bold text-white">{selectedBook.name}</Text>
             </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setIsChapterModalVisible(true)}
-              className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 active:bg-white/20"
-            >
-              <Text className="text-white font-bold text-sm">Ch. {selectedChapter}</Text>
+            <TouchableOpacity onPress={() => setIsChapterModalVisible(true)} className="rounded-xl bg-white/10 px-3 py-2">
+              <Text className="text-sm font-semibold text-white">{selectedChapter}</Text>
             </TouchableOpacity>
           </View>
-
-          {/* Audio Narration and Translation Controls */}
-          <View className="flex-row items-center space-x-1.5">
-            <TouchableOpacity
-              onPress={handleToggleAudio}
-              className={`px-2.5 py-1.5 rounded-xl border flex-row items-center space-x-1 ${
-                isPlayingAudio
-                  ? 'bg-amber-500 border-amber-400'
-                  : 'bg-white/10 border-white/15 active:bg-white/20'
-              }`}
-            >
-              <Text className={`text-xs font-bold ${isPlayingAudio ? 'text-slate-950' : 'text-white'}`}>
-                {isPlayingAudio ? (isAudioPaused ? '▶ Resume' : '⏸ Pause') : '🔊 Listen'}
-              </Text>
-            </TouchableOpacity>
-
-            {isPlayingAudio && (
-              <TouchableOpacity
-                onPress={handleStopAudio}
-                className="px-2 py-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40"
-              >
-                <Text className="text-rose-400 font-bold text-xs">⏹</Text>
-              </TouchableOpacity>
-            )}
-
-            {/* Yoruba Audio Trigger */}
-            <TouchableOpacity
-              onPress={() => setShowYorubaBar(!showYorubaBar)}
-              className={`px-2 py-1.5 rounded-xl border flex-row items-center ${
-                showYorubaBar
-                  ? 'bg-amber-600 border-amber-500'
-                  : 'bg-white/10 border-white/15 active:bg-white/20'
-              }`}
-            >
-              <Text className="text-white text-xs font-bold">Yorùbá</Text>
-              {yorubaAudio?.isDownloaded && (
-                <View className="w-1.5 h-1.5 rounded-full bg-emerald-400 ml-1" />
-              )}
-            </TouchableOpacity>
-
-            {/* English / Yorùbá Bible language selector */}
-            <View className="flex-row rounded-xl overflow-hidden border border-amber-500/40">
-              <TouchableOpacity onPress={() => setTranslation('KJV')} className={`px-2 py-1.5 ${translation === 'KJV' ? 'bg-amber-500' : 'bg-white/10'}`}>
-                <Text className={`text-xs font-bold ${translation === 'KJV' ? 'text-slate-950' : 'text-white'}`}>English</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => setTranslation('DABIBLE_YO')} className={`px-2 py-1.5 ${translation === 'DABIBLE_YO' ? 'bg-amber-500' : 'bg-white/10'}`}>
-                <Text className={`text-xs font-bold ${translation === 'DABIBLE_YO' ? 'text-slate-950' : 'text-white'}`}>Yorùbá</Text>
-              </TouchableOpacity>
-            </View>
-            <TouchableOpacity
-              onPress={() => setIsTransModalVisible(true)}
-              className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 active:bg-amber-500/30"
-            >
-              <Text className="text-amber-400 font-bold text-xs">{translation === 'DABIBLE_YO' ? 'Yorùbá' : translation}</Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity onPress={handleToggleAudio} className={`rounded-xl px-3 py-2 ${isPlayingAudio && !isAudioPaused ? 'bg-amber-500' : 'bg-white/10'}`}>
+            <Text className={`text-xs font-bold ${isPlayingAudio && !isAudioPaused ? 'text-slate-950' : 'text-white'}`}>{isPlayingAudio ? (isAudioPaused ? 'Resume' : 'Pause') : 'Listen'}</Text>
+          </TouchableOpacity>
         </View>
+        <View className="mt-3 flex-row items-center justify-between gap-2">
+          <View className="flex-row overflow-hidden rounded-xl border border-amber-500/40">
+            <TouchableOpacity onPress={() => setTranslation('KJV')} className={`px-3 py-2 ${translation === 'KJV' ? 'bg-amber-500' : 'bg-white/10'}`}>
+              <Text className={`text-xs font-semibold ${translation === 'KJV' ? 'text-slate-950' : 'text-white'}`}>English</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setTranslation('DABIBLE_YO')} className={`px-3 py-2 ${translation === 'DABIBLE_YO' ? 'bg-amber-500' : 'bg-white/10'}`}>
+              <Text className={`text-xs font-semibold ${translation === 'DABIBLE_YO' ? 'text-slate-950' : 'text-white'}`}>Yorùbá</Text>
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity onPress={() => setIsTransModalVisible(true)} className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/10 px-3 py-2">
+            <Text numberOfLines={1} className="text-center text-xs font-semibold text-amber-300">{translation === 'DABIBLE_YO' ? 'DaBible Yorùbá' : translation}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setShowYorubaBar((value) => !value)} className={`rounded-xl border px-3 py-2 ${showYorubaBar ? 'border-amber-400 bg-amber-500/20' : 'border-white/15 bg-white/10'}`}>
+            <Text className="text-xs font-semibold text-white">Audio</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
 
         {/* DaBible Yoruba audio: remote streaming or a real file in app-private storage */}
         {showYorubaBar && (

@@ -351,6 +351,29 @@ export async function checkBackendConnection(): Promise<{
 }
 
 
+
+export interface MobileNotification {
+  id: number;
+  title: string;
+  body: string;
+  category: 'announcement' | 'reminder' | 'system' | string;
+  isRead: boolean;
+  createdAt: string;
+}
+export interface MobileNotificationSummary {
+  items: MobileNotification[];
+  unreadCount: number;
+  canSend: boolean;
+}
+export const mobileNotificationsApi = {
+  getSummary: () => request<MobileNotificationSummary>('/api/mobile/notifications'),
+  markRead: (id: number) => request<{ success: boolean }>(`/api/mobile/notifications/${id}/read`, { method: 'POST', body: JSON.stringify({}) }),
+  broadcast: (title: string, body: string, category: 'announcement' | 'reminder' | 'system' = 'announcement') =>
+    request<{ success: boolean; recipientCount: number; realtimeDelivered: boolean }>('/api/mobile/notifications/broadcast', {
+      method: 'POST', body: JSON.stringify({ title, body, category }),
+    }),
+};
+
 // ── The Gathering: anonymous suggestion arena ─────────────────────────────────
 export interface MobileAttachment {
   url: string;
