@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import * as schema from '@db/schema';
 import { eq, and, or, sql, desc, inArray, notInArray, asc } from 'drizzle-orm';
+import { isConfiguredSuperAdmin } from '../../common/guards/super-admin-identity';
 
 export interface SendPushOptions {
   userIds?: string[];
@@ -1240,14 +1241,22 @@ export class CommunityService {
 
   // ─── User Roles & Admin Hierarchy ──────────────────────────────────────────
   async getUserRole(userId: string): Promise<string> {
-    const configuredSuperAdminId = this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
-    if (configuredSuperAdminId && userId === configuredSuperAdminId) return 'superadmin';
     const db = this.dbService.getAccountDb();
     const user = await db
-      .select({ role: schema.users.role })
+      .select({ role: schema.users.role, email: schema.users.email })
       .from(schema.users)
       .where(eq(schema.users.id, userId))
       .limit(1);
+
+    const configuredSuperAdmin = isConfiguredSuperAdmin(
+      { id: userId, email: user[0]?.email },
+      {
+        userId: this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
+        email: this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
+      },
+    );
+    if (configuredSuperAdmin) return 'superadmin';
+
     const storedRole = user[0]?.role || 'user';
     return storedRole === 'admin' || storedRole === 'superadmin' ? 'user' : storedRole;
   }
