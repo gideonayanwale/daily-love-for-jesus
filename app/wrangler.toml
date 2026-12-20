@@ -7,14 +7,14 @@ main = "worker/index.ts"
 compatibility_date = "2026-09-27"
 compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
+# Cloudflare Pages build output directory (top-level Pages setting)
+pages_build_output_dir = "dist/public"
+
 # Cloudflare Workers Static Assets (serves frontend at CDN speed with SPA fallback)
 [assets]
 directory = "./dist/public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-
-# Cloudflare Pages build directory compatibility
-pages_build_output_dir = "dist/public"
 
 # Default non-secret environment variables
 [vars]
