@@ -13,6 +13,7 @@ export interface AppConfig {
   };
   security: {
     adminUserId: string;
+    adminEmail: string;
     appId: string;
     appSecret: string;
   };
@@ -50,6 +51,7 @@ export default (): AppConfig => ({
   },
   security: {
     adminUserId: process.env.ADMIN_USER_ID || '',
+    adminEmail: process.env.ADMIN_EMAIL || '',
     appId: process.env.APP_ID || 'daily-love-app',
     appSecret: process.env.APP_SECRET || '',
   },
