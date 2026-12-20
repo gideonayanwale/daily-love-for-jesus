@@ -1,6 +1,7 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
 import type { User } from "@db/schema";
-import { supabaseAdmin } from "./lib/supabase";
+import { supabaseAdmin, type SupabaseAuthUser } from "./lib/supabase";
+import { isConfiguredSuperAdmin } from "./lib/super-admin-identity";
 import { findUserById, upsertUser } from "./queries/users";
 import * as cookie from "cookie";
 
@@ -12,8 +13,12 @@ export type TrpcContext = {
   authError?: boolean;
 };
 
-export async function authenticateSupabaseRequest(headers: Headers): Promise<User | undefined> {
-  // 1. Try Authorization header: Bearer <token>
+export interface VerifiedSupabaseIdentity {
+  user: User;
+  authUser: SupabaseAuthUser;
+}
+
+export async function authenticateSupabaseIdentity(headers: Headers): Promise<VerifiedSupabaseIdentity | undefined> {
   const authHeader = headers.get("authorization");
   let token: string | undefined;
 
@@ -21,27 +26,20 @@ export async function authenticateSupabaseRequest(headers: Headers): Promise<Use
     token = authHeader.substring(7).trim();
   }
 
-  // 2. Fallback to cookie
   if (!token) {
     const cookies = cookie.parse(headers.get("cookie") || "");
     token = cookies["sb-access-token"] || cookies["daily_love_token"];
   }
 
-  if (!token) {
-    return undefined;
-  }
+  if (!token) return undefined;
 
   try {
+    // authUser is returned by Supabase's /auth/v1/user endpoint after token verification.
     const authUser = await supabaseAdmin.getUser(token);
-    if (!authUser || !authUser.id) {
-      return undefined;
-    }
+    if (!authUser?.id) return undefined;
 
-    // Lookup profile in public.users
     let dbUser = await findUserById(authUser.id);
-
     if (!dbUser) {
-      // Auto-provision profile from Supabase Auth metadata
       dbUser = await upsertUser({
         id: authUser.id,
         email: authUser.email ?? null,
@@ -51,11 +49,16 @@ export async function authenticateSupabaseRequest(headers: Headers): Promise<Use
       });
     }
 
-    return dbUser;
+    return dbUser ? { user: dbUser, authUser } : undefined;
   } catch (err) {
     console.error("[auth] Supabase request authentication error:", err);
     return undefined;
   }
+}
+
+export async function authenticateSupabaseRequest(headers: Headers): Promise<User | undefined> {
+  const identity = await authenticateSupabaseIdentity(headers);
+  return identity?.user;
 }
 
 export async function createContext(
@@ -69,8 +72,14 @@ export async function createContext(
     Boolean(cookies["sb-access-token"] || cookies["daily_love_token"]);
 
   try {
-    ctx.user = await authenticateSupabaseRequest(opts.req.headers);
-    ctx.isSuperAdmin = Boolean(process.env.ADMIN_USER_ID && suppliedCredential && ctx.user?.id === process.env.ADMIN_USER_ID);
+    const identity = await authenticateSupabaseIdentity(opts.req.headers);
+    ctx.user = identity?.user;
+    ctx.isSuperAdmin = Boolean(
+      suppliedCredential && identity && isConfiguredSuperAdmin({
+        id: identity.authUser.id,
+        email: identity.authUser.email,
+      }),
+    );
     ctx.authError = suppliedCredential && !ctx.user;
     if (ctx.authError) ctx.isSuperAdmin = false;
   } catch {
