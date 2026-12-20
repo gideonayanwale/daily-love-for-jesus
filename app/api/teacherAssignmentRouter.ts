@@ -61,8 +61,8 @@ export const teacherAssignmentRouter = createRouter({
       .leftJoin(users, eq(groupMembers.userId, users.id))
       .where(
         managedCommunityIds
-          ? and(eq(groups.status, 'active'), inArray(groups.communityId, managedCommunityIds))
-          : eq(groups.status, 'active'),
+          ? and(eq(groups.status, 'active'), eq(communities.status, 'active'), inArray(groups.communityId, managedCommunityIds))
+          : and(eq(groups.status, 'active'), eq(communities.status, 'active')),
       );
 
     const grouped = new Map<number, {
@@ -105,6 +105,10 @@ export const teacherAssignmentRouter = createRouter({
 
       if (!group || group.status !== 'active') {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Active group not found' });
+      }
+      const community = await db.query.communities.findFirst({ where: eq(communities.id, group.communityId) });
+      if (!community || community.status !== 'active') {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Active community not found' });
       }
       await assertCommunityAdmin(ctx.user.id, group.communityId);
 
@@ -168,6 +172,8 @@ export const teacherAssignmentRouter = createRouter({
 
       const group = await db.query.groups.findFirst({ where: eq(groups.id, input.groupId) });
       if (!group || group.status !== 'active') throw new TRPCError({ code: 'NOT_FOUND', message: 'Active group not found' });
+      const community = await db.query.communities.findFirst({ where: eq(communities.id, group.communityId) });
+      if (!community || community.status !== 'active') throw new TRPCError({ code: 'NOT_FOUND', message: 'Active community not found' });
       await assertCommunityAdmin(ctx.user.id, group.communityId);
       const eligible = await db.query.communityMembers.findFirst({
         where: and(
