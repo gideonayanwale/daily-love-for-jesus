@@ -81,8 +81,8 @@ Neon provides ultra-fast cold starts and autoscaling serverless Postgres instanc
   ```bash
   openssl rand -hex 32
   ```
-- `ADMIN_USER_ID`: Required server-only Supabase Auth user UUID for the sole Super Admin. Authorization compares the verified JWT subject to this value; never expose it to client bundles.
-- `ADMIN_EMAIL`: Not used for authorization. Email matching never grants an application role.
+- `ADMIN_USER_ID`: Required server-only Supabase Auth user UUID for the sole Super Admin. The verified Supabase Auth subject must match this exact value; never expose it to client bundles.
+- `ADMIN_EMAIL`: Required server-only consistency pin. The verified Supabase Auth email must also match this address (case-insensitively). Email alone never grants a role.
 
 ---
 
