@@ -129,9 +129,9 @@ Keep these values consistent across the deployments that serve the application:
 | `CLOUDINARY_API_SECRET` | Server-only secret | Server-only secret | Worker secret |
 | `CLOUDINARY_URL` | Optional server-only alternative | Optional server-only alternative | Optional Worker secret |
 
-Do not create `VITE_ADMIN_USER_ID`, `VITE_CLOUDINARY_API_KEY`, or `VITE_CLOUDINARY_API_SECRET`. Browser bundles must never receive the Super Admin UUID or Cloudinary API secret.
+Do not create `VITE_ADMIN_USER_ID`, `VITE_ADMIN_EMAIL`, `VITE_CLOUDINARY_API_KEY`, or `VITE_CLOUDINARY_API_SECRET`. Browser bundles must never receive the Super Admin identity settings or Cloudinary API secret.
 
-**Super Admin setup:** copy the account's Supabase Auth **User UID** from Authentication → Users and set it as `ADMIN_USER_ID` in every server deployment. The email address is not an authorization credential. If this value is missing or incorrect, the configured Super Admin will be treated as a normal user and cannot appoint Elevated Admins.
+**Super Admin setup:** set `ADMIN_USER_ID` to the account's exact Supabase Auth **User UID** and `ADMIN_EMAIL` to the same account's Supabase Auth email in every server deployment. The verified Supabase Auth identity must match both values. A matching email alone never grants access. If either setting is missing or does not match, the account is treated as an ordinary user and cannot appoint Elevated Admins.
 
 **Cloudinary setup:** copy the Cloud Name, API Key, and API Secret from Cloudinary Console → Settings → API Keys. The API Key and API Secret are required by the server to sign direct uploads. The ChatGPT Cloudinary connection can inspect/manage assets, but it does not automatically inject these credentials into Vercel, Netlify, or Cloudflare.
 
