@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router';
+import DashboardNotifications from '@/components/DashboardNotifications';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import { canSeeAdminNavigation } from '@/components/adminRouteAccess';
@@ -303,6 +304,8 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+      <DashboardNotifications />
 
       {/* ── Quick Links ──────────────────────────────────────────────────────── */}
       <div>

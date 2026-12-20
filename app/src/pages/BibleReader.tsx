@@ -518,118 +518,30 @@ export default function BibleReader() {
             </div>
           </div>
 
-          {/* Right-side action buttons */}
           <div className="flex items-center gap-1.5">
-            {/* Mark as Read Completion Action */}
-            <button
-              onClick={markChapterAsRead}
-              disabled={isChapterCompleted}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                isChapterCompleted
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : "bg-amber-500 hover:bg-amber-600 text-white shadow-xs"
-              }`}
-              title="Mark this chapter as completed for reading progress & Sunday School"
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{isChapterCompleted ? "Completed" : "Mark Read"}</span>
+            <button onClick={markChapterAsRead} disabled={isChapterCompleted} className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${isChapterCompleted ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'bg-amber-500 text-slate-950 hover:bg-amber-400'}`} title="Mark chapter as read">
+              <Check className="h-3.5 w-3.5" /><span className="hidden sm:inline">{isChapterCompleted ? "Read" : "Mark read"}</span>
             </button>
-
-            {/* AI Study Guide Trigger */}
-            <button
-              onClick={() => {
-                const firstVerse = verses?.[0];
-                setAiStudyVerse({
-                  scripture: `${book?.name ?? "Bible"} ${chNum}`,
-                  text: firstVerse ? firstVerse.text : "",
-                });
-                setIsAiStudyModalOpen(true);
-              }}
-              className="flex items-center gap-1 px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/40 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 transition-colors shadow-xs"
-              title="Open AI Spiritual Study Guide"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 fill-current" />
-              <span className="hidden sm:inline">AI Study</span>
+            <button onClick={handleToggleAudio} className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${isPlayingAudio ? 'border-amber-500 bg-amber-500 text-slate-950' : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200'}`} title={isPlayingAudio ? (isAudioPaused ? "Resume narration" : "Pause narration") : "Listen to chapter"}>
+              {isPlayingAudio && !isAudioPaused ? <Pause className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
-
-            {/* English / Yorùbá language selector */}
-            <div className="flex items-center rounded-xl border border-amber-200/60 overflow-hidden text-[11px] font-semibold">
-              <button onClick={() => handleSelectTranslation("KJV")} className={`px-2 py-1.5 transition-colors ${translation === "KJV" ? "bg-amber-500 text-white" : "bg-white text-gray-600 hover:bg-amber-50"}`}>English</button>
-              <button onClick={() => handleSelectTranslation("DABIBLE_YO")} className={`px-2 py-1.5 transition-colors ${translation === "DABIBLE_YO" ? "bg-amber-500 text-white" : "bg-white text-gray-600 hover:bg-amber-50"}`}>Yorùbá</button>
-            </div>
-            <button
-              onClick={() => setIsTranslationModalOpen(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200/60 rounded-xl text-xs font-bold text-amber-800 transition-colors shadow-xs"
-              title="Choose another Bible translation"
-            >
-              <Globe className="w-3.5 h-3.5 text-amber-600" />
-              <span>{translation === "DABIBLE_YO" ? "DaBible Yorùbá" : translation === "OYCB" ? "BMYO" : translation}</span>
-            </button>
-
-            {/* Offline Download Action */}
-            <button
-              onClick={handleDownloadTranslation}
-              disabled={isDownloading}
-              className={`p-1.5 rounded-xl border transition-colors ${
-                isCurrentTranslationDownloaded
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-600"
-                  : "bg-white hover:bg-gray-50 border-gray-200 text-gray-500"
-              }`}
-              title={
-                isCurrentTranslationDownloaded
-                  ? "Saved offline (Click to re-sync)"
-                  : "Download for offline reading"
-              }
-            >
-              {isDownloading ? (
-                <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
-              ) : isCurrentTranslationDownloaded ? (
-                <Check className="w-4 h-4" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
-            </button>
-
-            {/* Audio Narration Trigger */}
-            <button
-              onClick={handleToggleAudio}
-              className={`p-1.5 rounded-xl border transition-colors ${
-                isPlayingAudio
-                  ? "bg-amber-500 border-amber-600 text-white shadow-sm"
-                  : "bg-white hover:bg-gray-50 border-gray-200 text-gray-600"
-              }`}
-              title={isPlayingAudio ? "Pause/Resume narration" : "Listen to chapter"}
-            >
-              <Volume2 className="w-4 h-4" />
-            </button>
-
-            {/* Yoruba Audio (DaBible / Bibeli Mímọ́) */}
-            <button
-              onClick={handleToggleYorubaAudio}
-              className={`px-2 py-1 rounded-xl border text-[11px] font-semibold flex items-center gap-1 transition-colors ${
-                isYorubaPlaying
-                  ? "bg-amber-600 border-amber-700 text-white shadow-sm"
-                  : "bg-white hover:bg-amber-50 border-gray-200 text-amber-700"
-              }`}
-              title="DaBible Yorùbá Audio Bible (separate from the selected text edition)"
-            >
-              <Music className="w-3.5 h-3.5" />
-              <span>DaBible audio</span>
-              {yorubaAudio?.isDownloaded && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Offline audio saved" />
-              )}
-            </button>
-
-            {/* Font Size Toggle */}
-            <button
-              onClick={() =>
-                setFontSize((s) => (s === "sm" ? "md" : s === "md" ? "lg" : "sm"))
-              }
-              className="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-gray-100 transition-colors text-gray-600"
-              title="Adjust font size"
-            >
-              <Type className="w-4 h-4" />
-            </button>
+            <details className="relative">
+              <summary className="flex h-9 cursor-pointer list-none items-center rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">More</summary>
+              <div className="absolute right-0 top-full z-50 mt-2 w-64 space-y-2 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+                <button onClick={() => { const firstVerse = verses?.[0]; setAiStudyVerse({ scripture: `${book?.name ?? "Bible"} ${chNum}`, text: firstVerse ? firstVerse.text : "" }); setIsAiStudyModalOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/30"><Sparkles className="h-4 w-4" /> Study this chapter</button>
+                <div className="flex items-center justify-between gap-2 px-2 py-1">
+                  <span className="text-xs text-zinc-500">Language</span>
+                  <div className="flex rounded-lg border border-zinc-200 p-0.5 text-[11px] dark:border-zinc-700">
+                    <button onClick={() => handleSelectTranslation("KJV")} className={`rounded-md px-2 py-1 ${translation === "KJV" ? "bg-amber-500 text-slate-950" : "text-zinc-600 dark:text-zinc-300"}`}>English</button>
+                    <button onClick={() => handleSelectTranslation("DABIBLE_YO")} className={`rounded-md px-2 py-1 ${translation === "DABIBLE_YO" ? "bg-amber-500 text-slate-950" : "text-zinc-600 dark:text-zinc-300"}`}>Yorùbá</button>
+                  </div>
+                </div>
+                <button onClick={() => setIsTranslationModalOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"><Globe className="h-4 w-4" /> Choose translation <span className="ml-auto text-zinc-400">{translation === "DABIBLE_YO" ? "DaBible" : translation}</span></button>
+                <button onClick={handleDownloadTranslation} disabled={isDownloading} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-200 dark:hover:bg-zinc-800">{isDownloading ? <Loader2 className="h-4 w-4 animate-spin" /> : isCurrentTranslationDownloaded ? <Check className="h-4 w-4 text-emerald-600" /> : <Download className="h-4 w-4" />} {isCurrentTranslationDownloaded ? "Saved for offline" : "Save for offline"}</button>
+                <button onClick={handleToggleYorubaAudio} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"><Music className="h-4 w-4" /> {isYorubaPlaying ? "Pause" : "DaBible audio"} {yorubaAudio?.isDownloaded ? <span className="ml-auto text-emerald-600">Saved</span> : null}</button>
+                <button onClick={() => setFontSize((size) => size === "sm" ? "md" : size === "md" ? "lg" : "sm")} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"><Type className="h-4 w-4" /> Text size: {fontSize.toUpperCase()}</button>
+              </div>
+            </details>
           </div>
         </div>
 
