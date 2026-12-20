@@ -422,7 +422,7 @@ export function buildAppRouter(
 
     notifications: createRouter({
       summary: protectedProcedure.query(async ({ ctx }) => {
-        const db = databaseService.getContentDb();
+        const db = databaseService.getAccountDb();
         const [items, unread] = await Promise.all([
           db.select({
             id: schema.notifications.id,
@@ -445,7 +445,7 @@ export function buildAppRouter(
         };
       }),
       markRead: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
-        const db = databaseService.getContentDb();
+        const db = databaseService.getAccountDb();
         const [updated] = await db.update(schema.notifications).set({ isRead: true })
           .where(and(eq(schema.notifications.id, input.id), eq(schema.notifications.userId, ctx.user.id)))
           .returning({ id: schema.notifications.id });
@@ -457,7 +457,7 @@ export function buildAppRouter(
         body: z.string().trim().min(3).max(3000),
         category: z.enum(['announcement', 'reminder', 'system']).default('announcement'),
       })).mutation(async ({ ctx, input }) => {
-        const db = databaseService.getContentDb();
+        const db = databaseService.getAccountDb();
         const recipients = await db.select({ id: schema.users.id }).from(schema.users);
         if (recipients.length === 0) return { success: false, recipientCount: 0, realtimeDelivered: false };
         const createdAt = new Date();
@@ -467,15 +467,10 @@ export function buildAppRouter(
             const batch = recipients.slice(offset, offset + 500);
             const inserted = await tx.insert(schema.notifications).values(batch.map((recipient: { id: string }) => ({
               userId: recipient.id, title: input.title, body: input.body, category: input.category,
-              resourceType: 'broadcast', isRead: false, createdAt,
+              resourceType: 'broadcast', resourceId: ctx.user.id, isRead: false, createdAt,
             }))).returning({ id: schema.notifications.id });
             if (firstId === null && inserted[0]) firstId = inserted[0].id;
           }
-          await tx.insert(schema.auditLogs).values({
-            actorId: ctx.user.id, action: 'notification_broadcast_sent',
-            resourceType: 'notification_broadcast', resourceId: firstId === null ? null : String(firstId),
-            metadata: { recipientCount: recipients.length, category: input.category },
-          });
           return firstId;
         });
         const realtimeDelivered = firstNotificationId !== null && await publishNotificationBroadcast({
