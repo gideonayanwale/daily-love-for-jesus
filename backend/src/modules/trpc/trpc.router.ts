@@ -1,7 +1,7 @@
 import { initTRPC, TRPCError } from '@trpc/server';
 import superjson from 'superjson';
 import { z } from 'zod';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { AuthService } from '../auth/auth.service';
@@ -12,6 +12,8 @@ import { TelegramService } from '../telegram/telegram.service';
 import { FavoritesService } from '../favorites/favorites.service';
 import { CommunityService } from '../community/community.service';
 import * as cookie from 'cookie';
+import { buildGatheringRouter } from './gathering.router';
+import { buildReadingJourneyRouter } from './reading-journey.router';
 
 export interface TrpcContext {
   req: any;
@@ -72,6 +74,7 @@ export function buildAppRouter(
   favoritesService: FavoritesService,
   communityService: CommunityService,
   databaseService: DatabaseService,
+  publishNotificationBroadcast: (payload: { id: number; title: string; body: string; category: string; createdAt: string }) => Promise<boolean> = async () => false,
 ) {
   return createRouter({
     anonymousLog: createRouter({
@@ -416,6 +419,69 @@ export function buildAppRouter(
           return communityService.registerPushToken(ctx.user.id, input.token, input.platform);
         }),
     }),
+
+    notifications: createRouter({
+      summary: protectedProcedure.query(async ({ ctx }) => {
+        const db = databaseService.getAccountDb();
+        const [items, unread] = await Promise.all([
+          db.select({
+            id: schema.notifications.id,
+            title: schema.notifications.title,
+            body: schema.notifications.body,
+            category: schema.notifications.category,
+            isRead: schema.notifications.isRead,
+            createdAt: schema.notifications.createdAt,
+          }).from(schema.notifications)
+            .where(eq(schema.notifications.userId, ctx.user.id))
+            .orderBy(desc(schema.notifications.createdAt)).limit(30),
+          db.select({ count: sql<number>`cast(count(*) as int)` })
+            .from(schema.notifications)
+            .where(and(eq(schema.notifications.userId, ctx.user.id), eq(schema.notifications.isRead, false))),
+        ]);
+        return {
+          items,
+          unreadCount: Number(unread[0]?.count ?? 0),
+          canSend: ctx.isSuperAdmin === true || ctx.user.role === 'elevated_admin',
+        };
+      }),
+      markRead: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+        const db = databaseService.getAccountDb();
+        const [updated] = await db.update(schema.notifications).set({ isRead: true })
+          .where(and(eq(schema.notifications.id, input.id), eq(schema.notifications.userId, ctx.user.id)))
+          .returning({ id: schema.notifications.id });
+        if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'Notification not found.' });
+        return { success: true };
+      }),
+      sendBroadcast: adminProcedure.input(z.object({
+        title: z.string().trim().min(3).max(160),
+        body: z.string().trim().min(3).max(3000),
+        category: z.enum(['announcement', 'reminder', 'system']).default('announcement'),
+      })).mutation(async ({ ctx, input }) => {
+        const db = databaseService.getAccountDb();
+        const recipients = await db.select({ id: schema.users.id }).from(schema.users);
+        if (recipients.length === 0) return { success: false, recipientCount: 0, realtimeDelivered: false };
+        const createdAt = new Date();
+        const firstNotificationId = await db.transaction(async (tx: any) => {
+          let firstId: number | null = null;
+          for (let offset = 0; offset < recipients.length; offset += 500) {
+            const batch = recipients.slice(offset, offset + 500);
+            const inserted = await tx.insert(schema.notifications).values(batch.map((recipient: { id: string }) => ({
+              userId: recipient.id, title: input.title, body: input.body, category: input.category,
+              resourceType: 'broadcast', resourceId: ctx.user.id, isRead: false, createdAt,
+            }))).returning({ id: schema.notifications.id });
+            if (firstId === null && inserted[0]) firstId = inserted[0].id;
+          }
+          return firstId;
+        });
+        const realtimeDelivered = firstNotificationId !== null && await publishNotificationBroadcast({
+          id: firstNotificationId, title: input.title, body: input.body,
+          category: input.category, createdAt: createdAt.toISOString(),
+        });
+        return { success: true, recipientCount: recipients.length, realtimeDelivered };
+      }),
+    }),
+    gathering: buildGatheringRouter(createRouter, protectedProcedure, databaseService),
+    readingJourney: buildReadingJourneyRouter(createRouter, protectedProcedure, databaseService),
   });
 }
 

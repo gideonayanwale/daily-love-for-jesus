@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, TextInput } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import GlassCard from '../components/GlassCard';
 import { NavBar } from '../components/NavBar';
@@ -11,7 +11,10 @@ import {
   checkBackendConnection,
   MobileDevotional,
   MobileVerseOfTheDay,
+  mobileNotificationsApi,
+  MobileNotification,
 } from '../lib/api-client';
+import { supabase } from '../lib/supabase';
 
 export function HomeScreen() {
   const navigation = useNavigation<any>();
@@ -23,6 +26,13 @@ export function HomeScreen() {
   const [devotional, setDevotional] = useState<MobileDevotional | null>(null);
   const [verseOfDay, setVerseOfDay] = useState<MobileVerseOfTheDay | null>(null);
   const [loadingData, setLoadingData] = useState(true);
+  const [notifications, setNotifications] = useState<MobileNotification[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [canSendNotifications, setCanSendNotifications] = useState(false);
+  const [notificationTitle, setNotificationTitle] = useState('');
+  const [notificationBody, setNotificationBody] = useState('');
+  const [sendingNotification, setSendingNotification] = useState(false);
+  const [showNotificationComposer, setShowNotificationComposer] = useState(false);
 
   // Load live data from NestJS backend on mount
   useEffect(() => {
@@ -51,6 +61,89 @@ export function HomeScreen() {
       setLoadingData(false);
     }
   }
+
+
+  async function loadNotifications() {
+    try {
+      const summary = await mobileNotificationsApi.getSummary();
+      setNotifications(summary.items);
+      setUnreadNotifications(summary.unreadCount);
+      setCanSendNotifications(summary.canSend);
+    } catch {
+      // Notifications should not block the home screen while signed out or offline.
+    }
+  }
+
+  async function markNotificationRead(id: number) {
+    try {
+      await mobileNotificationsApi.markRead(id);
+      await loadNotifications();
+    } catch (err) {
+      console.warn('[HomeScreen] Could not mark notification as read:', err);
+    }
+  }
+
+  async function sendNotification() {
+    if (!notificationTitle.trim() || !notificationBody.trim() || sendingNotification) return;
+    setSendingNotification(true);
+    try {
+      await mobileNotificationsApi.broadcast(notificationTitle.trim(), notificationBody.trim());
+      setNotificationTitle('');
+      setNotificationBody('');
+      setShowNotificationComposer(false);
+      await loadNotifications();
+    } catch (err) {
+      console.warn('[HomeScreen] Could not send announcement:', err);
+    } finally {
+      setSendingNotification(false);
+    }
+  }
+
+  useEffect(() => {
+    let mounted = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    const refresh = async () => {
+      try {
+        const summary = await mobileNotificationsApi.getSummary();
+        if (!mounted) return;
+        setNotifications(summary.items);
+        setUnreadNotifications(summary.unreadCount);
+        setCanSendNotifications(summary.canSend);
+      } catch {
+        // Keep the dashboard usable if the account service is temporarily unavailable.
+      }
+    };
+    const subscribe = () => {
+      if (!mounted || channel || !process.env.EXPO_PUBLIC_SUPABASE_URL) return;
+      channel = supabase.channel('notifications:all', { config: { private: true } })
+        .on('broadcast', { event: 'notification_created' }, () => { void refresh(); })
+        .subscribe();
+    };
+    const unsubscribe = () => {
+      if (!channel) return;
+      void supabase.removeChannel(channel);
+      channel = null;
+    };
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        subscribe();
+        void refresh();
+      } else {
+        unsubscribe();
+      }
+    });
+    void supabase.auth.getSession().then(({ data }) => {
+      if (data.session) {
+        subscribe();
+        void refresh();
+      }
+    });
+    return () => {
+      mounted = false;
+      authListener.subscription.unsubscribe();
+      unsubscribe();
+    };
+  }, []);
 
   async function testBackend() {
     setCheckingHealth(true);
@@ -95,6 +188,38 @@ export function HomeScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+
+
+        <GlassCard title={`Notifications${unreadNotifications ? ` · ${unreadNotifications} new` : ''}`} subtitle="Updates from the ministry">
+          {notifications.length === 0 ? (
+            <Text className="text-xs text-white/60">You are all caught up. New announcements will appear here.</Text>
+          ) : notifications.slice(0, 5).map((item) => (
+            <TouchableOpacity key={item.id} onPress={() => !item.isRead && markNotificationRead(item.id)} className={`mb-2 rounded-xl border p-3 ${item.isRead ? 'border-white/10 bg-white/5' : 'border-amber-400/30 bg-amber-500/10'}`}>
+              <View className="flex-row items-center justify-between">
+                <Text className="flex-1 text-sm font-semibold text-white">{item.title}</Text>
+                {!item.isRead && <View className="ml-2 h-2 w-2 rounded-full bg-amber-400" />}
+              </View>
+              <Text className="mt-1 text-xs leading-5 text-white/70">{item.body}</Text>
+              <Text className="mt-2 text-[10px] text-white/40">{new Date(item.createdAt).toLocaleString()}</Text>
+            </TouchableOpacity>
+          ))}
+          {canSendNotifications && (
+            <View className="mt-2 border-t border-white/10 pt-3">
+              <TouchableOpacity onPress={() => setShowNotificationComposer((value) => !value)} className="self-start rounded-lg bg-amber-500/15 px-3 py-2">
+                <Text className="text-xs font-bold text-amber-300">{showNotificationComposer ? 'Close composer' : 'Send an announcement'}</Text>
+              </TouchableOpacity>
+              {showNotificationComposer && (
+                <View className="mt-3 gap-2">
+                  <TextInput value={notificationTitle} onChangeText={setNotificationTitle} placeholder="Announcement title" placeholderTextColor="#a1a1aa" maxLength={160} className="rounded-xl border border-white/15 bg-black/20 px-3 py-2.5 text-sm text-white" />
+                  <TextInput value={notificationBody} onChangeText={setNotificationBody} placeholder="Write a message for all members…" placeholderTextColor="#a1a1aa" multiline maxLength={3000} className="min-h-20 rounded-xl border border-white/15 bg-black/20 px-3 py-2.5 text-sm text-white" />
+                  <TouchableOpacity disabled={!notificationTitle.trim() || !notificationBody.trim() || sendingNotification} onPress={sendNotification} className="items-center rounded-xl bg-amber-500 px-4 py-3 disabled:opacity-50">
+                    <Text className="text-xs font-bold text-slate-950">{sendingNotification ? 'Sending…' : 'Send to everyone'}</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+        </GlassCard>
 
         {/* Verse of the Day Card */}
         {verseOfDay && (
@@ -173,6 +298,12 @@ export function HomeScreen() {
             />
           </GlassCard>
 
+          <GlassCard title="Reading Journey" subtitle="Personal Bible plans, progress and reading streaks">
+            <PrimaryButton title="Open Reading Journey" onPress={() => navigation.navigate('ReadingJourney')} />
+          </GlassCard>
+          <GlassCard title="The Gathering" subtitle="Anonymous suggestions and community discussions">
+            <PrimaryButton title="Open The Gathering" onPress={() => navigation.navigate('TheGathering')} />
+          </GlassCard>
           <GlassCard title="Sunday School & Fellowship" subtitle="Class attendance, rosters & announcements">
             <PrimaryButton
               title="Open Community"

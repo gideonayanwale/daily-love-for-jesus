@@ -1,9 +1,10 @@
 import { useNavigate } from 'react-router';
+import DashboardNotifications from '@/components/DashboardNotifications';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import { canSeeAdminNavigation } from '@/components/adminRouteAccess';
 import { format } from 'date-fns';
-import { Loader2, Calendar, Bookmark, BookOpen, Music, CalendarHeart, Users, Settings, ShieldCheck, ArrowRight, Share2, Heart } from 'lucide-react';
+import { Loader2, Calendar, Bookmark, BookOpen, BookMarked, MessageSquare, Music, CalendarHeart, Users, Settings, ShieldCheck, ArrowRight, Share2, Heart } from 'lucide-react';
 
 function getRoleBadge(role?: string, isSuperAdmin = false) {
   if (isSuperAdmin) {
@@ -51,6 +52,8 @@ export default function Dashboard() {
     { label: 'Hymns', path: '/hymns', Icon: Music, color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400' },
     { label: 'Devotionals', path: '/devotionals', Icon: CalendarHeart, color: 'bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400' },
     { label: 'Community', path: '/community', Icon: Users, color: 'bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400' },
+    { label: 'The Gathering', path: '/gathering', Icon: MessageSquare, color: 'bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400' },
+    { label: 'Reading Journey', path: '/reading-journey', Icon: BookMarked, color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' },
     { label: 'Settings', path: '/settings', Icon: Settings, color: 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400' },
     ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
       ? [{ label: 'Admin Panel', path: '/admin/devotionals', Icon: ShieldCheck, color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400' }]
@@ -301,6 +304,8 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+      <DashboardNotifications />
 
       {/* ── Quick Links ──────────────────────────────────────────────────────── */}
       <div>

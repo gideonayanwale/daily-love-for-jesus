@@ -142,10 +142,38 @@ export const appRouter = t.router({
   media: t.router({
     uploadUrl: t.procedure
       .input(z.object({ fileName: z.string(), mimeType: z.string(), folder: z.string().optional() }))
-      .mutation(async () => ({ uploadUrl: '' as string, fields: {} as Record<string, string | number> })),
+      .mutation(async () => ({ uploadUrl: '' as string, fields: {} as Record<string, string | number | boolean> })),
     archiveToSupabase: t.procedure
       .input(z.object({ cloudinaryUrl: z.string(), fileName: z.string() }))
       .mutation(async () => ({ supabaseUrl: '' as string })),
+    listCloudinaryAssets: t.procedure
+      .input(z.object({
+        resourceType: z.enum(["image", "video", "raw"]).optional(),
+        mediaKind: z.enum(["all", "audio", "video"]).optional(),
+        prefix: z.string().optional(),
+        nextCursor: z.string().optional(),
+        maxResults: z.number().optional(),
+      }))
+      .query(async () => ({
+        assets: [] as Array<{
+          assetId: string | null;
+          publicId: string;
+          displayName: string;
+          resourceType: string;
+          format: string;
+          sizeBytes: number;
+          createdAt: string | null;
+          secureUrl: string | null;
+          folder: string | null;
+          tags: string[];
+          durationSeconds: number | null;
+          mediaKind: string;
+        }>,
+        nextCursor: null as string | null,
+        totalCount: null as number | null,
+        resourceType: "video",
+        mediaKind: "audio",
+      })),
   }),
   favorite: t.router({
     list: t.procedure.input(z.any()).query(async () => [] as any[]),
@@ -170,6 +198,41 @@ export const appRouter = t.router({
     remove: t.procedure
       .input(z.object({ groupId: z.number(), userId: z.string() }))
       .mutation(async () => ({ success: true })),
+  }),
+
+  notifications: t.router({
+    summary: t.procedure.query(async () => ({
+      items: [] as Array<{ id: number; title: string; body: string; category: string; isRead: boolean; createdAt: Date }>,
+      unreadCount: 0,
+      canSend: false,
+    })),
+    markRead: t.procedure.input(z.object({ id: z.number() })).mutation(async () => ({ success: true })),
+    sendBroadcast: t.procedure.input(z.object({
+      title: z.string(), body: z.string(),
+      category: z.enum(['announcement', 'reminder', 'system']).optional(),
+    })).mutation(async () => ({ success: true, recipientCount: 0, realtimeDelivered: false })),
+  }),
+  gathering: t.router({
+    eligibility: t.procedure.query(async () => ({ eligible: false, communityCount: 0, identityProtectionConfigured: false, canManageBoxes: false })),
+    boxes: t.procedure.query(async () => [] as any[]),
+    createBox: t.procedure.input(z.object({ title: z.string(), description: z.string().optional() })).mutation(async () => ({} as any)),
+    setBoxStatus: t.procedure.input(z.object({ boxId: z.string(), status: z.enum(['active','closed','archived']), reason: z.string().optional() })).mutation(async () => ({ success: true })),
+    threads: t.procedure.input(z.object({ boxId: z.string() })).query(async () => [] as any[]),
+    createThread: t.procedure.input(z.object({ boxId: z.string(), title: z.string(), body: z.string().optional(), attachments: z.array(z.any()).optional() })).mutation(async () => ({ id: '', title: '', status: 'open' })),
+    posts: t.procedure.input(z.object({ threadId: z.string() })).query(async () => [] as any[]),
+    createPost: t.procedure.input(z.object({ threadId: z.string(), parentPostId: z.string().optional(), body: z.string().optional(), attachments: z.array(z.any()).optional() })).mutation(async () => ({} as any)),
+    uploadSignature: t.procedure.input(z.object({ resourceType: z.enum(['image','video','raw']).optional() })).mutation(async () => ({ uploadUrl: '', publicId: '', resourceType: 'image', fields: {} as Record<string, string | number> })),
+    reportPost: t.procedure.input(z.object({ postId: z.string(), reason: z.string() })).mutation(async () => ({ success: true })),
+    moderate: t.procedure.input(z.object({ postId: z.string().optional(), threadId: z.string().optional(), action: z.enum(['hide','restore','lock_thread','unlock_thread']), reason: z.string() })).mutation(async () => ({ success: true, auditRecorded: true })),
+  }),
+  readingJourney: t.router({
+    catalog: t.procedure.query(async () => [] as any[]),
+    active: t.procedure.query(async () => null as any),
+    start: t.procedure.input(z.object({ planId: z.string() })).mutation(async () => ({} as any)),
+    pause: t.procedure.mutation(async () => ({ success: true })),
+    resume: t.procedure.mutation(async () => ({ success: true })),
+    completeChapter: t.procedure.input(z.object({ bookNumber: z.number(), chapter: z.number() })).mutation(async () => ({ success: true, alreadyCompleted: false })),
+    analytics: t.procedure.query(async () => ({} as any)),
   }),
   anonymousLog: t.router({
     list: t.procedure

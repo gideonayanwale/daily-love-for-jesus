@@ -8,6 +8,13 @@ export interface BibleTranslationInfo {
   fullName: string;
   language: string;
   isPopular?: boolean;
+  code?: string;
+  deliveryMode?: "local" | "external" | "provider";
+  externalUrl?: string | null;
+  license?: string | null;
+  publisher?: string | null;
+  publicationYear?: number | null;
+  attribution?: string | null;
 }
 
 export interface VerseResult {
@@ -45,6 +52,15 @@ export const POPULAR_TRANSLATIONS: BibleTranslationInfo[] = [
   { shortName: 'CUNPS', fullName: 'Chinese Union (Simplified) 简体', language: 'Chinese 中文', isPopular: true },
   { shortName: 'SYNOD', fullName: 'русский Синодальный Перевод', language: 'Russian русский', isPopular: true },
   { shortName: 'NAV', fullName: 'كتاب الحياة (Book of Life)', language: 'Arabic العربية', isPopular: true },
+  { shortName: 'BMYO', fullName: 'Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní (Biblica, 2017)', language: 'Yorùbá', isPopular: true, code: 'OYCB', deliveryMode: 'external', externalUrl: 'https://www.bible.com/bible/911/GEN.1.BMYO', license: 'CC BY-SA 4.0' },
+  { shortName: 'DaBible', fullName: 'Yoruba Bible (DaBible)', language: 'Yorùbá', isPopular: true, code: 'DABIBLE_YO', deliveryMode: 'provider', externalUrl: 'https://dabible.com' },
+  { shortName: 'YBCV', fullName: 'Bibeli Mimọ — Crowther Edition with Section Headings', language: 'Yorùbá', isPopular: true, code: 'YBCV', deliveryMode: 'external', externalUrl: 'https://www.bible.com/versions/2754-ybcv-bibeli-mim%E1%BB%8D' },
+  { shortName: 'YCE', fullName: 'Yoruba Bible (Bible Society of Nigeria, 2010)', language: 'Yorùbá', isPopular: true, code: 'YCE', deliveryMode: 'external', externalUrl: 'https://www.bible.com/versions/207-yce-yoruba-bible' },
+  { shortName: 'YOROLD', fullName: 'Old Yoruba Bible — Bibeli Memo (Crowther line)', language: 'Yorùbá', isPopular: true, code: 'YOROLD', deliveryMode: 'external', externalUrl: 'https://archive.org/download/YOROLD_DBS_HS/Yoruba-%281900%29-Bible-%28Bibeli-Memo%29.pdf', license: 'Public Domain' },
+  { shortName: 'YORBS', fullName: 'Yoruba 1960 Edition — BIBELI MIMỌ', language: 'Yorùbá', isPopular: false, code: 'YORBS', deliveryMode: 'external', externalUrl: 'https://arc.dbs.org/data/scripture/YORUBS/index.html' },
+  { shortName: 'YOR1969', fullName: 'Bibeli Mimo — United Bible Societies corrected 1969 edition', language: 'Yorùbá', isPopular: true, code: 'YOR1969', deliveryMode: 'external', externalUrl: 'https://www.churchofjesuschrist.org/study/manual/translations-and-downloads/languages/yoruba?lang=eng', license: 'Publisher terms not verified' },
+  { shortName: 'YOR1980', fullName: 'Bibeli Yoruba Atọ́ka — Yoruba Reference Bible (1980)', language: 'Yorùbá', isPopular: false, code: 'YOR1980', deliveryMode: 'external', externalUrl: 'https://arc.dbs.org/data/scripture/YORYBA/', license: 'Copyright KAYBAL Bible Mission; online access only' },
+  { shortName: 'BM2004', fullName: 'The Bible in Yoruba — Bibeli Mimọ (2004)', language: 'Yorùbá', isPopular: false, code: 'YORBSN', deliveryMode: 'external', externalUrl: 'https://arc.dbs.org/data/scripture/YORBSN/index.html', license: 'Reserved' },
 ];
 
 @Injectable()
@@ -66,17 +82,61 @@ export class BibleService {
       .trim();
   }
 
+  private async getYorubaCatalog(): Promise<BibleTranslationInfo[]> {
+    try {
+      const db = this.dbService.getContentDb();
+      const rows = await db
+        .select()
+        .from(schema.bibleTranslations)
+        .where(and(
+          eq(schema.bibleTranslations.languageCode, 'yor'),
+          eq(schema.bibleTranslations.isActive, true),
+        ))
+        .orderBy(schema.bibleTranslations.sortOrder);
+      return rows.map((row) => ({
+        code: row.code,
+        shortName: row.shortName,
+        fullName: row.fullName,
+        language: row.language,
+        isPopular: row.isPopular,
+        deliveryMode: row.deliveryMode as 'local' | 'external' | 'provider',
+        externalUrl: row.externalUrl,
+        license: row.license,
+        publisher: row.publisher,
+        publicationYear: row.publicationYear,
+        attribution: row.attribution,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  private mergeTranslations(
+    catalog: BibleTranslationInfo[],
+    providerTranslations: BibleTranslationInfo[],
+  ): BibleTranslationInfo[] {
+    const merged = new Map<string, BibleTranslationInfo>();
+    for (const item of providerTranslations) {
+      merged.set((item.code ?? item.shortName).toUpperCase(), item);
+    }
+    for (const item of catalog) {
+      merged.set((item.code ?? item.shortName).toUpperCase(), item);
+    }
+    return [...merged.values()];
+  }
+
   async getTranslations(): Promise<BibleTranslationInfo[]> {
     const now = Date.now();
+    const catalog = await this.getYorubaCatalog();
     if (this.translationsCache && now < this.translationsCacheExpiresAt) {
-      return this.translationsCache;
+      return this.mergeTranslations(catalog, this.translationsCache);
     }
 
     try {
       const res = await fetch('https://bolls.life/static/bolls/app/views/languages.json', {
         headers: { 'User-Agent': 'DailyLoveForJesus/1.0' },
       });
-      if (!res.ok) return POPULAR_TRANSLATIONS;
+      if (!res.ok) return this.mergeTranslations(catalog, POPULAR_TRANSLATIONS);
 
       const data = (await res.json()) as Array<{
         language: string;
@@ -85,24 +145,22 @@ export class BibleService {
 
       const results: BibleTranslationInfo[] = [];
       const popularSet = new Set(POPULAR_TRANSLATIONS.map((t) => t.shortName.toUpperCase()));
-
       for (const langGroup of data) {
         for (const t of langGroup.translations) {
-          const isPop = popularSet.has(t.short_name.toUpperCase());
           results.push({
             shortName: t.short_name,
             fullName: t.full_name,
             language: langGroup.language,
-            isPopular: isPop,
+            isPopular: popularSet.has(t.short_name.toUpperCase()),
           });
         }
       }
 
       this.translationsCache = results;
       this.translationsCacheExpiresAt = now + this.CACHE_TTL_MS;
-      return results;
+      return this.mergeTranslations(catalog, results);
     } catch {
-      return POPULAR_TRANSLATIONS;
+      return this.mergeTranslations(catalog, POPULAR_TRANSLATIONS);
     }
   }
 
@@ -155,34 +213,48 @@ export class BibleService {
   async getChapter(translation: string, bookNumber: number, chapter: number): Promise<VerseResult[]> {
     const normTranslation = (translation || 'KJV').toUpperCase();
 
-    // If KJV, check local DB first
-    if (normTranslation === 'KJV') {
-      try {
-        const db = this.dbService.getContentDb();
-        const rows = await db
-          .select()
-          .from(schema.bibleVerses)
-          .where(
-            and(
-              eq(schema.bibleVerses.bookNumber, bookNumber),
-              eq(schema.bibleVerses.chapter, chapter),
-            ),
-          )
-          .orderBy(schema.bibleVerses.verse);
-
-        if (rows && rows.length > 0) {
-          return rows.map((r: any) => ({
-            id: r.id,
-            bookNumber: r.bookNumber,
-            chapter: r.chapter,
-            verse: r.verse,
-            text: r.text,
-            translation: 'KJV',
-          }));
-        }
-      } catch {
-        // Fall back to HTTP fetch
+    // Read any locally seeded translation (KJV and licensed Yoruba editions).
+    try {
+      const db = this.dbService.getContentDb();
+      const rows = await db
+        .select()
+        .from(schema.bibleVerses)
+        .where(and(
+          eq(schema.bibleVerses.translation, normTranslation),
+          eq(schema.bibleVerses.bookNumber, bookNumber),
+          eq(schema.bibleVerses.chapter, chapter),
+        ))
+        .orderBy(schema.bibleVerses.verse);
+      if (rows.length > 0) {
+        return rows.map((row) => ({
+          id: row.id,
+          bookNumber: row.bookNumber,
+          chapter: row.chapter,
+          verse: row.verse,
+          text: row.text,
+          translation: normTranslation,
+        }));
       }
+
+      const catalog = await db
+        .select()
+        .from(schema.bibleTranslations)
+        .where(eq(schema.bibleTranslations.code, normTranslation))
+        .limit(1);
+      if (catalog[0]?.deliveryMode === 'local') {
+        throw new Error(`Translation ${normTranslation} is marked for local reading but has not been seeded yet.`);
+      }
+      if (catalog[0] && catalog[0].deliveryMode !== 'local') {
+        throw new Error(`Translation ${normTranslation} must be opened through its listed online/provider reader.`);
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('has not been seeded')) throw error;
+      if (error instanceof Error && error.message.includes('online/provider reader')) throw error;
+      // For KJV and provider translations, continue to the configured API fallback.
+    }
+
+    if (normTranslation === 'DABIBLE_YO') {
+      throw new Error('DaBible Yoruba content is fetched by the reader directly from its provider.');
     }
 
     const cacheKey = `${normTranslation}:${bookNumber}:${chapter}`;
@@ -252,27 +324,34 @@ export class BibleService {
   async search(translation: string, query: string): Promise<VerseResult[]> {
     const normTranslation = (translation || 'KJV').toUpperCase();
 
-    if (normTranslation === 'KJV') {
-      try {
-        const db = this.dbService.getContentDb();
-        const rows = await db
-          .select({
-            id: schema.bibleVerses.id,
-            bookNumber: schema.bibleVerses.bookNumber,
-            chapter: schema.bibleVerses.chapter,
-            verse: schema.bibleVerses.verse,
-            text: schema.bibleVerses.text,
-          })
-          .from(schema.bibleVerses)
-          .where(like(schema.bibleVerses.text, `%${query}%`))
-          .limit(50);
-
-        if (rows && rows.length > 0) {
-          return rows.map((r: any) => ({ ...r, translation: 'KJV' }));
-        }
-      } catch {
-        // Fall back
+    try {
+      const db = this.dbService.getContentDb();
+      const rows = await db
+        .select({
+          id: schema.bibleVerses.id,
+          bookNumber: schema.bibleVerses.bookNumber,
+          chapter: schema.bibleVerses.chapter,
+          verse: schema.bibleVerses.verse,
+          text: schema.bibleVerses.text,
+        })
+        .from(schema.bibleVerses)
+        .where(and(
+          eq(schema.bibleVerses.translation, normTranslation),
+          like(schema.bibleVerses.text, `%${query}%`),
+        ))
+        .limit(50);
+      if (rows.length > 0) {
+        return rows.map((row) => ({ ...row, translation: normTranslation }));
       }
+
+      const catalog = await db
+        .select()
+        .from(schema.bibleTranslations)
+        .where(eq(schema.bibleTranslations.code, normTranslation))
+        .limit(1);
+      if (catalog[0]) return [];
+    } catch {
+      // Fall back to the configured provider.
     }
 
     const url = `https://bolls.life/search/${normTranslation}/?search=${encodeURIComponent(query)}`;
@@ -299,10 +378,12 @@ export class BibleService {
 
   async getRandomVerse(translation: string = 'KJV'): Promise<VerseResult> {
     const db = this.dbService.getContentDb();
+    const normTranslation = (translation || 'KJV').toUpperCase();
     try {
       const rows = await db
         .select()
         .from(schema.bibleVerses)
+        .where(eq(schema.bibleVerses.translation, normTranslation))
         .orderBy(sql`RANDOM()`)
         .limit(1);
 
@@ -320,7 +401,7 @@ export class BibleService {
           verse: rows[0].verse,
           text: rows[0].text,
           bookName: books[0]?.name ?? 'Scripture',
-          translation: 'KJV',
+          translation: normTranslation,
         };
       }
     } catch {
