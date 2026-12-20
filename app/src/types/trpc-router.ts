@@ -199,6 +199,19 @@ export const appRouter = t.router({
       .input(z.object({ groupId: z.number(), userId: z.string() }))
       .mutation(async () => ({ success: true })),
   }),
+
+  notifications: t.router({
+    summary: t.procedure.query(async () => ({
+      items: [] as Array<{ id: number; title: string; body: string; category: string; isRead: boolean; createdAt: Date }>,
+      unreadCount: 0,
+      canSend: false,
+    })),
+    markRead: t.procedure.input(z.object({ id: z.number() })).mutation(async () => ({ success: true })),
+    sendBroadcast: t.procedure.input(z.object({
+      title: z.string(), body: z.string(),
+      category: z.enum(['announcement', 'reminder', 'system']).optional(),
+    })).mutation(async () => ({ success: true, recipientCount: 0, realtimeDelivered: false })),
+  }),
   gathering: t.router({
     eligibility: t.procedure.query(async () => ({ eligible: false, communityCount: 0, identityProtectionConfigured: false, canManageBoxes: false })),
     boxes: t.procedure.query(async () => [] as any[]),
