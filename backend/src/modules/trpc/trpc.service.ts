@@ -24,6 +24,7 @@ export class TrpcService {
   private readonly logger = new Logger(TrpcService.name);
   public appRouter: AppRouter;
   private supabaseAdmin: any;
+  private supabaseRealtimeAdmin: any;
   private warnedMissingVisitorSecret = false;
 
   constructor(
@@ -50,12 +51,14 @@ export class TrpcService {
       this.favoritesService,
       this.communityService,
       this.dbService,
+      (payload) => this.publishNotificationBroadcast(payload),
     );
 
     const url =
       this.configService?.get<string>('supabase.url') ||
       process.env.SUPABASE_URL ||
       process.env.VITE_SUPABASE_URL;
+    const serviceRoleKey = this.configService?.get<string>('supabase.serviceRoleKey') || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
     const key =
       this.configService?.get<string>('supabase.serviceRoleKey') ||
       this.configService?.get<string>('supabase.anonKey') ||
@@ -63,9 +66,26 @@ export class TrpcService {
       process.env.SUPABASE_ANON_KEY;
 
     if (url && key) {
-      this.supabaseAdmin = createClient(url, key, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
+      this.supabaseAdmin = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+    }
+    if (url && serviceRoleKey) {
+      this.supabaseRealtimeAdmin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+    }
+  }
+
+  async publishNotificationBroadcast(payload: { id: number; title: string; body: string; category: string; createdAt: string }): Promise<boolean> {
+    if (!this.supabaseRealtimeAdmin) {
+      this.logger.warn('Notification saved, but Realtime delivery is unavailable: SUPABASE_SERVICE_ROLE_KEY is not configured.');
+      return false;
+    }
+    const channel = this.supabaseRealtimeAdmin.channel('notifications:all', { config: { private: true } });
+    try {
+      return await channel.send({ type: 'broadcast', event: 'notification_created', payload }) === 'ok';
+    } catch (error) {
+      this.logger.warn(`Notification Realtime broadcast failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      return false;
+    } finally {
+      await this.supabaseRealtimeAdmin.removeChannel(channel).catch(() => undefined);
     }
   }
 

@@ -29,6 +29,28 @@ export class MobileFeaturesController {
     return (this.trpcService.appRouter as any).createCaller(context);
   }
 
+
+  @Get('notifications')
+  async notificationSummary(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return (await this.caller(req, res)).notifications.summary();
+  }
+
+  @Post('notifications/:id/read')
+  async markNotificationRead(@Param('id') id: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return (await this.caller(req, res)).notifications.markRead({ id: Number(id) });
+  }
+
+  @Post('notifications/broadcast')
+  async sendNotificationBroadcast(
+    @Body() body: { title: string; body: string; category?: 'announcement' | 'reminder' | 'system' },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return (await this.caller(req, res)).notifications.sendBroadcast({
+      title: body.title, body: body.body, category: body.category ?? 'announcement',
+    });
+  }
+
   @Get('gathering/eligibility')
   @ApiOperation({ summary: 'Check membership eligibility for The Gathering' })
   async gatheringEligibility(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
