@@ -292,7 +292,6 @@ export function BibleScreen() {
             <Text className="text-xs font-semibold text-white">Audio</Text>
           </TouchableOpacity>
         </View>
-      </View>
 
         {/* DaBible Yoruba audio: remote streaming or a real file in app-private storage */}
         {showYorubaBar && (
