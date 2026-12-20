@@ -3,6 +3,7 @@ import { groupMembers, communityMembers, groups, users, type User } from "@db/sc
 import { eq, and } from "drizzle-orm";
 import { authenticateSupabaseRequest } from "../context";
 import { isConfiguredSuperAdmin } from "./super-admin-identity";
+import { canManageCommunity } from "./community-role-authorization";
 
 function hasElevatedPlatformRole(user: Pick<User, "id" | "email" | "role"> | undefined): boolean {
   if (!user) return false;
@@ -108,7 +109,7 @@ export async function assertCommunityAdmin(userId: string, communityId: string) 
     ),
   });
 
-  if (!membership || !["COMMUNITY_OWNER", "COMMUNITY_ADMIN"].includes(membership.role)) {
+  if (!canManageCommunity(membership)) {
     throw new AuthorizationError(
       `Access denied: Administrator privileges required for community ${communityId}`,
       403
