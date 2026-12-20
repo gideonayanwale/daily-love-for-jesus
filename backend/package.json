@@ -17,7 +17,7 @@
     "test": "npm run test:types && npm run test:unit",
     "db:seed": "tsx src/database/seed.ts",
     "test:types": "tsc --project tsconfig.json --noEmit",
-    "test:unit": "tsx --tsconfig tsconfig.json --test src/modules/trpc/trpc.service.test.ts src/common/guards/roles.guard.test.ts src/modules/community/community.service.test.ts",
+    "test:unit": "tsx --tsconfig tsconfig.json --test src/modules/trpc/trpc.service.test.ts src/common/guards/roles.guard.test.ts src/common/guards/super-admin-identity.test.ts src/modules/community/community.service.test.ts",
     "db:seed:yoruba": "tsx src/database/seed-yoruba-bibles.ts"
   },
   "dependencies": {
