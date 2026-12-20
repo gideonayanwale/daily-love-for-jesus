@@ -12,7 +12,7 @@ export const teacherAssignmentRouter = createRouter({
   listGroups: authedQuery.query(async ({ ctx }) => {
     const db = await getDb();
     const isPlatformAdmin = ctx.isSuperAdmin === true || ctx.user.role === 'elevated_admin';
-    let managedCommunityIds: number[] | undefined;
+    let managedCommunityIds: string[] | undefined;
 
     if (!isPlatformAdmin) {
       const managedCommunities = await db
