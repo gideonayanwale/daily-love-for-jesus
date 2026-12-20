@@ -84,9 +84,10 @@ describe("authenticated profile provisioning", () => {
     expect(upsertUserMock).not.toHaveBeenCalled();
   });
 
-  it("derives Super Admin status only from the verified Supabase subject and server env", async () => {
+  it("derives Super Admin status only from the verified Supabase UUID and email pair", async () => {
     const profile = makeProfile("user");
     vi.stubEnv("ADMIN_USER_ID", profile.id);
+    vi.stubEnv("ADMIN_EMAIL", profile.email);
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,
@@ -98,6 +99,22 @@ describe("authenticated profile provisioning", () => {
 
     expect(context.isSuperAdmin).toBe(true);
     expect(context.user?.role).toBe("user");
+  });
+
+  it("rejects Super Admin when the verified email does not match the configured account", async () => {
+    const profile = makeProfile("user");
+    vi.stubEnv("ADMIN_USER_ID", profile.id);
+    vi.stubEnv("ADMIN_EMAIL", "different@example.test");
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: { role: "superadmin", isSuperAdmin: true },
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+
+    const context = await makeContext("Bearer valid-access-token");
+
+    expect(context.isSuperAdmin).toBe(false);
   });
 
   it("does not grant Super Admin from profile or user metadata without ADMIN_USER_ID", async () => {
