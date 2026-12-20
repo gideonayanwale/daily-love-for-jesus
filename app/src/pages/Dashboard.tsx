@@ -5,7 +5,7 @@ import { canSeeAdminNavigation } from '@/components/adminRouteAccess';
 import { format } from 'date-fns';
 import { Loader2, Calendar, Bookmark, BookOpen, Music, CalendarHeart, Users, Settings, ShieldCheck, GraduationCap, ArrowRight, Share2, Heart } from 'lucide-react';
 
-function getRoleBadge(role?: string, isSuperAdmin = false) {
+function getRoleBadge(role?: string, isSuperAdmin = false, communityRole?: string) {
   if (isSuperAdmin) {
     return { label: 'Super Administrator', className: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300' };
   }
@@ -17,6 +17,12 @@ function getRoleBadge(role?: string, isSuperAdmin = false) {
   }
   if (role === 'elevated_admin') {
     return { label: 'Elevated Admin', className: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300' };
+  }
+  if (communityRole === 'COMMUNITY_OWNER') {
+    return { label: 'Community Owner', className: 'bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300' };
+  }
+  if (communityRole === 'COMMUNITY_ADMIN') {
+    return { label: 'Community Admin', className: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300' };
   }
   if (role === 'user') {
     return { label: 'member', className: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' };
@@ -32,7 +38,12 @@ export default function Dashboard() {
   const { data: devotional, isLoading: devLoading } = trpc.devotional.today.useQuery();
 
   const { data: myCommunities } = trpc.community.myCommunities.useQuery(undefined, { enabled: !!user });
-  const canManageSundaySchool = isSuperAdmin || user?.role === 'elevated_admin' || Boolean(myCommunities?.some((community) => ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(community.role)));
+  const communityRole = myCommunities?.some((community) => community.role === 'COMMUNITY_OWNER')
+    ? 'COMMUNITY_OWNER'
+    : myCommunities?.some((community) => community.role === 'COMMUNITY_ADMIN')
+      ? 'COMMUNITY_ADMIN'
+      : undefined;
+  const canManageSundaySchool = isSuperAdmin || user?.role === 'elevated_admin' || Boolean(communityRole);
 
   const { data: favorites } = trpc.favorite.list.useQuery(
     { userId: user?.id ?? '' },
@@ -47,7 +58,7 @@ export default function Dashboard() {
     );
   }
 
-  const roleBadge = getRoleBadge(user?.role, isSuperAdmin);
+  const roleBadge = getRoleBadge(user?.role, isSuperAdmin, communityRole);
 
   const quickLinks = [
     { label: 'Bible', path: '/bible', Icon: BookOpen, color: 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400' },
