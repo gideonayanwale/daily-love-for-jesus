@@ -1,15 +1,33 @@
-import { createRouter, elevatedAdminQuery } from './middleware';
+import { createRouter, authedQuery } from './middleware';
 import { getDb } from './queries/connection';
 import { groups, communities, groupMembers, users } from '@db/schema';
 import { eq, and, notInArray, inArray, asc } from 'drizzle-orm';
 import { z } from 'zod';
 import { communityMembers, auditLogs } from '@db/schema';
 import { TRPCError } from '@trpc/server';
+import { assertCommunityAdmin } from './lib/rbac';
 
 export const teacherAssignmentRouter = createRouter({
   // ── List all active groups with their current teacher ──────────────────────
-  listGroups: elevatedAdminQuery.query(async () => {
+  listGroups: authedQuery.query(async ({ ctx }) => {
     const db = await getDb();
+    const isPlatformAdmin = ctx.isSuperAdmin === true || ctx.user.role === 'elevated_admin';
+    let managedCommunityIds: number[] | undefined;
+
+    if (!isPlatformAdmin) {
+      const managedCommunities = await db
+        .select({ communityId: communityMembers.communityId })
+        .from(communityMembers)
+        .where(and(
+          eq(communityMembers.userId, ctx.user.id),
+          eq(communityMembers.status, 'active'),
+          inArray(communityMembers.role, ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN']),
+        ));
+      managedCommunityIds = Array.from(new Set(managedCommunities.map((row) => row.communityId)));
+      if (managedCommunityIds.length === 0) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'You do not manage a community.' });
+      }
+    }
 
     const rows = await db
       .select({
@@ -41,7 +59,11 @@ export const teacherAssignmentRouter = createRouter({
         )
       )
       .leftJoin(users, eq(groupMembers.userId, users.id))
-      .where(eq(groups.status, 'active'));
+      .where(
+        managedCommunityIds
+          ? and(eq(groups.status, 'active'), inArray(groups.communityId, managedCommunityIds))
+          : eq(groups.status, 'active'),
+      );
 
     const grouped = new Map<number, {
       groupId: number;
@@ -72,9 +94,9 @@ export const teacherAssignmentRouter = createRouter({
   }),
 
   // ── List users eligible to be assigned as teacher for a group ─────────────
-  listEligibleUsers: elevatedAdminQuery
+  listEligibleUsers: authedQuery
     .input(z.object({ groupId: z.number().int().positive() }))
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       const db = await getDb();
 
       const group = await db.query.groups.findFirst({
@@ -84,6 +106,7 @@ export const teacherAssignmentRouter = createRouter({
       if (!group || group.status !== 'active') {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Active group not found' });
       }
+      await assertCommunityAdmin(ctx.user.id, group.communityId);
 
       // Get existing active teacher userIds for this group
       const existingTeachers = await db
@@ -134,7 +157,7 @@ export const teacherAssignmentRouter = createRouter({
     }),
 
   // ── Assign a user as teacher of a group ───────────────────────────────────
-  assign: elevatedAdminQuery
+  assign: authedQuery
     .input(z.object({
       groupId: z.number().int().positive(),
       userId: z.string().uuid(),
@@ -145,6 +168,7 @@ export const teacherAssignmentRouter = createRouter({
 
       const group = await db.query.groups.findFirst({ where: eq(groups.id, input.groupId) });
       if (!group || group.status !== 'active') throw new TRPCError({ code: 'NOT_FOUND', message: 'Active group not found' });
+      await assertCommunityAdmin(ctx.user.id, group.communityId);
       const eligible = await db.query.communityMembers.findFirst({
         where: and(
           eq(communityMembers.communityId, group.communityId),
@@ -206,10 +230,16 @@ export const teacherAssignmentRouter = createRouter({
     }),
 
   // ── Remove teacher role from a group member ───────────────────────────────
-  remove: elevatedAdminQuery
+  remove: authedQuery
     .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const db = await getDb();
+      const group = await db.query.groups.findFirst({ where: eq(groups.id, input.groupId) });
+      if (!group || group.status !== 'active') {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Active group not found' });
+      }
+      await assertCommunityAdmin(ctx.user.id, group.communityId);
+
       const existing = await db.query.groupMembers.findFirst({
         where: and(eq(groupMembers.groupId, input.groupId), eq(groupMembers.userId, input.userId)),
       });
@@ -249,6 +279,7 @@ export const teacherAssignmentRouter = createRouter({
 
       await db.insert(auditLogs).values({
         actorId: ctx.user.id,
+        communityId: group.communityId,
         groupId: input.groupId,
         action: 'remove_group_teacher_role',
         resourceType: 'group_member',
