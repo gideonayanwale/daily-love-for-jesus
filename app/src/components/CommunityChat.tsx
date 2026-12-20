@@ -263,9 +263,10 @@ export function CommunityChat({
     const shouldEncrypt = activeChannel === 'community' || activeChannel === 'group';
     const encKey = communityId || (groupId ? String(groupId) : 'community-default-key');
     const textToSend = inputText.trim();
+    let finalContent = textToSend;
 
     try {
-      const finalContent = shouldEncrypt
+      finalContent = shouldEncrypt
         ? await encryptMessage(textToSend || '[Media Attachment]', encKey)
         : textToSend;
 
@@ -302,7 +303,7 @@ export function CommunityChat({
           communityId: activeChannel === 'community' ? communityId : undefined,
           groupId: activeChannel === 'group' ? groupId : undefined,
           receiverId: activeChannel === 'dm' ? activeDmUser?.id : undefined,
-          content: textToSend,
+          content: finalContent,
           mediaUrl: mediaUrl || undefined,
           isAnnouncement,
           isEncrypted: shouldEncrypt,
@@ -315,7 +316,7 @@ export function CommunityChat({
           groupId: activeChannel === 'group' ? groupId : undefined,
           receiverId: activeChannel === 'dm' ? activeDmUser?.id : undefined,
           senderId: currentUserId || 'me',
-          content: textToSend,
+          content: finalContent,
           mediaUrl: mediaUrl || undefined,
           isEncrypted: shouldEncrypt,
           isPinned: false,
@@ -1053,9 +1054,12 @@ export function CommunityChat({
                 )}
 
                 {(activeChannel === 'group' || activeChannel === 'community') && (
-                  <span className="text-[10px] text-emerald-600 font-medium ml-auto flex items-center gap-1">
+                  <span
+                    className="text-[10px] text-amber-700 dark:text-amber-300 font-medium ml-auto flex items-center gap-1"
+                    title="Text uses AES-GCM, but channel keys are currently derived from public IDs and attachments are not yet encrypted. Do not treat this chat as fully end-to-end encrypted."
+                  >
                     <Lock className="w-2.5 h-2.5" />
-                    <span>E2EE Active</span>
+                    <span>Encryption setup incomplete</span>
                   </span>
                 )}
               </div>
