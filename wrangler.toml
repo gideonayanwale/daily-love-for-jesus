@@ -13,9 +13,6 @@ directory = "./app/dist/public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 
-# Cloudflare Pages build directory compatibility
-pages_build_output_dir = "app/dist/public"
-
 # Default non-secret environment variables
 [vars]
 NODE_ENV = "production"
