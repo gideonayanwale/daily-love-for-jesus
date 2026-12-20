@@ -10,7 +10,7 @@ export default function TeacherAssignmentAdmin() {
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [selectedRole, setSelectedRole] = useState<'teacher' | 'assistant_teacher'>('teacher');
 
-  const { data: groupsData, isLoading: groupsLoading } =
+  const { data: groupsData, isLoading: groupsLoading, error: groupsError } =
     trpc.teacherAssignment.listGroups.useQuery();
 
   const { data: eligibleData, isLoading: eligibleLoading } =
@@ -54,11 +54,15 @@ export default function TeacherAssignmentAdmin() {
         Assign or remove Sunday School teachers for each active group.
       </p>
 
-      {groups.length === 0 && (
+      {groupsError ? (
+        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/20 p-4 text-sm text-rose-700 dark:text-rose-300" role="alert">
+          You do not have permission to manage Sunday School teachers in this community. An active Community Owner, Community Admin, Elevated Admin, or Super Admin account is required.
+        </div>
+      ) : groups.length === 0 ? (
         <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
-          No active groups found.
+          No active groups are available in the communities you manage.
         </p>
-      )}
+      ) : null}
 
       {groups.map((group) => {
         const isExpanded = selectedGroupId === group.groupId;
