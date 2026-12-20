@@ -3,7 +3,7 @@ import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import { canSeeAdminNavigation } from '@/components/adminRouteAccess';
 import { format } from 'date-fns';
-import { Loader2, Calendar, Bookmark, BookOpen, Music, CalendarHeart, Users, Settings, ShieldCheck, ArrowRight, Share2, Heart } from 'lucide-react';
+import { Loader2, Calendar, Bookmark, BookOpen, Music, CalendarHeart, Users, Settings, ShieldCheck, GraduationCap, ArrowRight, Share2, Heart } from 'lucide-react';
 
 function getRoleBadge(role?: string, isSuperAdmin = false) {
   if (isSuperAdmin) {
@@ -31,6 +31,9 @@ export default function Dashboard() {
 
   const { data: devotional, isLoading: devLoading } = trpc.devotional.today.useQuery();
 
+  const { data: myCommunities } = trpc.community.myCommunities.useQuery(undefined, { enabled: !!user });
+  const canManageSundaySchool = isSuperAdmin || user?.role === 'elevated_admin' || Boolean(myCommunities?.some((community) => ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(community.role)));
+
   const { data: favorites } = trpc.favorite.list.useQuery(
     { userId: user?.id ?? '' },
     { enabled: !!user }
@@ -53,7 +56,13 @@ export default function Dashboard() {
     { label: 'Community', path: '/community', Icon: Users, color: 'bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400' },
     { label: 'Settings', path: '/settings', Icon: Settings, color: 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400' },
     ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
-      ? [{ label: 'Admin Panel', path: '/admin/devotionals', Icon: ShieldCheck, color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400' }]
+      ? [
+          { label: 'Admin Panel', path: '/admin/devotionals', Icon: ShieldCheck, color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400' },
+          { label: 'Role Management', path: '/admin/roles', Icon: ShieldCheck, color: 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400' },
+        ]
+      : []),
+    ...(canManageSundaySchool
+      ? [{ label: 'Sunday School', path: '/admin/teachers', Icon: GraduationCap, color: 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400' }]
       : []),
   ];
 
