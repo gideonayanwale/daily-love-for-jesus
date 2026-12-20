@@ -2,12 +2,11 @@ import { getDb, getSupabaseDb } from "../queries/connection";
 import { groupMembers, communityMembers, groups, users, type User } from "@db/schema";
 import { eq, and } from "drizzle-orm";
 import { authenticateSupabaseRequest } from "../context";
+import { isConfiguredSuperAdmin } from "./super-admin-identity";
 
-function isConfiguredSuperAdmin(userId: string): boolean {
-  return Boolean(process.env.ADMIN_USER_ID && userId === process.env.ADMIN_USER_ID);
-}
-function hasElevatedPlatformRole(userId: string, role: string | undefined): boolean {
-  return isConfiguredSuperAdmin(userId) || role === "elevated_admin";
+function hasElevatedPlatformRole(user: Pick<User, "id" | "email" | "role"> | undefined): boolean {
+  if (!user) return false;
+  return isConfiguredSuperAdmin({ id: user.id, email: user.email }) || user.role === "elevated_admin";
 }
 
 export type GroupRole = "teacher" | "assistant_teacher" | "student" | "moderator";
@@ -97,7 +96,7 @@ export async function assertCommunityAdmin(userId: string, communityId: string) 
   const userRecord = await accountDb.query.users.findFirst({
     where: eq(users.id, userId),
   });
-  if (hasElevatedPlatformRole(userId, userRecord?.role)) {
+  if (hasElevatedPlatformRole(userRecord)) {
     return { role: "COMMUNITY_ADMIN" as CommunityRole, status: "active" };
   }
 
@@ -129,7 +128,7 @@ export async function assertCanAssignTeacher(requestingUserId: string): Promise<
   const userRecord = await accountDb.query.users.findFirst({
     where: eq(users.id, requestingUserId),
   });
-  if (!hasElevatedPlatformRole(requestingUserId, userRecord?.role)) {
+  if (!hasElevatedPlatformRole(userRecord)) {
     throw new AuthorizationError('Only admins or elevated admins can assign Sunday School teachers', 403);
   }
 }
@@ -155,7 +154,7 @@ export async function assertCanManageGroup(requestingUserId: string, groupId: nu
   const userRecord = await accountDb.query.users.findFirst({
     where: eq(users.id, requestingUserId),
   });
-  if (hasElevatedPlatformRole(requestingUserId, userRecord?.role)) {
+  if (hasElevatedPlatformRole(userRecord)) {
     return;
   }
 
