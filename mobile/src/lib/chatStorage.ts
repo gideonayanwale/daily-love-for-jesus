@@ -80,7 +80,8 @@ export async function saveMobileLocalChatMessages(
       (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
     );
 
-    await AsyncStorage.setItem(`${STORAGE_PREFIX}${channelKey}`, JSON.stringify(merged));
+    const encryptedOnly = merged.map(({ decryptedContent: _plain, ...message }) => message);
+    await AsyncStorage.setItem(`${STORAGE_PREFIX}${channelKey}`, JSON.stringify(encryptedOnly));
   } catch (err) {
     console.warn('[mobileChatStorage] Failed to persist messages:', err);
   }

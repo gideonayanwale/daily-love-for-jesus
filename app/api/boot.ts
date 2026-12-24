@@ -10,6 +10,7 @@ import { telegramMessages, auditLogs } from "@db/schema";
 import { sql } from "drizzle-orm";
 import * as cookie from "cookie";
 import { communityRestRouter } from "./routes/community";
+import { chatRestRouter } from "./routes/chat";
 import { syncRouter } from "./syncRouter";
 import { env } from "./lib/env";
 import { insertTelegramMessage } from "./queries/telegram";
@@ -254,6 +255,7 @@ app.post("/api/telegram/webhook", async (c) => {
 });
 
 app.route("/api", communityRestRouter);
+app.route("/api", chatRestRouter);
 app.route("/api/sync", syncRouter);
 
 app.use("/api/trpc/*", async (c) => {
