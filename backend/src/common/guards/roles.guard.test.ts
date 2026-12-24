@@ -22,7 +22,13 @@ test('RolesGuard rejects database admin and superadmin profile strings', async (
 
 test('RolesGuard grants global admin access only to verified server identity', async () => {
   assert.equal(await activate('user', ['admin'], true), true);
+  assert.equal(await activate('user', ['elevated_admin'], true), true);
   await assert.rejects(() => activate('user', ['admin'], false));
+  await assert.rejects(() => activate('user', ['elevated_admin'], false));
+});
+
+test('Super Admin does not bypass unrelated group role requirements', async () => {
+  await assert.rejects(() => activate('user', ['teacher'], true));
 });
 
 test('RolesGuard allows Elevated Admin only on explicitly elevated routes', async () => {

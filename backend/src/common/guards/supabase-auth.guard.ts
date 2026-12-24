@@ -15,6 +15,7 @@ import { createClient } from '@supabase/supabase-js';
 import * as cookie from 'cookie';
 import * as schema from '@db/schema';
 import { eq } from 'drizzle-orm';
+import { isConfiguredSuperAdmin } from './super-admin-identity';
 
 @Injectable()
 export class SupabaseAuthGuard implements CanActivate {
@@ -86,8 +87,13 @@ export class SupabaseAuthGuard implements CanActivate {
       }
 
       const authUser = data.user;
-      const configuredSuperAdminId = this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
-      request.isSuperAdmin = Boolean(configuredSuperAdminId && authUser.id === configuredSuperAdminId);
+      request.isSuperAdmin = isConfiguredSuperAdmin(
+        { id: authUser.id, email: authUser.email },
+        {
+          userId: this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
+          email: this.configService?.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
+        },
+      );
       const insertData = {
         id: authUser.id,
         email: authUser.email ?? null,

@@ -19,6 +19,9 @@ This comprehensive reference document lists all environment variables, API keys,
 | `TELEGRAM_BOT_TOKEN` | Optional | **SECRET** (Server) | Telegram bot token for devotional sync | [@BotFather on Telegram](#5-telegram-integration-optional) |
 | `TELEGRAM_CHANNEL_ID` | Required for Telegram ingestion | Server | Exact Telegram channel ID (preferred) or @username | Channel info / Forward message |
 | `TELEGRAM_WEBHOOK_SECRET` | Required in production for webhook ingestion | **SECRET** (Server) | Telegram webhook secret token checked before parsing updates | Generate a random 32-character URL-safe secret |
+| `CLOUDINARY_CLOUD_NAME` | Required for Cloudinary media | Server config | Cloudinary cloud identifier; not a credential | Cloudinary Console → Product Environment |
+| `CLOUDINARY_API_KEY` | Required for signed uploads | **SECRET** (Server) | Cloudinary API key used to sign uploads | Cloudinary Console → Settings → API Keys |
+| `CLOUDINARY_API_SECRET` / `CLOUDINARY_URL` | Required for signed uploads | **SECRET** (Server) | API secret or full credential URL; never expose in browser/mobile bundles | Cloudinary Console → Settings → API Keys |
 | `API_BIBLE_KEY` | Optional | **SECRET** (Server) | American Bible Society API Key | [scripture.api.bible](#6-bible-api-integration-optional) |
 
 ---
@@ -78,8 +81,8 @@ Neon provides ultra-fast cold starts and autoscaling serverless Postgres instanc
   ```bash
   openssl rand -hex 32
   ```
-- `ADMIN_USER_ID`: Required server-only Supabase Auth user UUID for the sole Super Admin. Authorization compares the verified JWT subject to this value; never expose it to client bundles.
-- `ADMIN_EMAIL`: Not used for authorization. Email matching never grants an application role.
+- `ADMIN_USER_ID`: Required server-only Supabase Auth user UUID for the sole Super Admin. The verified Supabase Auth subject must match this exact value; never expose it to client bundles.
+- `ADMIN_EMAIL`: Required server-only consistency pin. The verified Supabase Auth email must also match this address (case-insensitively). Email alone never grants a role.
 
 ---
 
@@ -107,7 +110,38 @@ If you wish to use the official American Bible Society collection:
 
 ---
 
-## 7. Configuring in Vercel
+## 7. Deployment provider responsibilities
+
+- **Vercel is the canonical full-stack deployment.** Keep the repository-root `vercel.json` as the source of truth: it defines the frontend and backend services. Do not replace it with `app/vercel.json`, which is only for deploying the Vite app directory on its own.
+- **Netlify is a secondary deployment target.** Its base directory is `app`; use `app/netlify.toml` for the Vite build and Hono function routing. Set server-only credentials in Netlify site environment variables, not in the Vite client bundle.
+- **Cloudflare is a separate Worker target, not currently the public app host.** The root `wrangler.toml` is the canonical deployment config; build `app/dist/public` before deploying so the `ASSETS` binding is populated. Both Wrangler configs use the same compatibility date and explicitly enable `nodejs_compat_populate_process_env` because the Hono API reads configuration through `process.env`. The connected Worker currently serves a `Hello world` placeholder, so do not route production traffic to it until the repository Worker has been built, deployed as a separate preview, and smoke-tested. Cloudflare deployment credentials (`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`) are CI/deployment credentials, not browser variables; keep them in the deployment environment only.
+- **Cloudinary stores media bytes.** Clients should upload directly to Cloudinary using short-lived server-signed upload parameters. Keep API secrets in server environments only; store only Cloudinary asset metadata and IDs in the application database.
+
+## 7.1 Provider environment matrix
+
+Keep these values consistent across the deployments that serve the application:
+
+| Variable | Vercel | Netlify | Cloudflare Worker |
+| :--- | :--- | :--- | :--- |
+| `ADMIN_USER_ID` | Server environment variable | Server environment variable | Worker secret |
+| `CLOUDINARY_CLOUD_NAME` | Server environment variable | Server environment variable | Worker variable/secret |
+| `CLOUDINARY_API_KEY` | Server-only secret | Server-only secret | Worker secret |
+| `CLOUDINARY_API_SECRET` | Server-only secret | Server-only secret | Worker secret |
+| `CLOUDINARY_URL` | Optional server-only alternative | Optional server-only alternative | Optional Worker secret |
+
+Do not create `VITE_ADMIN_USER_ID`, `VITE_ADMIN_EMAIL`, `VITE_CLOUDINARY_API_KEY`, or `VITE_CLOUDINARY_API_SECRET`. Browser bundles must never receive the Super Admin identity settings or Cloudinary API secret.
+
+**Super Admin setup:** set `ADMIN_USER_ID` to the account's exact Supabase Auth **User UID** and `ADMIN_EMAIL` to the same account's Supabase Auth email in every server deployment. The verified Supabase Auth identity must match both values. A matching email alone never grants access. If either setting is missing or does not match, the account is treated as an ordinary user and cannot appoint Elevated Admins.
+
+**Cloudinary setup:** copy the Cloud Name, API Key, and API Secret from Cloudinary Console → Settings → API Keys. The API Key and API Secret are required by the server to sign direct uploads. The ChatGPT Cloudinary connection can inspect/manage assets, but it does not automatically inject these credentials into Vercel, Netlify, or Cloudflare.
+
+**Netlify access:** if the Netlify environment-variable API denies writes, add these values through Site configuration → Environment variables, then trigger a new deploy. The current connected Netlify integration denied environment-variable updates, so this part requires your dashboard action.
+
+**Cloudflare deployment:** the connected Worker currently serves a placeholder rather than this repository's application. Do not point production traffic at it. Connect the GitHub repository to Workers Builds or deploy the repository's root `wrangler.toml` from a controlled build after the required Worker secrets are configured.
+
+---
+
+## 8. Configuring in Vercel
 
 When deploying on Vercel:
 1. Go to your project on the [Vercel Dashboard](https://vercel.com/dashboard).
@@ -121,4 +155,7 @@ When deploying on Vercel:
    - `DATABASE_URL`
    - `NEON_DATABASE_URL`
    - `APP_SECRET`
+   - `ADMIN_USER_ID`
+   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `TELEGRAM_WEBHOOK_SECRET` when Telegram ingestion is enabled
+   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` (or `CLOUDINARY_URL`) when signed Cloudinary uploads are enabled
 4. Trigger a **Redeploy** (or push a commit to `main`).

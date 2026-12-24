@@ -66,7 +66,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 export default function Community() {
   const navigate = useNavigate()
-  const { isAuthenticated, isLoading: authLoading } = useAuth()
+  const { user, isSuperAdmin, isAuthenticated, isLoading: authLoading } = useAuth()
   const [inviteCode, setInviteCode] = useState('')
   const [userWhatsApp, setUserWhatsApp] = useState(() => {
     try {
@@ -758,11 +758,12 @@ export default function Community() {
           {teacherTab === 'chat' && (
             <section className="space-y-4">
               <CommunityChat
+                key={`community-chat-${groupDetails.group.communityId}-${activeGroupId}`}
                 communityId={String(groupDetails.group.communityId)}
                 groupId={activeGroupId}
                 groupName={groupDetails.group.name}
                 isGroupAdmin={isTeacher}
-                currentUserRole={isTeacher ? 'admin' : 'user'}
+                currentUserRole={isSuperAdmin ? 'superadmin' : user?.role === 'elevated_admin' ? 'elevated_admin' : isTeacher ? 'admin' : 'user'}
               />
             </section>
           )}

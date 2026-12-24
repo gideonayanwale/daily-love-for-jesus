@@ -8,8 +8,9 @@ export default function TeacherAssignmentAdmin() {
   const utils = trpc.useUtils();
   const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string>('');
+  const [selectedRole, setSelectedRole] = useState<'teacher' | 'assistant_teacher'>('teacher');
 
-  const { data: groupsData, isLoading: groupsLoading } =
+  const { data: groupsData, isLoading: groupsLoading, error: groupsError } =
     trpc.teacherAssignment.listGroups.useQuery();
 
   const { data: eligibleData, isLoading: eligibleLoading } =
@@ -20,17 +21,18 @@ export default function TeacherAssignmentAdmin() {
 
   const assignMutation = trpc.teacherAssignment.assign.useMutation({
     onSuccess: () => {
-      toast.success('Teacher assigned successfully!');
+      toast.success('Sunday School role assigned successfully!');
       utils.teacherAssignment.listGroups.invalidate();
       setSelectedGroupId(null);
       setSelectedUserId('');
+      setSelectedRole('teacher');
     },
     onError: (err) => toast.error(err.message),
   });
 
   const removeMutation = trpc.teacherAssignment.remove.useMutation({
     onSuccess: () => {
-      toast.success('Teacher removed successfully!');
+      toast.success('Sunday School administrator role removed.');
       utils.teacherAssignment.listGroups.invalidate();
     },
     onError: (err) => toast.error(err.message),
@@ -52,11 +54,15 @@ export default function TeacherAssignmentAdmin() {
         Assign or remove Sunday School teachers for each active group.
       </p>
 
-      {groups.length === 0 && (
+      {groupsError ? (
+        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/20 p-4 text-sm text-rose-700 dark:text-rose-300" role="alert">
+          You do not have permission to manage Sunday School teachers in this community. An active Community Owner, Community Admin, Elevated Admin, or Super Admin account is required.
+        </div>
+      ) : groups.length === 0 ? (
         <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
-          No active groups found.
+          No active groups are available in the communities you manage.
         </p>
-      )}
+      ) : null}
 
       {groups.map((group) => {
         const isExpanded = selectedGroupId === group.groupId;
@@ -80,24 +86,25 @@ export default function TeacherAssignmentAdmin() {
                   </p>
                 ) : (
                   <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5 italic">
-                    No teacher assigned
+                    No lead teacher assigned
                   </p>
                 )}
+                {(group.assistantTeachers ?? []).map((assistant) => (
+                  <p key={assistant.userId} className="text-xs text-sky-600 mt-0.5">
+                    Assistant: {assistant.name || assistant.email}
+                  </p>
+                ))}
               </div>
 
               <div className="flex items-center gap-2 flex-shrink-0">
-                {group.currentTeacher && (
+                {[...(group.currentTeacher ? [group.currentTeacher] : []), ...(group.assistantTeachers ?? [])].map((teacher) => (
                   <Button
+                    key={teacher.userId}
                     size="sm"
                     variant="outline"
-                    onClick={() =>
-                      removeMutation.mutate({
-                        groupId: group.groupId,
-                        userId: group.currentTeacher!.userId,
-                      })
-                    }
+                    onClick={() => removeMutation.mutate({ groupId: group.groupId, userId: teacher.userId })}
                     disabled={removeMutation.isPending}
-                    title="Remove teacher"
+                    title={`Remove ${teacher.role === 'assistant_teacher' ? 'assistant' : 'teacher'}`}
                   >
                     {removeMutation.isPending ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -105,7 +112,7 @@ export default function TeacherAssignmentAdmin() {
                       <UserMinus className="w-3.5 h-3.5" />
                     )}
                   </Button>
-                )}
+                ))}
 
                 <Button
                   size="sm"
@@ -137,7 +144,15 @@ export default function TeacherAssignmentAdmin() {
                     No eligible users found in this community.
                   </p>
                 ) : (
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-col sm:flex-row items-stretch gap-3">
+                    <select
+                      value={selectedRole}
+                      onChange={(e) => setSelectedRole(e.target.value as 'teacher' | 'assistant_teacher')}
+                      className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm px-3 py-2 text-zinc-900 dark:text-zinc-100"
+                    >
+                      <option value="teacher">Lead Teacher</option>
+                      <option value="assistant_teacher">Assistant Teacher</option>
+                    </select>
                     <select
                       value={selectedUserId}
                       onChange={(e) => setSelectedUserId(e.target.value)}
@@ -158,6 +173,7 @@ export default function TeacherAssignmentAdmin() {
                         assignMutation.mutate({
                           groupId: group.groupId,
                           userId: selectedUserId,
+                          role: selectedRole,
                         });
                       }}
                       disabled={!selectedUserId || assignMutation.isPending}

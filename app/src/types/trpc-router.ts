@@ -146,6 +146,34 @@ export const appRouter = t.router({
     archiveToSupabase: t.procedure
       .input(z.object({ cloudinaryUrl: z.string(), fileName: z.string() }))
       .mutation(async () => ({ supabaseUrl: '' as string })),
+    listCloudinaryAssets: t.procedure
+      .input(z.object({
+        resourceType: z.enum(["image", "video", "raw"]).optional(),
+        mediaKind: z.enum(["all", "audio", "video"]).optional(),
+        prefix: z.string().optional(),
+        nextCursor: z.string().optional(),
+        maxResults: z.number().optional(),
+      }))
+      .query(async () => ({
+        assets: [] as Array<{
+          assetId: string | null;
+          publicId: string;
+          displayName: string;
+          resourceType: string;
+          format: string;
+          sizeBytes: number;
+          createdAt: string | null;
+          secureUrl: string | null;
+          folder: string | null;
+          tags: string[];
+          durationSeconds: number | null;
+          mediaKind: string;
+        }>,
+        nextCursor: null as string | null,
+        totalCount: null as number | null,
+        resourceType: "video",
+        mediaKind: "audio",
+      })),
   }),
   favorite: t.router({
     list: t.procedure.input(z.any()).query(async () => [] as any[]),
@@ -158,17 +186,47 @@ export const appRouter = t.router({
     groupDetails: t.procedure.input(z.any()).query(async () => ({} as any)),
     teacherOverview: t.procedure.input(z.any()).query(async () => ({} as any)),
     registerPushToken: t.procedure.input(z.any()).mutation(async () => ({ success: true })),
+    listForRoleManagement: t.procedure.query(async () => [] as Array<{
+      id: string;
+      name: string;
+      slug: string | null;
+      status: string;
+      ownerUserId: string | null;
+      ownerName: string | null;
+      ownerEmail: string | null;
+    }>),
+    listOwnerCandidates: t.procedure
+      .input(z.object({ communityId: z.string().uuid() }))
+      .query(async () => [] as Array<{
+        userId: string;
+        role: string;
+        name: string | null;
+        email: string | null;
+      }>),
+    assignOwner: t.procedure
+      .input(z.object({ communityId: z.string().uuid(), userId: z.string().uuid() }))
+      .mutation(async () => ({ success: true, communityId: '', userId: '', role: 'COMMUNITY_OWNER' as const })),
   }),
   teacherAssignment: t.router({
-    listGroups: t.procedure.query(async () => [] as any[]),
+    listGroups: t.procedure.query(async () => [] as Array<{
+      groupId: number;
+      groupName: string;
+      communityName: string;
+      currentTeacher: { userId: string; role: string; name: string | null; email: string | null } | null;
+      assistantTeachers: Array<{ userId: string; role: string; name: string | null; email: string | null }>;
+    }>),
     listEligibleUsers: t.procedure
-      .input(z.object({ groupId: z.number() }))
-      .query(async () => [] as any[]),
+      .input(z.object({ groupId: z.number().int().positive() }))
+      .query(async () => [] as Array<{ userId: string; name: string | null; email: string | null }>),
     assign: t.procedure
-      .input(z.object({ groupId: z.number(), userId: z.string() }))
+      .input(z.object({
+        groupId: z.number().int().positive(),
+        userId: z.string().uuid(),
+        role: z.enum(['teacher', 'assistant_teacher']).optional(),
+      }))
       .mutation(async () => ({ success: true })),
     remove: t.procedure
-      .input(z.object({ groupId: z.number(), userId: z.string() }))
+      .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
       .mutation(async () => ({ success: true })),
   }),
   anonymousLog: t.router({

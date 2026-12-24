@@ -18,6 +18,8 @@ const Settings = lazy(() => import('./pages/Settings'))
 const Community = lazy(() => import('./pages/Community'))
 const Login = lazy(() => import('./pages/Login'))
 const DevotionalAdmin = lazy(() => import('./pages/admin/DevotionalAdmin'))
+const CommunityOwnerAdmin = lazy(() => import('./pages/admin/CommunityOwnerAdmin'))
+const TeacherAssignmentAdmin = lazy(() => import('./pages/admin/TeacherAssignmentAdmin'))
 
 function App() {
   return (
@@ -60,6 +62,26 @@ function App() {
                   <DevotionalAdmin />
                 </Suspense>
               </AdminRoute>
+            }
+          />
+          <Route
+            path="admin/roles"
+            element={
+              <AdminRoute>
+                <Suspense fallback={<Loading />}>
+                  <CommunityOwnerAdmin />
+                </Suspense>
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="admin/teachers"
+            element={
+              <PrivateRoute>
+                <Suspense fallback={<Loading />}>
+                  <TeacherAssignmentAdmin />
+                </Suspense>
+              </PrivateRoute>
             }
           />
         </Route>

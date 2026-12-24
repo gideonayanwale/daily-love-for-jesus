@@ -10,16 +10,12 @@
 
 [build.environment]
   NODE_VERSION = "24.21.0"
+  NETLIFY_NEXT_PLUGIN_SKIP = "true"
 
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-# Hono API Serverless Function routing
-[[redirects]]
-  from = "/api/*"
-  to = "/.netlify/functions/api/:splat"
-  status = 200
 
 # Single Page Application (SPA) client-side fallback
 [[redirects]]

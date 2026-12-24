@@ -15,8 +15,8 @@ describe('canAccessAdminRoute', () => {
     expect(canSeeAdminNavigation(false, 'user')).toBe(false);
   });
 
-  it('keeps navigation visible for ordinary admin roles', () => {
-    expect(canSeeAdminNavigation(false, 'admin')).toBe(true);
+  it('shows navigation to Elevated Admin but not a legacy admin profile', () => {
+    expect(canSeeAdminNavigation(false, 'admin')).toBe(false);
     expect(canSeeAdminNavigation(false, 'elevated_admin')).toBe(true);
   });
 

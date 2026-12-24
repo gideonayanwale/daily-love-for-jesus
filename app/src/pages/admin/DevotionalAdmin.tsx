@@ -25,6 +25,7 @@ import { ShieldCheck, Trash2, Edit, Send, MessageSquare, Plus, Eye, EyeOff, Load
 import { format } from 'date-fns';
 const TeacherAssignmentAdmin = lazy(() => import('./TeacherAssignmentAdmin'));
 const AnonymousLogAdmin = lazy(() => import('./AnonymousLogAdmin'));
+const CommunityOwnerAdmin = lazy(() => import('./CommunityOwnerAdmin'));
 
 // ── Sanitise helper ────────────────────────────────────────────────────────────
 const sanitise = (s: string): string => s.trim().replace(/(<([^>]+)>)/gi, '');
@@ -715,7 +716,7 @@ function TelegramMessagesTab() {
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 export default function DevotionalAdmin() {
-  const { user } = useAuth();
+  const { user, isSuperAdmin } = useAuth();
   useDevotionalRealtime();
 
   return (
@@ -741,10 +742,13 @@ export default function DevotionalAdmin() {
           <TabsTrigger value="new">New Devotion</TabsTrigger>
           <TabsTrigger value="manage">Manage Devotions</TabsTrigger>
           <TabsTrigger value="telegram">Import from Telegram</TabsTrigger>
-          {(user?.role === 'elevated_admin' || (user?.role === 'admin' || user?.role === 'superadmin')) && (
+          {(isSuperAdmin || user?.role === 'elevated_admin') && (
             <TabsTrigger value="teacher-assignment">Teacher Assignment</TabsTrigger>
           )}
-          {(user?.role === 'admin' || user?.role === 'superadmin') && (
+          {(isSuperAdmin || user?.role === 'elevated_admin') && (
+            <TabsTrigger value="community-owners">Community Owners</TabsTrigger>
+          )}
+          {isSuperAdmin && (
             <TabsTrigger value="visitor-log">Visitor Log</TabsTrigger>
           )}
         </TabsList>
@@ -761,14 +765,21 @@ export default function DevotionalAdmin() {
           <TelegramMessagesTab />
         </TabsContent>
 
-        {(user?.role === 'elevated_admin' || (user?.role === 'admin' || user?.role === 'superadmin')) && (
+        {(isSuperAdmin || user?.role === 'elevated_admin') && (
           <TabsContent value="teacher-assignment">
             <Suspense fallback={<div className="py-8 text-center text-sm text-zinc-400">Loading...</div>}>
               <TeacherAssignmentAdmin />
             </Suspense>
           </TabsContent>
         )}
-        {(user?.role === 'admin' || user?.role === 'superadmin') && (
+        {(isSuperAdmin || user?.role === 'elevated_admin') && (
+          <TabsContent value="community-owners">
+            <Suspense fallback={<div className="py-8 text-center text-sm text-zinc-400">Loading...</div>}>
+              <CommunityOwnerAdmin />
+            </Suspense>
+          </TabsContent>
+        )}
+        {isSuperAdmin && (
           <TabsContent value="visitor-log">
             <Suspense fallback={<div className="py-8 text-center text-sm text-zinc-400">Loading...</div>}>
               <AnonymousLogAdmin />

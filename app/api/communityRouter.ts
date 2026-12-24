@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { createRouter, authedQuery } from "./middleware";
-import { getDb } from "./queries/connection";
+import { createRouter, authedQuery, elevatedAdminQuery } from "./middleware";
+import { getDb, getSupabaseDb } from "./queries/connection";
 import {
   communities,
   communityMembers,
@@ -12,8 +12,9 @@ import {
   readingLogs,
   pushTokens,
   users,
+  auditLogs,
 } from "@db/schema";
-import { eq, and, sql, desc } from "drizzle-orm";
+import { eq, and, sql, desc, notInArray } from "drizzle-orm";
 import { assertGroupRole } from "./lib/rbac";
 import { TRPCError } from "@trpc/server";
 
@@ -36,7 +37,7 @@ export const communityRouter = createRouter({
       })
       .from(communityMembers)
       .innerJoin(communities, eq(communityMembers.communityId, communities.id))
-      .where(and(eq(communityMembers.userId, ctx.user.id), eq(communityMembers.status, "active")));
+      .where(and(eq(communityMembers.userId, ctx.user.id), eq(communityMembers.status, "active"), eq(communities.status, "active")));
 
     return rows;
   }),
@@ -61,7 +62,7 @@ export const communityRouter = createRouter({
       .from(groupMembers)
       .innerJoin(groups, eq(groupMembers.groupId, groups.id))
       .innerJoin(communities, eq(groups.communityId, communities.id))
-      .where(and(eq(groupMembers.userId, ctx.user.id), eq(groupMembers.status, "active")));
+      .where(and(eq(groupMembers.userId, ctx.user.id), eq(groupMembers.status, "active"), eq(groups.status, "active"), eq(communities.status, "active")));
 
     return rows;
   }),
@@ -97,12 +98,21 @@ export const communityRouter = createRouter({
         where: eq(groups.id, input.groupId),
       });
 
-      if (!group) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Group not found" });
+      if (!group || group.status !== "active") {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Active group not found" });
       }
 
-      if (!membership) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "You are not an active member of this group." });
+      const communityMembership = await db.query.communityMembers.findFirst({
+        where: and(
+          eq(communityMembers.communityId, group.communityId),
+          eq(communityMembers.userId, ctx.user.id),
+          eq(communityMembers.status, "active"),
+        ),
+      });
+      const isCommunityLeader = ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(communityMembership?.role ?? '');
+      const isPlatformAdmin = ctx.isSuperAdmin === true || ctx.user.role === 'elevated_admin';
+      if (!membership && !isCommunityLeader && !isPlatformAdmin) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "You are not an active member or administrator of this group community." });
       }
 
       // Fetch announcements
@@ -138,7 +148,7 @@ export const communityRouter = createRouter({
 
       return {
         group,
-        myRole: membership?.role ?? null,
+        myRole: membership?.role ?? communityMembership?.role ?? (isPlatformAdmin ? ctx.user.role : null),
         announcements: recentAnnouncements,
         assignments: activeAssignments,
       };
@@ -217,6 +227,115 @@ export const communityRouter = createRouter({
             }
           : null,
       };
+    }),
+
+  // ─── Elevated-admin community owner management ────────────────────────────
+  listForRoleManagement: elevatedAdminQuery.query(async () => {
+    const db = await getDb();
+    return db.select({
+      id: communities.id,
+      name: communities.name,
+      slug: communities.slug,
+      status: communities.status,
+      ownerUserId: communityMembers.userId,
+      ownerName: users.name,
+      ownerEmail: users.email,
+    })
+      .from(communities)
+      .leftJoin(communityMembers, and(
+        eq(communityMembers.communityId, communities.id),
+        eq(communityMembers.role, "COMMUNITY_OWNER"),
+        eq(communityMembers.status, "active"),
+      ))
+      .leftJoin(users, eq(communityMembers.userId, users.id))
+      .where(eq(communities.status, "active"))
+      .orderBy(communities.name);
+  }),
+
+  listOwnerCandidates: elevatedAdminQuery
+    .input(z.object({ communityId: z.string().uuid() }))
+    .query(async ({ input }) => {
+      const db = await getDb();
+      const community = await db.query.communities.findFirst({
+        where: and(eq(communities.id, input.communityId), eq(communities.status, "active")),
+      });
+      if (!community) throw new TRPCError({ code: "NOT_FOUND", message: "Active community not found." });
+      return db.select({
+        userId: communityMembers.userId,
+        role: communityMembers.role,
+        name: users.name,
+        email: users.email,
+      })
+        .from(communityMembers)
+        .innerJoin(users, eq(communityMembers.userId, users.id))
+        .where(and(
+          eq(communityMembers.communityId, input.communityId),
+          eq(communityMembers.status, "active"),
+        ))
+        .orderBy(users.name);
+    }),
+
+  assignOwner: elevatedAdminQuery
+    .input(z.object({ communityId: z.string().uuid(), userId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDb();
+      const community = await db.query.communities.findFirst({
+        where: and(eq(communities.id, input.communityId), eq(communities.status, "active")),
+      });
+      if (!community) throw new TRPCError({ code: "NOT_FOUND", message: "Active community not found." });
+      const accountDb = await getSupabaseDb();
+      if (!accountDb) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account database is unavailable." });
+      const target = await accountDb.query.users.findFirst({ where: eq(users.id, input.userId) });
+      if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Target user not found." });
+      const mirroredTarget = await db.query.users.findFirst({ where: eq(users.id, input.userId) });
+      if (!mirroredTarget) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "The selected owner profile has not synchronized to the app database yet. Run the account sync and retry.",
+        });
+      }
+      const existing = await db.query.communityMembers.findFirst({
+        where: and(
+          eq(communityMembers.communityId, input.communityId),
+          eq(communityMembers.userId, input.userId),
+        ),
+      });
+      await db.transaction(async (tx) => {
+        await tx.update(communityMembers)
+          .set({ role: "MEMBER" })
+          .where(and(
+            eq(communityMembers.communityId, input.communityId),
+            eq(communityMembers.role, "COMMUNITY_OWNER"),
+            notInArray(communityMembers.userId, [input.userId]),
+          ));
+        if (existing) {
+          await tx.update(communityMembers)
+            .set({ role: "COMMUNITY_OWNER", status: "active", approvedBy: ctx.user.id })
+            .where(and(
+              eq(communityMembers.communityId, input.communityId),
+              eq(communityMembers.userId, input.userId),
+            ));
+        } else {
+          await tx.insert(communityMembers).values({
+            communityId: input.communityId,
+            userId: input.userId,
+            role: "COMMUNITY_OWNER",
+            status: "active",
+            invitedBy: ctx.user.id,
+            approvedBy: ctx.user.id,
+          });
+        }
+        await tx.insert(auditLogs).values({
+          actorId: ctx.user.id,
+          communityId: input.communityId,
+          action: "assign_community_owner",
+          resourceType: "community_member",
+          resourceId: input.userId,
+          metadata: { targetUserId: input.userId, targetRole: "COMMUNITY_OWNER" },
+          occurredAt: new Date(),
+        });
+      });
+      return { success: true, communityId: input.communityId, userId: input.userId, role: "COMMUNITY_OWNER" as const };
     }),
 
   // ─── Register Mobile Push Token ───────────────────────────────────────────

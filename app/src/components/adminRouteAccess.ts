@@ -1,4 +1,4 @@
-const ADMIN_ROLES = ['admin', 'elevated_admin'];
+const ADMIN_ROLES = ['elevated_admin'];
 
 type AdminAccess = {
   isAuthenticated: boolean;

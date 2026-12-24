@@ -22,6 +22,13 @@
       "when": 1797169000000,
       "tag": "0004_devotional_languages",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797275000000,
+      "tag": "0005_yoruba_translation_catalog",
+      "breakpoints": true
     }
   ]
 }
