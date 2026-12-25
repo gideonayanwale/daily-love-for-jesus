@@ -353,6 +353,9 @@ export default function Dashboard() {
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           Completed: {activity?.completedBibleSessions ?? 0} Bible · {activity?.completedDevotionalSessions ?? 0} devotionals · {activity?.completedHymnSessions ?? 0} hymns
         </p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          {activity?.uniqueBooks ?? 0} Bible books read · {activity?.monthSessions ?? 0} sessions in the last 30 days
+        </p>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Daily progress · last 7 active days</h3>
