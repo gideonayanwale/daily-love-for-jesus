@@ -152,8 +152,12 @@ export async function downloadWholeVersion(
   onProgress?: (progress: DownloadProgress) => void
 ): Promise<{ success: boolean; completedChapters: number; totalChapters: number }> {
   const trans = translation.toUpperCase();
-  const totalChapters = BIBLE_BOOKS.reduce((acc, b) => acc + b.chapters, 0); // 1,189 chapters
+  if (trans === 'NIV') throw new Error('NIV is not currently supported.');
+  const totalChapters = BIBLE_BOOKS.reduce((acc, b) => acc + b.chapters, 0);
   let completedChapters = 0;
+  let failedChapters = 0;
+
+  const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\\/$/, '');
 
   for (const book of BIBLE_BOOKS) {
     onProgress?.({
@@ -166,28 +170,44 @@ export async function downloadWholeVersion(
 
     for (let ch = 1; ch <= book.chapters; ch++) {
       try {
-        const isAlreadySaved = await isChapterDownloaded(trans, book.id, ch);
-        if (!isAlreadySaved) {
-          const url = `https://bolls.life/get-chapter/${trans}/${book.id}/${ch}/`;
-          const res = await fetch(url);
-          if (res.ok) {
-            const rows = (await res.json()) as Array<{ pk: number; verse: number; text: string }>;
-            const verses: MobileVerse[] = rows.map((r) => ({
-              id: r.pk,
-              bookNumber: book.id,
-              chapter: ch,
-              verse: r.verse,
-              text: r.text.replace(/<[^>]*>/g, '').trim(),
-              translation: trans,
-            }));
-            await saveOfflineChapter(trans, book.id, ch, verses);
+        let verses = await getOfflineChapter(trans, book.id, ch);
+        if (!verses?.length) {
+          let lastError: Error | null = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const response = await fetch(
+                `${apiUrl}/api/bible/verses?bookNumber=${book.id}&chapter=${ch}&translation=${trans}`,
+                { headers: { Accept: 'application/json' } }
+              );
+              if (!response.ok) throw new Error(`Bible backend returned HTTP ${response.status}`);
+              const rows = (await response.json()) as Array<{ id?: number; pk?: number; verse: number; text: string }>;
+              if (!Array.isArray(rows) || rows.length === 0) {
+                throw new Error(`No verses returned for ${trans} ${book.name} ${ch}`);
+              }
+              verses = rows.map((row) => ({
+                id: row.id ?? row.pk ?? book.id * 100000 + ch * 1000 + row.verse,
+                bookNumber: book.id,
+                chapter: ch,
+                verse: row.verse,
+                text: String(row.text ?? '').replace(/<[^>]*>/g, '').trim(),
+                translation: trans,
+              })).filter((row) => row.text.length > 0);
+              if (!verses.length) throw new Error('The chapter response contained no readable verse text.');
+              await saveOfflineChapter(trans, book.id, ch, verses);
+              break;
+            } catch (error) {
+              lastError = error instanceof Error ? error : new Error('Chapter download failed');
+              if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+            }
           }
+          if (!verses?.length) throw lastError ?? new Error('Chapter download failed');
         }
-        completedChapters++;
       } catch (err) {
-        console.warn(`[MobileStorage] Error downloading ${book.name} ${ch}:`, err);
+        failedChapters++;
+        console.warn(`[MobileStorage] Error downloading ${trans} ${book.name} ${ch}:`, err);
       }
 
+      completedChapters++;
       onProgress?.({
         completedChapters,
         totalChapters,
@@ -198,19 +218,23 @@ export async function downloadWholeVersion(
     }
   }
 
-  await markVersionDownloaded(trans, {
-    downloadedAt: Date.now(),
-    totalChapters: completedChapters,
-  });
+  const success = failedChapters === 0 && completedChapters === totalChapters;
+  if (success) {
+    await markVersionDownloaded(trans, {
+      downloadedAt: Date.now(),
+      totalChapters: completedChapters,
+    });
+  }
 
   onProgress?.({
     completedChapters,
     totalChapters,
-    percentage: 100,
-    status: 'completed',
+    percentage: Math.round((completedChapters / totalChapters) * 100),
+    status: success ? 'completed' : 'error',
+    currentBookName: success ? undefined : `${failedChapters} chapters need retry`,
   });
 
-  return { success: true, completedChapters, totalChapters };
+  return { success, completedChapters, totalChapters };
 }
 
 /**
