@@ -211,7 +211,7 @@ export const bibleRouter = createRouter({
         input.bookNumber,
         input.chapter,
         input.verse,
-        input.translations ?? ["KJV", "WEB", "ESV", "NIV"]
+        input.translations ?? ["KJV", "WEB", "ESV"]
       );
     }),
 
