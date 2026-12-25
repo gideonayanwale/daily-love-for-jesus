@@ -4,6 +4,7 @@
 // ==============================================================================
 
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getMobileAuthToken } from './supabase';
 
 // Auto-resolve API base URL based on platform & environment
