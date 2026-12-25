@@ -145,6 +145,7 @@ class BibleService {
     chapter: number
   ): Promise<VerseResult[]> {
     const normTranslation = (translation || "KJV").toUpperCase();
+    if (normTranslation === "NIV") throw new Error("NIV is currently unavailable.");
     const cacheKey = `${normTranslation}:${bookNumber}:${chapter}`;
     const now = Date.now();
 
@@ -189,7 +190,7 @@ class BibleService {
     verseNumber: number,
     translations: string[]
   ): Promise<Array<{ translation: string; text: string; fullName?: string }>> {
-    const versions = translations && translations.length > 0 ? translations : ["KJV", "WEB", "ESV", "NIV"];
+    const versions = translations && translations.length > 0 ? translations.filter((code) => code.toUpperCase() !== "NIV") : ["KJV", "WEB", "ESV"];
     const results = await Promise.allSettled(
       versions.map(async (trans) => {
         const chapterVerses = await this.getChapter(trans, bookNumber, chapter);
