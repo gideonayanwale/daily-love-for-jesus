@@ -31,7 +31,7 @@ export const bibleRouter = createRouter({
           attribution: row.attribution,
         });
       }
-      return [...merged.values()];
+      return [...merged.values()].filter((item) => (item.code ?? item.shortName).toUpperCase() !== 'NIV');
     } catch {
       return POPULAR_TRANSLATIONS;
     }
@@ -59,10 +59,10 @@ export const bibleRouter = createRouter({
           publicationYear: row.publicationYear,
           attribution: row.attribution,
         })),
-        ...POPULAR_TRANSLATIONS,
+        ...POPULAR_TRANSLATIONS.filter((item) => item.shortName.toUpperCase() !== 'NIV'),
       ];
     } catch {
-      return POPULAR_TRANSLATIONS;
+      return POPULAR_TRANSLATIONS.filter((item) => item.shortName.toUpperCase() !== 'NIV');
     }
   }),
 
