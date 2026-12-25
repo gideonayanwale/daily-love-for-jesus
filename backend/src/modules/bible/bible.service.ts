@@ -212,6 +212,7 @@ export class BibleService {
 
   async getChapter(translation: string, bookNumber: number, chapter: number): Promise<VerseResult[]> {
     const normTranslation = (translation || 'KJV').toUpperCase();
+    if (normTranslation === 'NIV') throw new Error('NIV is not currently supported by Daily Love for Jesus.');
 
     // Read any locally seeded translation (KJV and licensed Yoruba editions).
     try {
