@@ -86,10 +86,16 @@ export function BibleScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      if (translation === 'DABIBLE_YO') {
-        const remote = await fetchDaBibleChapter(selectedBook.name, selectedBook.id, selectedChapter, 'yo');
-        await saveOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter, remote);
-        setVerses(remote);
+      if (translation === 'OYCB') {
+        const data = await fetchChapterVerses('OYCB', selectedBook.id, selectedChapter);
+        setVerses(data);
+      } else if (translation === 'DABIBLE_YO') {
+        const cached = await getOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter);
+        if (cached?.length) { setVerses(cached); } else {
+          const remote = await fetchDaBibleChapter(selectedBook.name, selectedBook.id, selectedChapter, 'yo');
+          await saveOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter, remote);
+          setVerses(remote);
+        }
       } else {
         const data = await fetchChapterVerses(translation, selectedBook.id, selectedChapter);
         setVerses(data);
@@ -333,7 +339,7 @@ export function BibleScreen() {
               onPress={() => setIsTransModalVisible(true)}
               className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 active:bg-amber-500/30"
             >
-              <Text className="text-amber-400 font-bold text-xs">{translation === 'OYCB' || translation === 'DABIBLE_YO' ? 'Yorùbá' : translation}</Text>
+              <Text className="text-amber-400 font-bold text-xs">{translation === 'OYCB' || translation === 'OYCB' ? 'BMYO · Yorùbá' : translation === 'DABIBLE_YO' ? 'DaBible · Yorùbá' : translation}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -658,7 +664,7 @@ export function BibleScreen() {
                             <Text className="text-violet-300 text-[9px] font-bold">Provider</Text>
                           </View>
                         )}
-                        {isDownloaded && !isInbuilt && (
+                        {isDownloaded && (
                           <View className="px-1.5 py-0.5 rounded bg-emerald-500/20">
                             <Text className="text-emerald-400 text-[9px] font-bold">
                               ✓ Saved Offline
@@ -670,7 +676,7 @@ export function BibleScreen() {
                       <Text className="text-amber-400/60 text-[10px]">{item.language}</Text>
                     </TouchableOpacity>
 
-                    {!isExternal && !isProvider && !isInbuilt && !isDownloaded && (
+                    {!isExternal && !isProvider && !isDownloaded && (
                       <TouchableOpacity
                         onPress={() => handleDownloadTranslation(itemCode)}
                         className="px-2.5 py-1.5 rounded-lg bg-amber-500 active:bg-amber-600"
