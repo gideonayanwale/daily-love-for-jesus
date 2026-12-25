@@ -51,6 +51,9 @@ export const appRouter = t.router({
   }),
 
   notifications: t.router({
+    recordSecurityEvent: t.procedure.input(z.object({
+      eventType: z.enum(["sign_in", "account_created"]),
+    })).mutation(async () => ({ recorded: true })),
     send: t.procedure.input(z.object({
       title: z.string().min(1).max(255),
       body: z.string().min(1).max(10000),

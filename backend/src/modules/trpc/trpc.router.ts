@@ -213,6 +213,39 @@ export function buildAppRouter(
     ping: publicProcedure.query(() => ({ ok: true, ts: Date.now() })),
 
     notifications: createRouter({
+      recordSecurityEvent: protectedProcedure
+        .input(z.object({ eventType: z.enum(['sign_in', 'account_created']) }))
+        .mutation(async ({ ctx, input }) => {
+          const db = databaseService.getContentDb();
+          const recentCutoff = new Date(Date.now() - 15 * 60 * 1000);
+          const recent = await db.select({ id: schema.notifications.id })
+            .from(schema.notifications)
+            .where(and(
+              eq(schema.notifications.userId, ctx.user.id),
+              eq(schema.notifications.category, 'system'),
+              eq(schema.notifications.resourceType, 'security'),
+              eq(schema.notifications.resourceId, input.eventType),
+              gte(schema.notifications.createdAt, recentCutoff),
+            ))
+            .limit(1);
+          if (recent.length) return { recorded: false };
+          const details = input.eventType === 'sign_in'
+            ? {
+                title: 'New sign-in to your account',
+                body: 'A sign-in to your Daily Love for Jesus account was completed.',
+              }
+            : {
+                title: 'Your account is ready',
+                body: 'Your Daily Love for Jesus account was created successfully.',
+              };
+          const result = await persistAndBroadcastNotifications([ctx.user.id], {
+            ...details,
+            category: 'system',
+            resourceType: 'security',
+            resourceId: input.eventType,
+          });
+          return { recorded: result.recipientCount > 0 };
+        }),
       send: adminProcedure
         .input(z.object({
           title: z.string().trim().min(1).max(255),
