@@ -8,6 +8,8 @@
  * - Race-condition safe: new logs added during a sync flight are never lost
  */
 
+import { getMobileAuthToken } from './supabase';
+
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
   contentType: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
@@ -171,7 +173,7 @@ export class ReadingTrackerService {
 
     this.isSyncing = true;
     const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
-    const token = options?.authToken ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
+    const token = options?.authToken ?? await getMobileAuthToken();
     const processedIds = new Set<string>();
     let processedCount = 0;
 
