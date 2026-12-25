@@ -162,7 +162,7 @@ export async function downloadWholeVersion(
   const totalChapters = BIBLE_BOOKS.reduce((acc, b) => acc + b.chapters, 0);
   let completedChapters = 0;
   let failedChapters = 0;
-    const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+  const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
 
   for (const book of BIBLE_BOOKS) {
     for (let ch = 1; ch <= book.chapters; ch++) {
@@ -189,6 +189,11 @@ export async function downloadWholeVersion(
               })).filter((row) => row.text.length > 0);
               if (!verses.length) throw new Error('The chapter response contained no readable verse text.');
               await saveOfflineChapter(trans, book.id, ch, verses);
+              const persisted = await getOfflineChapter(trans, book.id, ch);
+              if (!persisted || persisted.length !== verses.length) {
+                throw new Error(`Could not verify local storage for ${trans} ${book.name} ${ch}`);
+              }
+              verses = persisted;
               break;
             } catch (error) {
               lastError = error instanceof Error ? error : new Error('Chapter download failed');
