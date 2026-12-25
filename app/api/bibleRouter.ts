@@ -53,8 +53,16 @@ export const bibleRouter = createRouter({
         .from(bibleTranslations)
         .where(and(eq(bibleTranslations.isActive, true), eq(bibleTranslations.isPopular, true)))
         .orderBy(bibleTranslations.sortOrder);
-      return [
-        ...catalog.map((row) => ({
+      const merged = new Map<string, (typeof POPULAR_TRANSLATIONS)[number]>();
+      const add = (item: (typeof POPULAR_TRANSLATIONS)[number]) => {
+        const aliases = [item.code, item.shortName]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.toUpperCase());
+        if (aliases.includes("NIV")) return;
+        for (const alias of aliases) merged.set(alias, item);
+      };
+      for (const row of catalog) {
+        add({
           code: row.code,
           shortName: row.shortName,
           fullName: row.fullName,
@@ -66,9 +74,10 @@ export const bibleRouter = createRouter({
           publisher: row.publisher,
           publicationYear: row.publicationYear,
           attribution: row.attribution,
-        })),
-        ...POPULAR_TRANSLATIONS,
-      ];
+        });
+      }
+      for (const item of POPULAR_TRANSLATIONS) add(item);
+      return [...new Set(merged.values())];
     } catch {
       return POPULAR_TRANSLATIONS;
     }
