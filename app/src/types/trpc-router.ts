@@ -24,7 +24,7 @@ export const appRouter = t.router({
       completedAt: z.string(),
       clientLogId: z.string().min(8).max(100),
       sessionId: z.string().uuid().optional(),
-    })).mutation(async () => ({ recorded: true })),
+    })).mutation(async () => ({ recorded: false as boolean })),
     summary: t.procedure.query(async () => ({
       totalSessions: 0, totalSeconds: 0, totalVersesRead: 0, bibleSessions: 0, devotionalSessions: 0,
       hymnSessions: 0, completedSessions: 0, completedBibleSessions: 0, completedDevotionalSessions: 0, completedHymnSessions: 0, completionPercent: 0, uniqueChapters: 0,
