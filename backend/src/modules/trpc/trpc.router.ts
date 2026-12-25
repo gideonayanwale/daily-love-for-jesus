@@ -221,8 +221,8 @@ export function buildAppRouter(
             uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
             uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
             lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
-            weekSessions: sql<number>`count(*) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
-            monthSessions: sql<number>`count(*) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
+            weekSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
+            monthSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
           }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, ctx.user.id)),
           db.select({
             day: sql<string>`to_char(date_trunc('day', ${schema.readingLogs.completedAt}), 'YYYY-MM-DD')`,
@@ -234,17 +234,19 @@ export function buildAppRouter(
             .orderBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`),
         ]);
         const recentRows = await db.select({
+          sessionId: schema.readingLogs.sessionId,
           contentId: schema.readingLogs.contentId,
           contentType: schema.readingLogs.contentType,
-          bookNumber: schema.readingLogs.bookNumber,
-          chapter: schema.readingLogs.chapter,
-          timeSpent: schema.readingLogs.timeSpent,
-          versesRead: schema.readingLogs.versesRead,
-          scrollDepth: schema.readingLogs.scrollDepth,
-          completedAt: schema.readingLogs.completedAt,
+          bookNumber: sql<number | null>`max(${schema.readingLogs.bookNumber})`,
+          chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
+          timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+          versesRead: sql<number>`coalesce(max(${schema.readingLogs.versesRead}), 0)::int`,
+          scrollDepth: sql<number | null>`max(${schema.readingLogs.scrollDepth})`,
+          completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
         }).from(schema.readingLogs)
           .where(eq(schema.readingLogs.userId, ctx.user.id))
-          .orderBy(desc(schema.readingLogs.completedAt))
+          .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
+          .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
           .limit(12);
         const aggregate = aggregateRows[0];
         const dayKeys = new Set(dailyRows.map((row: { day: string }) => row.day));
@@ -333,8 +335,8 @@ export function buildAppRouter(
             completedHymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
             uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
             uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
-            weekSessions: sql<number>`count(*) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
-            monthSessions: sql<number>`count(*) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
+            weekSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
+            monthSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
             lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
           }).from(schema.readingLogs).where(inArray(schema.readingLogs.userId, userIds)).groupBy(schema.readingLogs.userId) : [];
           const byUser = new Map(activityRows.map((row: any) => [row.userId, row]));
