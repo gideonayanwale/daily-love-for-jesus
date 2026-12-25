@@ -57,6 +57,24 @@ export function encryptChatText(text:string,key:Uint8Array,epoch:number):string{
   const encrypted=nacl.secretbox(new TextEncoder().encode(text),nonce,key);
   return `e2ee:v2:${epoch}:${toBase64(nonce)}:${toBase64(encrypted)}`;
 }
+export async function reEncryptQueuedChatMessage<T extends { channelType: string; communityId?: string; groupId?: number; content: string; mediaUrl?: string; isEncrypted?: boolean }>(payload: T): Promise<T> {
+  if (!payload.isEncrypted) return payload;
+  if (payload.mediaUrl) {
+    throw new Error('This queued attachment was encrypted with an expired channel key. Reattach the original file and send it again.');
+  }
+  const match = payload.content.match(/^e2ee:v2:(\\d+):/);
+  if (!match) return payload;
+  const type = payload.channelType === 'community' ? 'community' : 'group';
+  const channelId = type === 'community' ? payload.communityId : String(payload.groupId || '');
+  if (!channelId) throw new Error('Queued encrypted message is missing its channel.');
+  const oldEpoch = Number(match[1]);
+  const oldChannel = await getChannelKey(type, channelId, oldEpoch);
+  const plaintext = decryptChatText(payload.content, oldChannel.key, oldEpoch);
+  const currentChannel = await getChannelKey(type, channelId);
+  if (currentChannel.epoch === oldEpoch) return payload;
+  return { ...payload, content: encryptChatText(plaintext, currentChannel.key, currentChannel.epoch) };
+}
+
 export function decryptChatText(payload:string,key:Uint8Array,expectedEpoch?:number):string{
   const match=payload.match(/^e2ee:v2:(\d+):([A-Za-z0-9+/]+={0,2}):([A-Za-z0-9+/]+={0,2})$/);
   if(!match)return payload;const epoch=Number(match[1]);
