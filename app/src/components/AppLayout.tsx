@@ -13,6 +13,9 @@ import {
   Heart,
   ShieldCheck,
   LayoutDashboard,
+  GraduationCap,
+  BookMarked,
+  Bell,
 } from 'lucide-react';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useAuth } from '@/hooks/useAuth';
@@ -27,6 +30,8 @@ const navItems = [
   { path: '/devotionals', label: 'Devotionals', icon: CalendarHeart },
   { path: '/hymns', label: 'Hymns', icon: Music },
   { path: '/community', label: 'Community', icon: Users },
+  { path: '/study-space', label: 'My Study', icon: BookMarked },
+  { path: '/notifications', label: 'Alerts', icon: Bell },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -36,8 +41,15 @@ export default function AppLayout() {
   const isOnline = useOnlineStatus();
   const { user, isAuthenticated, isSuperAdmin, isLoading: authLoading } = useAuth();
   const { refetch: trackGuestPageView } = trpc.ping.useQuery(undefined, { enabled: false, retry: false });
+  const { data: myCommunities } = trpc.community.myCommunities.useQuery(undefined, {
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+  });
+  const canManageTeachers = (myCommunities ?? []).some(
+    (community) => community.role === 'COMMUNITY_OWNER' || community.role === 'COMMUNITY_ADMIN',
+  );
   const visibleNavItems = navItems.filter((item) => {
-    if (item.path === '/community' || item.path === '/settings') return isAuthenticated;
+    if (['/community', '/settings', '/study-space', '/notifications'].includes(item.path)) return isAuthenticated;
     return true;
   });
 
@@ -152,9 +164,22 @@ export default function AppLayout() {
                 </button>
               );
             })}
+            {canManageTeachers && (
+              <button
+                onClick={() => navigate('/admin/teachers')}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
+                  location.pathname === '/admin/teachers'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                }`}
+              >
+                <GraduationCap className="w-4 h-4" />
+                <span>Sunday School</span>
+              </button>
+            )}
             {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
               <button
-                onClick={() => navigate('/admin/devotionals')}
+                onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/devotionals')}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
                   location.pathname.startsWith('/admin')
                     ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
@@ -261,9 +286,22 @@ export default function AppLayout() {
               </button>
             );
           })}
+          {canManageTeachers && (
+            <button
+              onClick={() => navigate('/admin/teachers')}
+              className={`flex min-w-[58px] flex-col items-center gap-0.5 px-2 py-1 rounded-xl transition-all duration-150 ${
+                location.pathname === '/admin/teachers'
+                  ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+              }`}
+            >
+              <GraduationCap className="w-5 h-5" />
+              <span className="text-[10px] tracking-tight">Sunday School</span>
+            </button>
+          )}
           {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
             <button
-              onClick={() => navigate('/admin/devotionals')}
+              onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/devotionals')}
               className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all duration-150 ${
                 location.pathname.startsWith('/admin')
                   ? 'text-amber-600 dark:text-amber-400 font-semibold'

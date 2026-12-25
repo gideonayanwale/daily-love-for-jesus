@@ -1,0 +1,147 @@
+import { Link } from 'react-router';
+import type { ComponentType } from 'react';
+import { trpc } from '@/providers/trpc';
+import { useAuth } from '@/hooks/useAuth';
+import { Button } from '@/components/ui/button';
+import {
+  Activity, BookOpenCheck, Building2, Database, GraduationCap,
+  RefreshCw, ShieldCheck, Users, Wifi, WifiOff, Music, MessageSquare, Bell, Eye,
+} from 'lucide-react';
+
+function MetricCard({ label, value, icon: Icon }: {
+  label: string;
+  value: number;
+  icon: ComponentType<{ className?: string }>;
+}) {
+  return (
+    <article className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 sm:text-sm">{label}</p>
+        <span className="rounded-xl bg-amber-50 p-2 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+          <Icon className="h-4 w-4" />
+        </span>
+      </div>
+      <p className="mt-3 text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white sm:text-3xl">{value.toLocaleString()}</p>
+    </article>
+  );
+}
+
+export default function SuperAdminDashboard() {
+  const { isSuperAdmin } = useAuth();
+  const query = trpc.superAdminOverview.useQuery(undefined, {
+    enabled: isSuperAdmin,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+
+  if (!isSuperAdmin) {
+    return <div className="mx-auto max-w-2xl rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">Super Admin access is required to view application-wide monitoring.</div>;
+  }
+
+  const metrics = query.data?.metrics;
+  const health = query.data?.databaseHealth;
+
+  return (
+    <main className="mx-auto w-full max-w-6xl space-y-6 px-3 py-4 sm:px-6 sm:py-6">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">Platform control</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">Super Admin Overview</h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Application activity, database health and administrative events.</p>
+        </div>
+        <Button variant="outline" size="sm" className="w-full sm:w-auto" onClick={() => void query.refetch()} disabled={query.isFetching}>
+          <RefreshCw className={`mr-2 h-4 w-4 ${query.isFetching ? 'animate-spin' : ''}`} /> Refresh
+        </Button>
+      </header>
+
+      {query.isLoading ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {Array.from({ length: 7 }).map((_, index) => <div key={index} className="h-28 animate-pulse rounded-2xl bg-zinc-100 dark:bg-zinc-900" />)}
+        </div>
+      ) : query.error ? (
+        <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+          <p className="font-semibold">Overview data could not be loaded.</p>
+          <p className="mt-1">{query.error.message}</p>
+          <Button className="mt-3" size="sm" variant="outline" onClick={() => void query.refetch()}>Try again</Button>
+        </section>
+      ) : (
+        <>
+          <section aria-label="Application metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <MetricCard label="Registered users" value={metrics?.users ?? 0} icon={Users} />
+            <MetricCard label="Elevated admins" value={metrics?.elevatedAdmins ?? 0} icon={ShieldCheck} />
+            <MetricCard label="Communities" value={metrics?.communities ?? 0} icon={Building2} />
+            <MetricCard label="Active communities" value={metrics?.activeCommunities ?? 0} icon={Activity} />
+            <MetricCard label="Groups / classes" value={metrics?.groups ?? 0} icon={GraduationCap} />
+            <MetricCard label="Active memberships" value={metrics?.activeGroupMemberships ?? 0} icon={Users} />
+            <MetricCard label="Reading records" value={metrics?.readingLogs ?? 0} icon={BookOpenCheck} />
+            <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? 0} icon={BookOpenCheck} />
+            <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? 0} icon={BookOpenCheck} />
+            <MetricCard label="Hymns" value={metrics?.hymns ?? 0} icon={Music} />
+            <MetricCard label="Devotionals" value={metrics?.devotionals ?? 0} icon={BookOpenCheck} />
+            <MetricCard label="Chat messages" value={metrics?.chatMessages ?? 0} icon={MessageSquare} />
+            <MetricCard label="Notifications" value={metrics?.notifications ?? 0} icon={Bell} />
+            <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? 0} icon={Eye} />
+          </section>
+
+          <section className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
+            <article className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
+              <div className="flex items-center gap-2">
+                <Database className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                <h2 className="font-semibold text-zinc-950 dark:text-white">Database health</h2>
+              </div>
+              <div className="mt-4 space-y-3">
+                {(['neon', 'supabase'] as const).map((name) => {
+                  const item = health?.[name];
+                  return (
+                    <div key={name} className="flex items-center justify-between gap-3 rounded-xl bg-zinc-50 px-3 py-3 dark:bg-zinc-900">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {item?.connected ? <Wifi className="h-4 w-4 text-emerald-600" /> : <WifiOff className="h-4 w-4 text-rose-600" />}
+                        <span className="text-sm font-medium capitalize text-zinc-800 dark:text-zinc-200">{name}</span>
+                      </div>
+                      <span className={`text-xs font-medium ${item?.connected ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                        {item?.connected ? `Connected · ${item.latencyMs ?? '—'} ms` : item?.error ?? 'Unknown'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-xs text-zinc-500">Health checks confirm database connectivity, not the completeness of every table or background task.</p>
+            </article>
+
+            <article className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-zinc-950 dark:text-white">Recent administrative events</h2>
+                <span className="text-xs text-zinc-500">Latest 12</span>
+              </div>
+              <div className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
+                {(query.data?.recentAuditEvents ?? []).length === 0 ? (
+                  <p className="py-5 text-sm text-zinc-500">No audit events recorded yet.</p>
+                ) : query.data?.recentAuditEvents.map((event) => (
+                  <div key={event.id} className="flex items-start justify-between gap-3 py-3">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-medium text-zinc-800 dark:text-zinc-200">{event.action.replace(/_/g, ' ')}</p>
+                      <p className="mt-0.5 truncate text-xs text-zinc-500">{event.resourceType}{event.resourceId ? ` · ${event.resourceId}` : ''}</p>
+                    </div>
+                    <time className="shrink-0 text-right text-xs text-zinc-500">{event.occurredAt.toLocaleString()}</time>
+                  </div>
+                ))}
+              </div>
+            </article>
+          </section>
+
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
+            <h2 className="font-semibold text-zinc-950 dark:text-white">Administration shortcuts</h2>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <Link className="rounded-xl border border-zinc-200 p-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900" to="/admin/roles">User roles & community owners</Link>
+              <Link className="rounded-xl border border-zinc-200 p-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900" to="/admin/teachers">Teacher assignments</Link>
+              <Link className="rounded-xl border border-zinc-200 p-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900" to="/admin/devotionals">Devotional administration</Link>
+              <Link className="rounded-xl border border-zinc-200 p-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900" to="/admin/devotionals">Visitor log and platform content tools</Link>
+            </div>
+          </section>
+        </>
+      )}
+      <p className="text-right text-xs text-zinc-500">Auto-refreshes every 30 seconds{query.data?.generatedAt ? ` · Updated ${new Date(query.data.generatedAt).toLocaleTimeString()}` : ''}</p>
+    </main>
+  );
+}

@@ -23,6 +23,25 @@ async function authHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+async function readApiResponse<T>(response: Response): Promise<T> {
+  const body = await response.text();
+  let payload: unknown;
+  try {
+    payload = body ? JSON.parse(body) : null;
+  } catch {
+    throw new Error(`The server returned an invalid response (HTTP ${response.status}). Please refresh and try again.`);
+  }
+  if (!response.ok) {
+    const message = payload && typeof payload === 'object' && 'message' in payload
+      ? String((payload as { message: unknown }).message)
+      : payload && typeof payload === 'object' && 'error' in payload
+        ? String((payload as { error: unknown }).error)
+        : `Request failed (HTTP ${response.status}).`;
+    throw new Error(message);
+  }
+  return payload as T;
+}
+
 export default function CommunityOwnerAdmin() {
   const utils = trpc.useUtils();
   const { user, isSuperAdmin } = useAuth();
@@ -88,12 +107,9 @@ export default function CommunityOwnerAdmin() {
         fetch('/api/communities/pending', { headers }),
         fetch('/api/admin/users', { headers }),
       ]);
-      if (!pendingResponse.ok || !usersResponse.ok) {
-        throw new Error('The server could not load the administrative directory.');
-      }
       const [pending, users] = await Promise.all([
-        pendingResponse.json(),
-        usersResponse.json(),
+        readApiResponse<PendingCommunity[]>(pendingResponse),
+        readApiResponse<DirectoryUser[]>(usersResponse),
       ]);
       setPendingCommunities(Array.isArray(pending) ? pending : []);
       setDirectoryUsers(Array.isArray(users) ? users : []);
@@ -122,8 +138,7 @@ export default function CommunityOwnerAdmin() {
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify({ approve, ...(approve ? { ownerUserId } : {}) }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || result.error || 'Community approval failed.');
+      await readApiResponse<{ success?: boolean }>(response);
       toast.success(approve ? 'Community approved and owner appointed.' : 'Community rejected.');
       await Promise.all([loadAdminData(), utils.community.listForRoleManagement.invalidate()]);
     } catch (error) {
@@ -141,8 +156,7 @@ export default function CommunityOwnerAdmin() {
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify({ targetUserId, targetRole }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || result.error || 'Platform role change failed.');
+      await readApiResponse<{ success?: boolean }>(response);
       toast.success(targetRole === 'elevated_admin' ? 'Elevated Admin appointed.' : 'Elevated Admin access revoked.');
       await loadAdminData();
     } catch (error) {

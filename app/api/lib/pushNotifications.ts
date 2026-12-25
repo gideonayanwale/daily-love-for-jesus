@@ -1,13 +1,14 @@
 import { getDb } from "../queries/connection";
 import { pushTokens, notifications, groupMembers } from "@db/schema";
 import { eq, inArray, and } from "drizzle-orm";
+import { env } from "./env";
 
 interface SendPushOptions {
   userIds?: string[];
   groupId?: number;
   title: string;
   body: string;
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
   category?: string;
 }
 
@@ -44,10 +45,38 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
     isRead: false,
   }));
 
+  let stored = false;
   try {
     await db.insert(notifications).values(notificationRows);
+    stored = true;
   } catch (err) {
     console.error("[push] Failed to record in-app notifications:", err);
+  }
+
+  // Wake each recipient's private in-app inbox. The event contains no message
+  // body or user data; the client reloads only its own records through tRPC.
+  if (stored && env.supabaseUrl && env.supabaseServiceRoleKey) {
+    for (let offset = 0; offset < recipientIds.length; offset += 100) {
+      const messages = recipientIds.slice(offset, offset + 100).map((userId) => ({
+        topic: `user-notifications:${userId}`,
+        event: "notification_created",
+        payload: { category: options.category ?? "announcement" },
+      }));
+      try {
+        const response = await fetch(`${env.supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: env.supabaseServiceRoleKey,
+            Authorization: `Bearer ${env.supabaseServiceRoleKey}`,
+          },
+          body: JSON.stringify({ messages }),
+        });
+        if (!response.ok) console.error("[push] Notification realtime broadcast failed:", response.status);
+      } catch (error) {
+        console.error("[push] Notification realtime broadcast error:", error);
+      }
+    }
   }
 
   // 2. Fetch push tokens for recipient users

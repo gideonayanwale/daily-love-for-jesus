@@ -1,7 +1,7 @@
 import { initTRPC, TRPCError } from '@trpc/server';
 import superjson from 'superjson';
 import { z } from 'zod';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { AuthService } from '../auth/auth.service';
@@ -109,6 +109,116 @@ export function buildAppRouter(
         }),
     }),
     ping: publicProcedure.query(() => ({ ok: true, ts: Date.now() })),
+
+    notifications: createRouter({
+      list: protectedProcedure.query(async ({ ctx }) => {
+        const db = databaseService.getContentDb();
+        return db.select({
+          id: schema.notifications.id,
+          title: schema.notifications.title,
+          body: schema.notifications.body,
+          category: schema.notifications.category,
+          resourceType: schema.notifications.resourceType,
+          resourceId: schema.notifications.resourceId,
+          isRead: schema.notifications.isRead,
+          createdAt: schema.notifications.createdAt,
+        }).from(schema.notifications)
+          .where(eq(schema.notifications.userId, ctx.user.id))
+          .orderBy(desc(schema.notifications.createdAt))
+          .limit(100);
+      }),
+      markRead: protectedProcedure
+        .input(z.object({ id: z.number().int().positive() }))
+        .mutation(async ({ ctx, input }) => {
+          const db = databaseService.getContentDb();
+          const updated = await db.update(schema.notifications)
+            .set({ isRead: true })
+            .where(and(
+              eq(schema.notifications.id, input.id),
+              eq(schema.notifications.userId, ctx.user.id),
+            ))
+            .returning({ id: schema.notifications.id });
+          if (!updated.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'Notification not found.' });
+          return { success: true };
+        }),
+      markAllRead: protectedProcedure.mutation(async ({ ctx }) => {
+        const db = databaseService.getContentDb();
+        const updated = await db.update(schema.notifications)
+          .set({ isRead: true })
+          .where(and(
+            eq(schema.notifications.userId, ctx.user.id),
+            eq(schema.notifications.isRead, false),
+          ))
+          .returning({ id: schema.notifications.id });
+        return { success: true, updated: updated.length };
+      }),
+    }),
+
+
+    superAdminOverview: strictAdminProcedure.query(async () => {
+      const accountDb = databaseService.getAccountDb();
+      const contentDb = databaseService.getContentDb();
+      const countRows = async (db: any, table: any, where?: any) => {
+        const query = db.select({ count: sql<number>`cast(count(*) as int)` }).from(table);
+        const rows = where ? await query.where(where) : await query;
+        return rows[0]?.count ?? 0;
+      };
+
+      const metricTasks = [
+        countRows(accountDb, schema.users),
+        countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
+        countRows(contentDb, schema.communities),
+        countRows(contentDb, schema.communities, eq(schema.communities.status, 'active')),
+        countRows(contentDb, schema.groups),
+        countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
+        countRows(contentDb, schema.readingLogs),
+        countRows(contentDb, schema.bibleTranslations),
+        countRows(contentDb, schema.bibleVerses),
+        countRows(contentDb, schema.hymns),
+        countRows(contentDb, schema.devotionals),
+        countRows(contentDb, schema.chatMessages),
+        countRows(contentDb, schema.notifications),
+        countRows(contentDb, schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
+      ];
+      const [
+        users, elevatedAdmins, communities, activeCommunities, groups, activeGroupMemberships,
+        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals, chatMessages,
+        notifications, anonymousVisits,
+      ] = await Promise.all(metricTasks);
+      const [databaseHealth, recentAuditEvents] = await Promise.all([
+        databaseService.checkHealth(),
+        contentDb.select({
+          id: schema.auditLogs.id,
+          actorId: schema.auditLogs.actorId,
+          action: schema.auditLogs.action,
+          resourceType: schema.auditLogs.resourceType,
+          resourceId: schema.auditLogs.resourceId,
+          occurredAt: schema.auditLogs.occurredAt,
+        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12),
+      ]);
+
+      return {
+        generatedAt: new Date().toISOString(),
+        metrics: {
+          users,
+          elevatedAdmins,
+          communities,
+          activeCommunities,
+          groups,
+          activeGroupMemberships,
+          readingLogs,
+          bibleTranslations,
+          bibleVerses,
+          hymns,
+          devotionals,
+          chatMessages,
+          notifications,
+          anonymousVisits,
+        },
+        databaseHealth,
+        recentAuditEvents,
+      };
+    }),
 
     auth: createRouter({
       me: protectedProcedure.query(({ ctx }) => ({ ...ctx.user, isSuperAdmin: ctx.isSuperAdmin === true })),
@@ -430,15 +540,15 @@ export function buildAppRouter(
         }),
     }),
     teacherAssignment: createRouter({
-      listGroups: adminProcedure.query(async ({ ctx }) => {
+      listGroups: protectedProcedure.query(async ({ ctx }) => {
         return communityService.getAdminGroups(ctx.user.id);
       }),
-      listEligibleUsers: adminProcedure
+      listEligibleUsers: protectedProcedure
         .input(z.object({ groupId: z.number().int().positive() }))
         .query(async ({ ctx, input }) => {
           return communityService.getTeacherCandidates(ctx.user.id, input.groupId);
         }),
-      assign: adminProcedure
+      assign: protectedProcedure
         .input(z.object({
           groupId: z.number().int().positive(),
           userId: z.string().uuid(),
@@ -447,7 +557,7 @@ export function buildAppRouter(
         .mutation(async ({ ctx, input }) => {
           return communityService.assignGroupTeacher(ctx.user.id, input.groupId, input.userId, input.role);
         }),
-      remove: adminProcedure
+      remove: protectedProcedure
         .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
         .mutation(async ({ ctx, input }) => {
           return communityService.removeGroupTeacher(ctx.user.id, input.groupId, input.userId);

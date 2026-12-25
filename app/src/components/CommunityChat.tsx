@@ -180,7 +180,7 @@ export function CommunityChat({
     } catch {
       // Offline fallback: keep existing messages
     }
-  }, [activeChannel, communityId, groupId, activeDmUser?.id, currentChannelKey]);
+  }, [activeChannel, communityId, groupId, activeDmUser, currentChannelKey]);
 
   const syncOfflineQueue = useCallback(async () => {
     try {
