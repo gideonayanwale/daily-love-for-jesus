@@ -17,9 +17,10 @@ const DevotionalDetail = lazy(() => import('./pages/DevotionalDetail'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Community = lazy(() => import('./pages/Community'))
 const Login = lazy(() => import('./pages/Login'))
+const PersonalStudySpace = lazy(() => import('./pages/PersonalStudySpace'))
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
 const DevotionalAdmin = lazy(() => import('./pages/admin/DevotionalAdmin'))
 const CommunityOwnerAdmin = lazy(() => import('./pages/admin/CommunityOwnerAdmin'))
-const SuperAdminDashboard = lazy(() => import('./pages/admin/SuperAdminDashboard'))
 const TeacherAssignmentAdmin = lazy(() => import('./pages/admin/TeacherAssignmentAdmin'))
 
 function App() {
@@ -28,16 +29,7 @@ function App() {
       <Routes>
         <Route path="/" element={<AppLayout />}>
           <Route index element={<Suspense fallback={<Loading />}><Home /></Suspense>} />
-          <Route
-            path="dashboard"
-            element={
-              <PrivateRoute>
-                <Suspense fallback={<Loading />}>
-                  <Dashboard />
-                </Suspense>
-              </PrivateRoute>
-            }
-          />
+          <Route path="dashboard" element={<PrivateRoute><Suspense fallback={<Loading />}><Dashboard /></Suspense></PrivateRoute>} />
           {/* Bible, hymns, and published devotionals intentionally remain public. */}
           <Route path="bible" element={<Suspense fallback={<Loading />}><Bible /></Suspense>} />
           <Route path="bible/:bookNumber" element={<Suspense fallback={<Loading />}><BibleChapter /></Suspense>} />
@@ -46,58 +38,15 @@ function App() {
           <Route path="hymns/:id" element={<Suspense fallback={<Loading />}><HymnDetail /></Suspense>} />
           <Route path="devotionals" element={<Suspense fallback={<Loading />}><Devotionals /></Suspense>} />
           <Route path="devotionals/:id" element={<Suspense fallback={<Loading />}><DevotionalDetail /></Suspense>} />
-          <Route
-            path="community"
-            element={
-              <PrivateRoute>
-                <Suspense fallback={<Loading />}><Community /></Suspense>
-              </PrivateRoute>
-            }
-          />
+          <Route path="community" element={<PrivateRoute><Suspense fallback={<Loading />}><Community /></Suspense></PrivateRoute>} />
           <Route path="settings" element={<PrivateRoute><Suspense fallback={<Loading />}><Settings /></Suspense></PrivateRoute>} />
-          <Route
-            path="admin/overview"
-            element={
-              <AdminRoute>
-                <Suspense fallback={<Loading />}>
-                  <SuperAdminDashboard />
-                </Suspense>
-              </AdminRoute>
-            }
-          />
-          <Route
-            path="admin/devotionals"
-            element={
-              <AdminRoute>
-                <Suspense fallback={<Loading />}>
-                  <DevotionalAdmin />
-                </Suspense>
-              </AdminRoute>
-            }
-          />
-          <Route
-            path="admin/roles"
-            element={
-              <AdminRoute>
-                <Suspense fallback={<Loading />}>
-                  <CommunityOwnerAdmin />
-                </Suspense>
-              </AdminRoute>
-            }
-          />
-          <Route
-            path="admin/teachers"
-            element={
-              <PrivateRoute>
-                <Suspense fallback={<Loading />}>
-                  <TeacherAssignmentAdmin />
-                </Suspense>
-              </PrivateRoute>
-            }
-          />
+          <Route path="study-space" element={<PrivateRoute><Suspense fallback={<Loading />}><PersonalStudySpace /></Suspense></PrivateRoute>} />
+          <Route path="notifications" element={<PrivateRoute><Suspense fallback={<Loading />}><NotificationsPage /></Suspense></PrivateRoute>} />
+          <Route path="admin/devotionals" element={<AdminRoute><Suspense fallback={<Loading />}><DevotionalAdmin /></Suspense></AdminRoute>} />
+          <Route path="admin/roles" element={<AdminRoute><Suspense fallback={<Loading />}><CommunityOwnerAdmin /></Suspense></AdminRoute>} />
+          <Route path="admin/teachers" element={<PrivateRoute><Suspense fallback={<Loading />}><TeacherAssignmentAdmin /></Suspense></PrivateRoute>} />
         </Route>
         <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} />
-        {/* Unknown URLs return visitors to the homepage. */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppErrorBoundary>
