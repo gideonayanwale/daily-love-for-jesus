@@ -612,7 +612,7 @@ export function BibleScreen() {
               keyExtractor={(item) => item.shortName}
               renderItem={({ item }) => {
                 const itemCode = item.code ?? item.shortName;
-                const deliveryMode = item.deliveryMode ?? 'local';
+                const deliveryMode = item.deliveryMode ?? (itemCode === 'KJV' || itemCode === 'OYCB' ? 'local' : 'provider');
                 const isExternal = deliveryMode === 'external' && Boolean(item.externalUrl);
                 const isProvider = deliveryMode === 'provider';
                 const isInbuilt = itemCode === 'KJV';
