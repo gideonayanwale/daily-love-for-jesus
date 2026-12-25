@@ -110,6 +110,54 @@ export function buildAppRouter(
     }),
     ping: publicProcedure.query(() => ({ ok: true, ts: Date.now() })),
 
+    superAdminOverview: strictAdminProcedure.query(async () => {
+      const accountDb = databaseService.getAccountDb();
+      const contentDb = databaseService.getContentDb();
+      const countRows = async (db: any, table: any, where?: any) => {
+        const query = db.select({ count: sql<number>`cast(count(*) as int)` }).from(table);
+        const rows = where ? await query.where(where) : await query;
+        return rows[0]?.count ?? 0;
+      };
+
+      const metricTasks = [
+        countRows(accountDb, schema.users),
+        countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
+        countRows(contentDb, schema.communities),
+        countRows(contentDb, schema.communities, eq(schema.communities.status, 'active')),
+        countRows(contentDb, schema.groups),
+        countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
+        countRows(contentDb, schema.readingLogs),
+      ];
+      const [users, elevatedAdmins, communities, activeCommunities, groups, activeGroupMemberships, readingLogs] =
+        await Promise.all(metricTasks);
+      const [databaseHealth, recentAuditEvents] = await Promise.all([
+        databaseService.checkHealth(),
+        contentDb.select({
+          id: schema.auditLogs.id,
+          actorId: schema.auditLogs.actorId,
+          action: schema.auditLogs.action,
+          resourceType: schema.auditLogs.resourceType,
+          resourceId: schema.auditLogs.resourceId,
+          occurredAt: schema.auditLogs.occurredAt,
+        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12),
+      ]);
+
+      return {
+        generatedAt: new Date().toISOString(),
+        metrics: {
+          users,
+          elevatedAdmins,
+          communities,
+          activeCommunities,
+          groups,
+          activeGroupMemberships,
+          readingLogs,
+        },
+        databaseHealth,
+        recentAuditEvents,
+      };
+    }),
+
     auth: createRouter({
       me: protectedProcedure.query(({ ctx }) => ({ ...ctx.user, isSuperAdmin: ctx.isSuperAdmin === true })),
       updateProfile: protectedProcedure
