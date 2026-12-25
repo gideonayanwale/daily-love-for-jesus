@@ -8,7 +8,7 @@ interface SendPushOptions {
   groupId?: number;
   title: string;
   body: string;
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
   category?: string;
 }
 
