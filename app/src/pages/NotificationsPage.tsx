@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bell, CheckCheck, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
@@ -8,10 +8,9 @@ import { Button } from '@/components/ui/button';
 export default function NotificationsPage() {
   const { user } = useAuth();
   const query = trpc.notifications.list.useQuery(undefined, { enabled: Boolean(user?.id), refetchInterval: 60_000, refetchOnWindowFocus: true });
-  const markReadMutation = trpc.notifications.markRead.useMutation({ onSuccess: () => { void query.refetch(); } });
-  const markAllReadMutation = trpc.notifications.markAllRead.useMutation({ onSuccess: () => { void query.refetch(); } });
-  const items = query.data ?? [];
-  const refetchNotifications = useCallback(() => { void query.refetch(); }, [query.refetch]);
+  const { data: items = [], refetch: refetchNotifications } = query;
+  const markReadMutation = trpc.notifications.markRead.useMutation({ onSuccess: () => { void refetchNotifications(); } });
+  const markAllReadMutation = trpc.notifications.markAllRead.useMutation({ onSuccess: () => { void refetchNotifications(); } });
   const [busy, setBusy] = useState<number | null>(null);
 
   useEffect(() => {
