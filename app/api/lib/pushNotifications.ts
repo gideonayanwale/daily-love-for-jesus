@@ -49,7 +49,7 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
     recipientIds = profiles.map((profile: { id: string }) => profile.id);
     if (profiles.length) {
       const now = new Date();
-      await db.insert(users).values(profiles.map((profile: any) => ({
+      await db.insert(users).values(profiles.map((profile) => ({
         id: profile.id,
         email: profile.email,
         name: profile.name ?? "Believer",
