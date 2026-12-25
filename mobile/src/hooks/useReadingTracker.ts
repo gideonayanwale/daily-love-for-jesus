@@ -5,6 +5,7 @@ import { ReadingTrackerService } from "../lib/readingTracker";
 interface UseReadingTrackerOptions {
   bookNumber: number;
   chapter: number;
+  versesRead?: number;
   groupId?: number;
   onReadCompleted?: () => void;
 }
@@ -12,6 +13,7 @@ interface UseReadingTrackerOptions {
 export function useReadingTracker({
   bookNumber,
   chapter,
+  versesRead,
   groupId,
   onReadCompleted,
 }: UseReadingTrackerOptions) {
@@ -63,6 +65,7 @@ export function useReadingTracker({
         bookNumber,
         chapter,
         timeSpentSeconds,
+        versesRead,
         scrollDepth: capturedScrollDepth,
         groupId,
       });
@@ -76,7 +79,7 @@ export function useReadingTracker({
     } catch (err) {
       console.warn("[useReadingTracker] Error marking read:", err);
     }
-  }, [contentId, bookNumber, chapter, groupId, onReadCompleted]); // scrollDepth removed from deps
+  }, [contentId, bookNumber, chapter, versesRead, groupId, onReadCompleted]); // scrollDepth removed from deps
 
   /**
    * Scroll handler listening for >= 90% scroll depth

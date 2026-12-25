@@ -8,15 +8,19 @@
  * - Race-condition safe: new logs added during a sync flight are never lost
  */
 
+import { getMobileAuthToken } from './supabase';
+
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
-  contentType: "bible_chapter" | "devotional" | "reading_assignment";
+  contentType: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
   bookNumber?: number;
   chapter?: number;
   timeSpent: number;       // In seconds
+  versesRead?: number;
   scrollDepth: number;     // 0-100 percentage
   completedAt: string;     // ISO timestamp
   clientLogId: string;     // Unique UUID for idempotency
+  sessionId: string;       // Shared by activity segments from one reading visit
   groupId?: number;
 }
 
@@ -75,6 +79,13 @@ class StorageAdapter {
 
 const storage = new StorageAdapter();
 
+function generateSessionUuid(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const random = Math.random() * 16 | 0;
+    return (character === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+  });
+}
+
 function generateClientUuid(): string {
   return "log_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
 }
@@ -101,25 +112,22 @@ export class ReadingTrackerService {
    */
   static async recordReading(params: {
     contentId: string;
-    contentType?: "bible_chapter" | "devotional" | "reading_assignment";
+    contentType?: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
     bookNumber?: number;
     chapter?: number;
     timeSpentSeconds: number;
+    versesRead?: number;
     scrollDepth?: number;
     groupId?: number;
   }): Promise<ReadingLogPayload> {
     const queue = await this.getQueue();
 
-    // Prevent immediate duplicate log for the exact same chapter on the same day
-    const today = new Date().toISOString().split("T")[0];
-    const alreadyRecorded = queue.some(
-      (item) => item.contentId === params.contentId && item.completedAt.startsWith(today)
+    // Suppress duplicate completion callbacks, but allow genuine rereading sessions.
+    const recentDuplicate = queue.find((item) =>
+      item.contentId === params.contentId
+      && Date.now() - new Date(item.completedAt).getTime() < 30_000
     );
-
-    if (alreadyRecorded) {
-      const existing = queue.find((i) => i.contentId === params.contentId)!;
-      return existing;
-    }
+    if (recentDuplicate) return recentDuplicate;
 
     const payload: ReadingLogPayload = {
       contentId: params.contentId,
@@ -127,9 +135,11 @@ export class ReadingTrackerService {
       bookNumber: params.bookNumber,
       chapter: params.chapter,
       timeSpent: Math.max(1, params.timeSpentSeconds),
+      versesRead: params.versesRead ?? 0,
       scrollDepth: params.scrollDepth ?? 100,
       completedAt: new Date().toISOString(),
       clientLogId: generateClientUuid(),
+      sessionId: generateSessionUuid(),
       groupId: params.groupId,
     };
 
@@ -159,54 +169,49 @@ export class ReadingTrackerService {
     }
 
     const queue = await this.getQueue();
-    if (queue.length === 0) {
-      return { synced: 0, remaining: 0 };
-    }
+    if (queue.length === 0) return { synced: 0, remaining: 0 };
 
     this.isSyncing = true;
     const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
-    const token = options?.authToken ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
-
-    // Snapshot the IDs we are about to sync so new items added during the
-    // fetch flight are not accidentally removed from the queue on success.
-    const syncingIds = new Set(queue.map((item) => item.clientLogId));
+    const token = options?.authToken ?? await getMobileAuthToken();
+    const processedIds = new Set<string>();
+    let processedCount = 0;
 
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         Accept: "application/json",
       };
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      // Both API runtimes enforce a bounded 100-record batch.
+      for (let offset = 0; offset < queue.length; offset += 100) {
+        const batch = queue.slice(offset, offset + 100);
+        const response = await fetch(`${apiUrl}/api/tracking/sync`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ logs: batch }),
+        });
+        if (!response.ok) throw new Error(`Sync HTTP ${response.status} after ${processedCount} records`);
+        await response.json();
+        for (const item of batch) processedIds.add(item.clientLogId);
+        processedCount += batch.length;
       }
 
-      const response = await fetch(`${apiUrl}/api/tracking/sync`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ logs: queue }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Sync HTTP ${response.status}`);
-      }
-
-      const result = await response.json();
-      console.log(`[ReadingTracker] Sync succeeded! Synced ${result.syncedCount} records.`);
-
-      // Remove ONLY the items we synced — preserve any new items added during flight
       const currentQueue = await this.getQueue();
-      const remaining = currentQueue.filter((item) => !syncingIds.has(item.clientLogId));
+      const remaining = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
       await storage.setItem(STORAGE_KEY, JSON.stringify(remaining));
-
-      this.isSyncing = false;
-      return { synced: queue.length, remaining: remaining.length };
+      console.log(`[ReadingTracker] Sync succeeded! Processed ${processedCount} records.`);
+      return { synced: processedCount, remaining: remaining.length };
     } catch (err) {
-      console.warn(
-        "[ReadingTracker] Sync failed (device offline or server unreachable). Will retry later:",
-        err
-      );
+      // Preserve unsent batches for retry, but remove batches already accepted.
+      const currentQueue = await this.getQueue();
+      const remaining = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
+      await storage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+      console.warn("[ReadingTracker] Partial/offline sync; remaining records will retry:", err);
+      return { synced: processedCount, remaining: remaining.length };
+    } finally {
       this.isSyncing = false;
-      return { synced: 0, remaining: queue.length };
     }
   }
 }

@@ -1,5 +1,5 @@
-import { getDb } from "../queries/connection";
-import { pushTokens, notifications, groupMembers } from "@db/schema";
+import { getDb, getSupabaseDb } from "../queries/connection";
+import { pushTokens, notifications, groupMembers, users } from "@db/schema";
 import { eq, inArray, and } from "drizzle-orm";
 import { env } from "./env";
 
@@ -29,9 +29,44 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
     recipientIds = members.map((m) => m.userId);
   }
 
+  recipientIds = [...new Set(recipientIds)];
   if (recipientIds.length === 0) {
     return { sent: 0, recipientCount: 0 };
   }
+
+  // Mirror only the minimal verified account profile into the content database
+  // before inserting notification rows that reference users(id).
+  const accountDb = await getSupabaseDb();
+  if (accountDb) {
+    const profiles = await accountDb.select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      avatar: users.avatar,
+      createdAt: users.createdAt,
+      lastSignInAt: users.lastSignInAt,
+    }).from(users).where(inArray(users.id, recipientIds));
+    recipientIds = profiles.map((profile: { id: string }) => profile.id);
+    if (profiles.length) {
+      const now = new Date();
+      await db.insert(users).values(profiles.map((profile) => ({
+        id: profile.id,
+        email: profile.email,
+        name: profile.name ?? "Believer",
+        avatar: profile.avatar ?? null,
+        role: "user",
+        createdAt: profile.createdAt ?? now,
+        updatedAt: now,
+        lastSignInAt: profile.lastSignInAt ?? now,
+      }))).onConflictDoNothing({ target: users.id });
+    }
+  } else {
+    const existingProfiles = await db.select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, recipientIds));
+    recipientIds = existingProfiles.map((profile: { id: string }) => profile.id);
+  }
+  if (recipientIds.length === 0) return { sent: 0, recipientCount: 0 };
 
   // 1. Create in-app notifications for each recipient
   const notificationRows = recipientIds.map((userId) => ({
@@ -47,7 +82,9 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
 
   let stored = false;
   try {
-    await db.insert(notifications).values(notificationRows);
+    for (let offset = 0; offset < notificationRows.length; offset += 500) {
+      await db.insert(notifications).values(notificationRows.slice(offset, offset + 500));
+    }
     stored = true;
   } catch (err) {
     console.error("[push] Failed to record in-app notifications:", err);
@@ -116,4 +153,18 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
     console.warn("[push] Expo push dispatch error (will still show in-app):", err);
     return { sent: 0, recipientCount: recipientIds.length, error: String(err) };
   }
+}
+
+
+/** Sends a personal devotional/announcement notification to every registered account. */
+export async function sendNotificationToAllUsers(
+  options: Omit<SendPushOptions, "userIds" | "groupId">,
+) {
+  const accountDb = await getSupabaseDb();
+  if (!accountDb) throw new Error("Supabase account database is unavailable.");
+  const accounts = await accountDb.select({ userId: users.id }).from(users);
+  return sendTargetedPushNotification({
+    ...options,
+    userIds: accounts.map((account: { userId: string }) => account.userId),
+  });
 }

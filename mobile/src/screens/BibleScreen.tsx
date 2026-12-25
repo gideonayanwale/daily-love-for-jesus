@@ -74,6 +74,7 @@ export function BibleScreen() {
   } = useReadingTracker({
     bookNumber: selectedBook.id,
     chapter: selectedChapter,
+    versesRead: verses.length,
   });
 
   // Modals

@@ -1,7 +1,8 @@
 import { initTRPC, TRPCError } from '@trpc/server';
+import { randomUUID } from 'node:crypto';
 import superjson from 'superjson';
 import { z } from 'zod';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { AuthService } from '../auth/auth.service';
@@ -73,6 +74,107 @@ export function buildAppRouter(
   communityService: CommunityService,
   databaseService: DatabaseService,
 ) {
+  const getAllAccountUserIds = async () => {
+    const accountDb = databaseService.getAccountDb();
+    const ids: string[] = [];
+    const pageSize = 1000;
+    let offset = 0;
+    while (true) {
+      const page = await accountDb.select({ id: schema.users.id })
+        .from(schema.users)
+        .orderBy(desc(schema.users.createdAt))
+        .limit(pageSize)
+        .offset(offset);
+      ids.push(...page.map((row: { id: string }) => row.id));
+      if (page.length < pageSize) break;
+      offset += pageSize;
+    }
+    return ids;
+  };
+
+  const persistAndBroadcastNotifications = async (
+    recipientIds: string[],
+    notification: {
+      title: string;
+      body: string;
+      category: string;
+      resourceType?: string;
+      resourceId?: string;
+    },
+  ) => {
+    const uniqueIds = [...new Set(recipientIds)].filter(Boolean);
+    if (!uniqueIds.length) return { recipientCount: 0, realtimeRecipients: 0 };
+    const accountDb = databaseService.getAccountDb();
+    const contentDb = databaseService.getContentDb();
+    const deliveredIds: string[] = [];
+
+    for (let offset = 0; offset < uniqueIds.length; offset += 500) {
+      const batch = uniqueIds.slice(offset, offset + 500);
+      const profiles = await accountDb.select({
+        id: schema.users.id,
+        email: schema.users.email,
+        name: schema.users.name,
+        avatar: schema.users.avatar,
+        createdAt: schema.users.createdAt,
+        lastSignInAt: schema.users.lastSignInAt,
+      }).from(schema.users).where(inArray(schema.users.id, batch));
+      if (!profiles.length) continue;
+
+      const now = new Date();
+      await contentDb.insert(schema.users).values(profiles.map((profile: any) => ({
+        id: profile.id,
+        email: profile.email,
+        name: profile.name ?? 'Believer',
+        avatar: profile.avatar ?? null,
+        role: 'user',
+        createdAt: profile.createdAt ?? now,
+        updatedAt: now,
+        lastSignInAt: profile.lastSignInAt ?? now,
+      }))).onConflictDoNothing({ target: schema.users.id });
+
+      await contentDb.insert(schema.notifications).values(profiles.map((profile: { id: string }) => ({
+        userId: profile.id,
+        title: notification.title.slice(0, 255),
+        body: notification.body,
+        category: notification.category,
+        resourceType: notification.resourceType ?? null,
+        resourceId: notification.resourceId ?? null,
+        isRead: false,
+      })));
+      deliveredIds.push(...profiles.map((profile: { id: string }) => profile.id));
+    }
+
+    const supabaseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    let realtimeRecipients = 0;
+    if (supabaseUrl && serviceRoleKey) {
+      for (let offset = 0; offset < deliveredIds.length; offset += 100) {
+        const batch = deliveredIds.slice(offset, offset + 100);
+        const messages = batch.map((userId) => ({
+          topic: `user-notifications:${userId}`,
+          event: 'notification_created',
+          payload: { category: notification.category },
+        }));
+        try {
+          const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+            },
+            body: JSON.stringify({ messages }),
+          });
+          if (response.ok) realtimeRecipients += batch.length;
+          else console.error('[notifications] Realtime broadcast failed:', response.status);
+        } catch (error) {
+          console.error('[notifications] Realtime broadcast error:', error);
+        }
+      }
+    }
+    return { recipientCount: deliveredIds.length, realtimeRecipients };
+  };
+
   return createRouter({
     anonymousLog: createRouter({
       list: strictAdminProcedure
@@ -111,6 +213,79 @@ export function buildAppRouter(
     ping: publicProcedure.query(() => ({ ok: true, ts: Date.now() })),
 
     notifications: createRouter({
+      recordSecurityEvent: protectedProcedure
+        .input(z.object({ eventType: z.enum(['sign_in', 'account_created']) }))
+        .mutation(async ({ ctx, input }) => {
+          const db = databaseService.getContentDb();
+          const recentCutoff = new Date(Date.now() - 15 * 60 * 1000);
+          const recent = await db.select({ id: schema.notifications.id })
+            .from(schema.notifications)
+            .where(and(
+              eq(schema.notifications.userId, ctx.user.id),
+              eq(schema.notifications.category, 'system'),
+              eq(schema.notifications.resourceType, 'security'),
+              eq(schema.notifications.resourceId, input.eventType),
+              gte(schema.notifications.createdAt, recentCutoff),
+            ))
+            .limit(1);
+          if (recent.length) return { recorded: false };
+          const details = input.eventType === 'sign_in'
+            ? {
+                title: 'New sign-in to your account',
+                body: 'A sign-in to your Daily Love for Jesus account was completed.',
+              }
+            : {
+                title: 'Your account is ready',
+                body: 'Your Daily Love for Jesus account was created successfully.',
+              };
+          const result = await persistAndBroadcastNotifications([ctx.user.id], {
+            ...details,
+            category: 'system',
+            resourceType: 'security',
+            resourceId: input.eventType,
+          });
+          return { recorded: result.recipientCount > 0 };
+        }),
+      send: adminProcedure
+        .input(z.object({
+          title: z.string().trim().min(1).max(255),
+          body: z.string().trim().min(1).max(10000),
+          sendToAll: z.boolean().default(false),
+          userIds: z.array(z.string().uuid()).max(500).optional(),
+          category: z.enum(['announcement', 'devotional', 'community', 'admin_message', 'reminder', 'system']).default('admin_message'),
+          resourceType: z.string().trim().max(50).optional(),
+          resourceId: z.string().trim().max(100).optional(),
+        }))
+        .mutation(async ({ input }) => {
+          if (input.sendToAll && input.userIds?.length) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose all users or selected users, not both.' });
+          }
+          if (!input.sendToAll && !input.userIds?.length) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Select recipients or enable send to all users.' });
+          }
+          let recipientIds: string[];
+          if (input.sendToAll) {
+            recipientIds = await getAllAccountUserIds();
+          } else {
+            const requested = [...new Set(input.userIds ?? [])];
+            const accountDb = databaseService.getAccountDb();
+            const found = await accountDb.select({ id: schema.users.id })
+              .from(schema.users)
+              .where(inArray(schema.users.id, requested));
+            if (found.length !== requested.length) {
+              throw new TRPCError({ code: 'BAD_REQUEST', message: 'One or more recipients do not exist.' });
+            }
+            recipientIds = requested;
+          }
+          const result = await persistAndBroadcastNotifications(recipientIds, {
+            title: input.title,
+            body: input.body,
+            category: input.category,
+            resourceType: input.resourceType,
+            resourceId: input.resourceId,
+          });
+          return { success: true, ...result };
+        }),
       list: protectedProcedure.query(async ({ ctx }) => {
         const db = databaseService.getContentDb();
         return db.select({
@@ -154,6 +329,250 @@ export function buildAppRouter(
       }),
     }),
 
+
+    activity: createRouter({
+      record: protectedProcedure
+        .input(z.object({
+          contentId: z.string().trim().min(1).max(100),
+          contentType: z.enum(['bible_chapter', 'devotional', 'hymn', 'reading_assignment']),
+          bookNumber: z.number().int().positive().optional(),
+          chapter: z.number().int().positive().optional(),
+          timeSpent: z.number().int().min(1).max(86400),
+          versesRead: z.number().int().min(0).max(1000).optional(),
+          scrollDepth: z.number().int().min(0).max(100),
+          completedAt: z.string().datetime(),
+          clientLogId: z.string().trim().min(8).max(100),
+          sessionId: z.string().uuid().optional(),
+        }))
+        .mutation(async ({ ctx, input }) => {
+          const db = databaseService.getContentDb();
+          const completedAt = new Date(input.completedAt);
+          const now = Date.now();
+          if (!Number.isFinite(completedAt.getTime()) || completedAt.getTime() > now + 5 * 60_000) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid activity timestamp.' });
+          }
+          const profileNow = new Date();
+          await db.insert(schema.users).values({
+            id: ctx.user.id,
+            email: ctx.user.email ?? null,
+            name: ctx.user.name ?? 'Believer',
+            avatar: ctx.user.avatar ?? null,
+            role: 'user',
+            createdAt: ctx.user.createdAt ? new Date(ctx.user.createdAt) : profileNow,
+            updatedAt: profileNow,
+            lastSignInAt: ctx.user.lastSignInAt ? new Date(ctx.user.lastSignInAt) : profileNow,
+          }).onConflictDoNothing({ target: schema.users.id });
+          const inserted = await db.insert(schema.readingLogs).values({
+            userId: ctx.user.id,
+            sessionId: input.sessionId ?? randomUUID(),
+            contentId: input.contentId,
+            contentType: input.contentType,
+            bookNumber: input.bookNumber ?? null,
+            chapter: input.chapter ?? null,
+            timeSpent: input.timeSpent,
+            versesRead: input.versesRead ?? 0,
+            scrollDepth: input.scrollDepth,
+            completedAt: completedAt.getTime() > now ? new Date(now) : completedAt,
+            clientLogId: input.clientLogId,
+          }).onConflictDoNothing({ target: schema.readingLogs.clientLogId }).returning({ id: schema.readingLogs.id });
+          return { recorded: inserted.length > 0 };
+        }),
+      summary: protectedProcedure.query(async ({ ctx }) => {
+        const db = databaseService.getContentDb();
+        const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+        const [aggregateRows, dailyRows] = await Promise.all([
+          db.select({
+            totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
+            totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+            totalVersesRead: sql<number>`coalesce(sum(${schema.readingLogs.versesRead}), 0)::int`,
+            bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+            devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
+            hymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
+            completedSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedBibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedDevotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedHymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+            uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
+            lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
+            weekSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
+            monthSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
+          }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, ctx.user.id)),
+          db.select({
+            day: sql<string>`to_char(date_trunc('day', ${schema.readingLogs.completedAt}), 'YYYY-MM-DD')`,
+            sessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
+            seconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+          }).from(schema.readingLogs)
+            .where(and(eq(schema.readingLogs.userId, ctx.user.id), gte(schema.readingLogs.completedAt, since)))
+            .groupBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`)
+            .orderBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`),
+        ]);
+        const recentRows = await db.select({
+          sessionId: schema.readingLogs.sessionId,
+          contentId: schema.readingLogs.contentId,
+          contentType: schema.readingLogs.contentType,
+          bookNumber: sql<number | null>`max(${schema.readingLogs.bookNumber})`,
+          chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
+          timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+          versesRead: sql<number>`coalesce(max(${schema.readingLogs.versesRead}), 0)::int`,
+          scrollDepth: sql<number | null>`max(${schema.readingLogs.scrollDepth})`,
+          completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
+        }).from(schema.readingLogs)
+          .where(eq(schema.readingLogs.userId, ctx.user.id))
+          .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
+          .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
+          .limit(12);
+        const aggregate = aggregateRows[0];
+        const dayKeys = new Set(dailyRows.map((row: { day: string }) => row.day));
+        let streakDays = 0;
+        const today = new Date().toISOString().slice(0, 10);
+        const cursor = new Date(`${today}T00:00:00.000Z`);
+        if (!dayKeys.has(today)) cursor.setUTCDate(cursor.getUTCDate() - 1);
+        while (dayKeys.has(cursor.toISOString().slice(0, 10))) {
+          streakDays += 1;
+          cursor.setUTCDate(cursor.getUTCDate() - 1);
+        }
+        return {
+          totalSessions: aggregate?.totalSessions ?? 0,
+          totalSeconds: aggregate?.totalSeconds ?? 0,
+          totalVersesRead: aggregate?.totalVersesRead ?? 0,
+          bibleSessions: aggregate?.bibleSessions ?? 0,
+          devotionalSessions: aggregate?.devotionalSessions ?? 0,
+          hymnSessions: aggregate?.hymnSessions ?? 0,
+          completedSessions: aggregate?.completedSessions ?? 0,
+          completedBibleSessions: aggregate?.completedBibleSessions ?? 0,
+          completedDevotionalSessions: aggregate?.completedDevotionalSessions ?? 0,
+          completedHymnSessions: aggregate?.completedHymnSessions ?? 0,
+          completionPercent: aggregate?.totalSessions ? Math.round((aggregate.completedSessions / aggregate.totalSessions) * 100) : 0,
+          uniqueChapters: aggregate?.uniqueChapters ?? 0,
+          uniqueBooks: aggregate?.uniqueBooks ?? 0,
+          weekSessions: aggregate?.weekSessions ?? 0,
+          monthSessions: aggregate?.monthSessions ?? 0,
+          lastActivityAt: aggregate?.lastActivityAt ?? null,
+          streakDays,
+          daily: dailyRows,
+          recent: recentRows,
+        };
+      }),
+    }),
+
+    userActivity: createRouter({
+      list: strictAdminProcedure
+        .input(z.object({
+          limit: z.number().int().min(1).max(100).default(25),
+          offset: z.number().int().min(0).max(100000).default(0),
+          search: z.string().trim().max(160).optional(),
+        }).optional())
+        .query(async ({ input }) => {
+          const accountDb = databaseService.getAccountDb();
+          const contentDb = databaseService.getContentDb();
+          const limit = input?.limit ?? 25;
+          const offset = input?.offset ?? 0;
+          const search = input?.search?.trim();
+          const filter = search
+            ? or(ilike(schema.users.name, `%${search}%`), ilike(schema.users.email, `%${search}%`))
+            : undefined;
+          const [users, countRows] = await Promise.all([
+            filter
+              ? accountDb.select({
+                  id: schema.users.id,
+                  name: schema.users.name,
+                  email: schema.users.email,
+                  role: schema.users.role,
+                  createdAt: schema.users.createdAt,
+                  lastSignInAt: schema.users.lastSignInAt,
+                }).from(schema.users).where(filter).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset)
+              : accountDb.select({
+                  id: schema.users.id,
+                  name: schema.users.name,
+                  email: schema.users.email,
+                  role: schema.users.role,
+                  createdAt: schema.users.createdAt,
+                  lastSignInAt: schema.users.lastSignInAt,
+                }).from(schema.users).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset),
+            filter
+              ? accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users).where(filter)
+              : accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users),
+          ]);
+          const userIds = users.map((user: { id: string }) => user.id);
+          const activityRows = userIds.length ? await contentDb.select({
+            userId: schema.readingLogs.userId,
+            totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
+            totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+            totalVersesRead: sql<number>`coalesce(sum(${schema.readingLogs.versesRead}), 0)::int`,
+            bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+            devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
+            hymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
+            completedSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedBibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedDevotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedHymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+            uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
+            weekSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
+            monthSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
+            lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
+          }).from(schema.readingLogs).where(inArray(schema.readingLogs.userId, userIds)).groupBy(schema.readingLogs.userId) : [];
+          const streakRows = userIds.length ? await contentDb.select({
+            userId: schema.readingLogs.userId,
+            day: sql<string>`to_char(date_trunc('day', ${schema.readingLogs.completedAt}), 'YYYY-MM-DD')`,
+          }).from(schema.readingLogs)
+            .where(and(
+              inArray(schema.readingLogs.userId, userIds),
+              gte(schema.readingLogs.completedAt, sql`now() - interval '365 days'`),
+            ))
+            .groupBy(schema.readingLogs.userId, sql`date_trunc('day', ${schema.readingLogs.completedAt})`) : [];
+          const daysByUser = new Map<string, Set<string>>();
+          for (const row of streakRows) {
+            if (!daysByUser.has(row.userId)) daysByUser.set(row.userId, new Set());
+            daysByUser.get(row.userId)!.add(row.day);
+          }
+          const getStreakDays = (days: Set<string>) => {
+            let cursor = new Date();
+            let key = cursor.toISOString().slice(0, 10);
+            if (!days.has(key)) {
+              cursor.setUTCDate(cursor.getUTCDate() - 1);
+              key = cursor.toISOString().slice(0, 10);
+            }
+            let streak = 0;
+            while (days.has(key) && streak < 365) {
+              streak += 1;
+              cursor.setUTCDate(cursor.getUTCDate() - 1);
+              key = cursor.toISOString().slice(0, 10);
+            }
+            return streak;
+          };
+          const byUser = new Map(activityRows.map((row: any) => [row.userId, row]));
+          return {
+            items: users.map((user: { id: string }) => {
+              const activity: any = byUser.get(user.id) ?? {};
+              const totalSessions = activity.totalSessions ?? 0;
+              const completedSessions = activity.completedSessions ?? 0;
+              return {
+                ...user,
+                totalSessions,
+                totalSeconds: activity.totalSeconds ?? 0,
+                totalVersesRead: activity.totalVersesRead ?? 0,
+                bibleSessions: activity.bibleSessions ?? 0,
+                devotionalSessions: activity.devotionalSessions ?? 0,
+                hymnSessions: activity.hymnSessions ?? 0,
+                completedSessions,
+                completedBibleSessions: activity.completedBibleSessions ?? 0,
+                completedDevotionalSessions: activity.completedDevotionalSessions ?? 0,
+                completedHymnSessions: activity.completedHymnSessions ?? 0,
+                completionPercent: totalSessions ? Math.round((completedSessions / totalSessions) * 100) : 0,
+                uniqueChapters: activity.uniqueChapters ?? 0,
+                uniqueBooks: activity.uniqueBooks ?? 0,
+                streakDays: getStreakDays(daysByUser.get(user.id) ?? new Set<string>()),
+                weekSessions: activity.weekSessions ?? 0,
+                monthSessions: activity.monthSessions ?? 0,
+                lastActivityAt: activity.lastActivityAt ?? null,
+              };
+            }),
+            total: countRows[0]?.count ?? 0,
+          };
+        }),
+    }),
 
     superAdminOverview: strictAdminProcedure.query(async () => {
       const accountDb = databaseService.getAccountDb();
@@ -408,7 +827,24 @@ export function buildAppRouter(
           }),
         )
         .mutation(async ({ input }) => {
-          return devotionalsService.create(input);
+          const devotional = await devotionalsService.create(input);
+          if (devotional?.isPublished) {
+            try {
+              const recipientIds = await getAllAccountUserIds();
+              await persistAndBroadcastNotifications(recipientIds, {
+                title: `New devotional: ${devotional.title}`,
+                body: devotional.scripture
+                  ? `A new devotional is available. Scripture: ${devotional.scripture}`
+                  : 'A new devotional is available in Daily Love for Jesus.',
+                category: 'devotional',
+                resourceType: 'devotional',
+                resourceId: String(devotional.id),
+              });
+            } catch (error) {
+              console.error('[devotional] Published devotional notification failed:', error);
+            }
+          }
+          return devotional;
         }),
     }),
 

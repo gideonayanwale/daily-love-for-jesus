@@ -1,0 +1,115 @@
+import { useEffect, useRef } from 'react';
+import { trpc } from '@/providers/trpc';
+import { useAuth } from '@/hooks/useAuth';
+
+export type TrackedContentType = 'bible_chapter' | 'devotional' | 'hymn' | 'reading_assignment';
+
+interface ContentActivityOptions {
+  contentId: string;
+  contentType: TrackedContentType;
+  bookNumber?: number;
+  chapter?: number;
+  versesRead?: number;
+  enabled?: boolean;
+}
+
+/** Records active reading time in small idempotent intervals, including a final
+ * partial interval when the reader leaves or backgrounds the page. */
+export function useContentActivityTracker({
+  contentId,
+  contentType,
+  bookNumber,
+  chapter,
+  versesRead = 0,
+  enabled = true,
+}: ContentActivityOptions) {
+  const { isAuthenticated, hasProfile } = useAuth();
+  const mutation = trpc.activity.record.useMutation();
+  const mutateRef = useRef(mutation.mutate);
+
+  useEffect(() => {
+    mutateRef.current = mutation.mutate;
+  }, [mutation.mutate]);
+
+  useEffect(() => {
+    if (!enabled || !contentId || !isAuthenticated || !hasProfile) return;
+
+    let segmentStartedAt = Date.now();
+    const makeUuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+      const random = Math.random() * 16 | 0;
+      return (character === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+    });
+    const sessionId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : makeUuid();
+    let completionRecorded = false;
+    let visible = document.visibilityState === 'visible';
+    let maxScrollDepth = 0;
+
+    const updateScrollDepth = () => {
+      const root = document.documentElement;
+      const fullHeight = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0);
+      const scrollable = fullHeight - window.innerHeight;
+      const depth = scrollable <= 0
+        ? 100
+        : Math.round(((window.scrollY + window.innerHeight) / fullHeight) * 100);
+      maxScrollDepth = Math.max(maxScrollDepth, Math.min(100, Math.max(0, depth)));
+    };
+
+    const flush = () => {
+      if (!visible) return;
+      const seconds = Math.floor((Date.now() - segmentStartedAt) / 1000);
+      if (seconds < 5) return;
+      segmentStartedAt = Date.now();
+      const isFirstCompletion = maxScrollDepth >= 90 && !completionRecorded;
+      const clientLogId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      if (isFirstCompletion) completionRecorded = true;
+      mutateRef.current({
+        contentId,
+        contentType,
+        sessionId,
+        bookNumber,
+        chapter,
+        versesRead: isFirstCompletion ? versesRead : 0,
+        timeSpent: seconds,
+        scrollDepth: maxScrollDepth,
+        completedAt: new Date().toISOString(),
+        clientLogId,
+      }, {
+        onError: (error) => {
+          if (isFirstCompletion) completionRecorded = false;
+          console.warn('[activity] Could not record reading activity:', error.message);
+        },
+      });
+    };
+
+    const onForceComplete = () => { maxScrollDepth = 100; flush(); };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flush();
+        visible = false;
+      } else {
+        visible = true;
+        segmentStartedAt = Date.now();
+        updateScrollDepth();
+      }
+    };
+
+    updateScrollDepth();
+    window.addEventListener('scroll', updateScrollDepth, { passive: true });
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('dlfj:activity-complete', onForceComplete);
+    const interval = window.setInterval(flush, 30_000);
+
+    return () => {
+      flush();
+      window.clearInterval(interval);
+      window.removeEventListener('scroll', updateScrollDepth);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('dlfj:activity-complete', onForceComplete);
+    };
+  }, [contentId, contentType, bookNumber, chapter, versesRead, enabled, isAuthenticated, hasProfile]);
+}

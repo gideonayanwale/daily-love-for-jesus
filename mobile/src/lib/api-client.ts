@@ -349,3 +349,27 @@ export async function checkBackendConnection(): Promise<{
     };
   }
 }
+
+
+// ── Personal Notifications API ────────────────────────────────────────────────
+export interface MobileNotification {
+  id: number;
+  title: string;
+  body: string;
+  category: string;
+  resourceType: string | null;
+  resourceId: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export const mobileNotificationsApi = {
+  getList: () => request<MobileNotification[]>('/api/notifications'),
+  markRead: (id: number) => request<{ success: boolean }>(`/api/notifications/${id}/read`, { method: 'PATCH' }),
+  markAllRead: () => request<{ success: boolean; updated: number }>('/api/notifications/read-all', { method: 'PATCH' }),
+  recordSecurityEvent: (eventType: 'sign_in' | 'account_created') =>
+    request<{ recorded: boolean }>('/api/notifications/security-event', {
+      method: 'POST',
+      body: JSON.stringify({ eventType }),
+    }),
+};

@@ -14,6 +14,7 @@ import { syncRouter } from "./syncRouter";
 import { env } from "./lib/env";
 import { insertTelegramMessage } from "./queries/telegram";
 import { parseAndCreateDevotional } from "./lib/devotionalParser";
+import { sendNotificationToAllUsers } from "./lib/pushNotifications";
 import { AnonymousVisitRateLimiter } from "./lib/anonymous-analytics";
 
 const anonymousVisitRateLimiter = new AnonymousVisitRateLimiter();
@@ -210,6 +211,19 @@ app.post("/api/telegram/webhook", async (c) => {
     // Try auto-create devotional
     const devotionalId = await parseAndCreateDevotional(db, result[0].id, text);
 
+    if (devotionalId) {
+      try {
+        await sendNotificationToAllUsers({
+          title: "New devotional available",
+          body: "A new Daily Love for Jesus devotional has been published. Open the app to read it.",
+          category: "devotional",
+          data: { resourceType: "devotional", resourceId: String(devotionalId) },
+        });
+      } catch (notificationError) {
+        console.error("[telegram] Devotional inbox notification failed:", notificationError);
+      }
+    }
+
     if (devotionalId && env.supabaseUrl && env.supabaseServiceRoleKey) {
       try {
         const broadcastResponse = await fetch(`${env.supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
@@ -353,6 +367,18 @@ async function pollTelegramMessages(): Promise<void> {
 
         if (inserted && !inserted.processed) {
           const devotionalId = await parseAndCreateDevotional(db, inserted.id, text);
+          if (devotionalId) {
+            try {
+              await sendNotificationToAllUsers({
+                title: "New devotional available",
+                body: "A new Daily Love for Jesus devotional has been published. Open the app to read it.",
+                category: "devotional",
+                data: { resourceType: "devotional", resourceId: String(devotionalId) },
+              });
+            } catch (notificationError) {
+              console.error("[scheduler] Devotional inbox notification failed:", notificationError);
+            }
+          }
           if (devotionalId && env.supabaseUrl && env.supabaseServiceRoleKey) {
             try {
               const response = await fetch(`${env.supabaseUrl}/realtime/v1/api/broadcast?private=true`, {

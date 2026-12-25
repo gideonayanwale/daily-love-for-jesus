@@ -34,19 +34,21 @@ const joinGroupSchema = z.object({
 });
 
 const readingLogItemSchema = z.object({
-  contentId: z.string().min(1).max(500), // e.g. "bible:40:5" or "devotional:12"
-  contentType: z.enum(["bible_chapter", "devotional", "reading_assignment"]).default("bible_chapter"),
+  contentId: z.string().min(1).max(100), // e.g. "bible:40:5", "devotional:12" or "hymn:18"
+  contentType: z.enum(["bible_chapter", "devotional", "hymn", "reading_assignment"]).default("bible_chapter"),
   bookNumber: z.number().int().optional(),
   chapter: z.number().int().optional(),
-  timeSpent: z.number().int().nonnegative().default(0), // in seconds
+  timeSpent: z.number().int().nonnegative().max(86400).default(0), // in seconds
+  versesRead: z.number().int().min(0).max(1000).optional().default(0),
+  sessionId: z.string().uuid().optional(),
   scrollDepth: z.number().int().min(0).max(100).default(100),
   completedAt: z.string().datetime(), // ISO 8601 string
-  clientLogId: z.string().min(1), // unique UUID from offline client queue for idempotency
-  groupId: z.number().int().optional(),
+  clientLogId: z.string().min(8).max(100), // unique client ID for idempotency
+  groupId: z.number().int().positive().optional(),
 });
 
 const syncTrackingSchema = z.object({
-  logs: z.array(readingLogItemSchema).min(1).max(500),
+  logs: z.array(readingLogItemSchema).min(1).max(100),
 });
 
 const announcementCreateSchema = z.object({
@@ -206,6 +208,28 @@ communityRestRouter.post("/groups/join", async (c) => {
       })
       .returning();
 
+    try {
+      const teachers = await db.select({ userId: groupMembers.userId })
+        .from(groupMembers)
+        .where(and(
+          eq(groupMembers.groupId, group.id),
+          eq(groupMembers.status, "active"),
+          inArray(groupMembers.role, ["teacher", "assistant_teacher"]),
+        ));
+      if (teachers.length) {
+        await sendTargetedPushNotification({
+          userIds: teachers.map((teacher) => teacher.userId),
+          groupId: group.id,
+          title: `New member joined ${group.name}`,
+          body: `${user.name || "A new member"} joined the group.`,
+          category: "community",
+          data: { resourceType: "group", resourceId: String(group.id) },
+        });
+      }
+    } catch (notificationError) {
+      console.error("[community] Could not notify group teachers about a new member:", notificationError);
+    }
+
     return c.json({
       success: true,
       message: `Successfully joined ${group.name}!`,
@@ -262,6 +286,8 @@ communityRestRouter.post("/tracking/sync", async (c) => {
         bookNumber: log.bookNumber ?? null,
         chapter: log.chapter ?? null,
         timeSpent: log.timeSpent,
+        versesRead: log.versesRead ?? 0,
+        sessionId: log.sessionId ?? crypto.randomUUID(),
         scrollDepth: log.scrollDepth,
         completedAt: new Date(log.completedAt),
         clientLogId: log.clientLogId,
