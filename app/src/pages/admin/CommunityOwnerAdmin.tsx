@@ -138,7 +138,7 @@ export default function CommunityOwnerAdmin() {
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify({ approve, ...(approve ? { ownerUserId } : {}) }),
       });
-      const result = await readApiResponse<{ success?: boolean }>(response);
+      await readApiResponse<{ success?: boolean }>(response);
       toast.success(approve ? 'Community approved and owner appointed.' : 'Community rejected.');
       await Promise.all([loadAdminData(), utils.community.listForRoleManagement.invalidate()]);
     } catch (error) {
