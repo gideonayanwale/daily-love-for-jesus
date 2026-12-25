@@ -1,8 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system';
 import { BIBLE_BOOKS, MobileVerse } from './bibleApi';
 
 const STORAGE_KEY_PREFIX = '@dailylove_bible_ch:';
 const METADATA_KEY_PREFIX = '@dailylove_bible_meta:';
+const BIBLE_FILES_DIRECTORY = `${FileSystem.documentDirectory ?? ''}bible-offline/`;
+
+function makeChapterFilePath(translation: string, bookNumber: number, chapter: number): string {
+  const safeTranslation = translation.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  return `${BIBLE_FILES_DIRECTORY}${safeTranslation}_${bookNumber}_${chapter}.json`;
+}
 
 export interface DownloadProgress {
   completedChapters: number;
@@ -33,10 +40,19 @@ export async function saveOfflineChapter(
   verses: MobileVerse[]
 ): Promise<void> {
   try {
-    const key = makeChapterKey(translation, bookNumber, chapter);
-    await AsyncStorage.setItem(key, JSON.stringify(verses));
+    if (FileSystem.documentDirectory) {
+      await FileSystem.makeDirectoryAsync(BIBLE_FILES_DIRECTORY, { intermediates: true });
+      await FileSystem.writeAsStringAsync(
+        makeChapterFilePath(translation, bookNumber, chapter),
+        JSON.stringify(verses),
+      );
+      return;
+    }
+    // Fallback for environments where the document directory is unavailable.
+    await AsyncStorage.setItem(makeChapterKey(translation, bookNumber, chapter), JSON.stringify(verses));
   } catch (err) {
     console.warn(`[MobileStorage] Failed to save chapter ${bookNumber}:${chapter}`, err);
+    throw err;
   }
 }
 
@@ -49,10 +65,17 @@ export async function getOfflineChapter(
   chapter: number
 ): Promise<MobileVerse[] | null> {
   try {
-    const key = makeChapterKey(translation, bookNumber, chapter);
-    const raw = await AsyncStorage.getItem(key);
-    if (!raw) return null;
-    return JSON.parse(raw) as MobileVerse[];
+    if (FileSystem.documentDirectory) {
+      const path = makeChapterFilePath(translation, bookNumber, chapter);
+      const info = await FileSystem.getInfoAsync(path);
+      if (info.exists) {
+        const raw = await FileSystem.readAsStringAsync(path);
+        return JSON.parse(raw) as MobileVerse[];
+      }
+    }
+    // Read legacy AsyncStorage chapters so existing downloads remain available after upgrade.
+    const legacyRaw = await AsyncStorage.getItem(makeChapterKey(translation, bookNumber, chapter));
+    return legacyRaw ? JSON.parse(legacyRaw) as MobileVerse[] : null;
   } catch {
     return null;
   }
@@ -67,9 +90,11 @@ export async function isChapterDownloaded(
   chapter: number
 ): Promise<boolean> {
   try {
-    const key = makeChapterKey(translation, bookNumber, chapter);
-    const raw = await AsyncStorage.getItem(key);
-    return raw !== null;
+    if (FileSystem.documentDirectory) {
+      const info = await FileSystem.getInfoAsync(makeChapterFilePath(translation, bookNumber, chapter));
+      if (info.exists) return true;
+    }
+    return (await AsyncStorage.getItem(makeChapterKey(translation, bookNumber, chapter))) !== null;
   } catch {
     return false;
   }
