@@ -65,6 +65,7 @@ export function useContentActivityTracker({
       const clientLogId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID()
         : `web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      if (isFirstCompletion) completionRecorded = true;
       mutateRef.current({
         contentId,
         contentType,
@@ -77,8 +78,10 @@ export function useContentActivityTracker({
         completedAt: new Date().toISOString(),
         clientLogId,
       }, {
-        onSuccess: () => { if (isFirstCompletion) completionRecorded = true; },
-        onError: (error) => console.warn('[activity] Could not record reading activity:', error.message),
+        onError: (error) => {
+          if (isFirstCompletion) completionRecorded = false;
+          console.warn('[activity] Could not record reading activity:', error.message);
+        },
       });
     };
 
@@ -108,5 +111,5 @@ export function useContentActivityTracker({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('dlfj:activity-complete', onForceComplete);
     };
-  }, [contentId, contentType, bookNumber, chapter, enabled, isAuthenticated, hasProfile]);
+  }, [contentId, contentType, bookNumber, chapter, versesRead, enabled, isAuthenticated, hasProfile]);
 }

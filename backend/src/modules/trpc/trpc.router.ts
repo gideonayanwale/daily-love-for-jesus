@@ -172,6 +172,17 @@ export function buildAppRouter(
         }))
         .mutation(async ({ ctx, input }) => {
           const db = databaseService.getContentDb();
+          const profileNow = new Date();
+          await db.insert(schema.users).values({
+            id: ctx.user.id,
+            email: ctx.user.email ?? null,
+            name: ctx.user.name ?? 'Believer',
+            avatar: ctx.user.avatar ?? null,
+            role: 'user',
+            createdAt: ctx.user.createdAt ? new Date(ctx.user.createdAt) : profileNow,
+            updatedAt: profileNow,
+            lastSignInAt: ctx.user.lastSignInAt ? new Date(ctx.user.lastSignInAt) : profileNow,
+          }).onConflictDoNothing({ target: schema.users.id });
           const completedAt = new Date(input.completedAt);
           const now = Date.now();
           if (!Number.isFinite(completedAt.getTime()) || completedAt.getTime() > now + 5 * 60_000) {
@@ -285,18 +296,27 @@ export function buildAppRouter(
           const filter = search
             ? or(ilike(schema.users.name, `%${search}%`), ilike(schema.users.email, `%${search}%`))
             : undefined;
-          const userQuery = accountDb.select({
-            id: schema.users.id,
-            name: schema.users.name,
-            email: schema.users.email,
-            role: schema.users.role,
-            createdAt: schema.users.createdAt,
-            lastSignInAt: schema.users.lastSignInAt,
-          }).from(schema.users).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset);
-          const countQuery = accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users);
           const [users, countRows] = await Promise.all([
-            filter ? userQuery.where(filter) : userQuery,
-            filter ? countQuery.where(filter) : countQuery,
+            filter
+              ? accountDb.select({
+                  id: schema.users.id,
+                  name: schema.users.name,
+                  email: schema.users.email,
+                  role: schema.users.role,
+                  createdAt: schema.users.createdAt,
+                  lastSignInAt: schema.users.lastSignInAt,
+                }).from(schema.users).where(filter).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset)
+              : accountDb.select({
+                  id: schema.users.id,
+                  name: schema.users.name,
+                  email: schema.users.email,
+                  role: schema.users.role,
+                  createdAt: schema.users.createdAt,
+                  lastSignInAt: schema.users.lastSignInAt,
+                }).from(schema.users).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset),
+            filter
+              ? accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users).where(filter)
+              : accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users),
           ]);
           const userIds = users.map((user: { id: string }) => user.id);
           const activityRows = userIds.length ? await contentDb.select({

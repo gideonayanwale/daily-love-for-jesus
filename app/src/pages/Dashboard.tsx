@@ -331,7 +331,7 @@ export default function Dashboard() {
           </div>
           <div className="flex flex-wrap gap-3 text-xs font-semibold text-amber-700 dark:text-amber-400"><span>{activity?.completionPercent ?? 0}% completed</span><span>{activity?.streakDays ?? 0}-day streak</span></div>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {[
             { label: 'Reading sessions', value: activity?.totalSessions ?? 0 },
             { label: 'Bible chapters', value: activity?.uniqueChapters ?? 0 },

@@ -17,6 +17,6 @@ export class TrackingController {
     if (typeof userId !== 'string' || !userId) {
       throw new UnauthorizedException('A verified account is required to sync reading activity.');
     }
-    return this.syncService.syncReadingLogs(userId, body?.logs);
+    return this.syncService.syncReadingLogs(userId, body?.logs, request.user);
   }
 }

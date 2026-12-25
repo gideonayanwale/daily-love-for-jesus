@@ -20,7 +20,7 @@ export class SyncService {
 
   constructor(private readonly dbService: DatabaseService) {}
 
-  async syncReadingLogs(userId: string, rawLogs: unknown) {
+  async syncReadingLogs(userId: string, rawLogs: unknown, profile?: { email?: string | null; name?: string | null; avatar?: string | null; createdAt?: Date | string; lastSignInAt?: Date | string }) {
     const logSchema = z.object({
       contentId: z.string().trim().min(1).max(100),
       contentType: z.enum(['bible_chapter', 'devotional', 'hymn', 'reading_assignment']),
@@ -40,6 +40,20 @@ export class SyncService {
     }
 
     const db = this.dbService.getContentDb();
+    const profileNow = new Date();
+    const profileDate = (value?: Date | string) => value instanceof Date
+      ? value
+      : value ? new Date(value) : profileNow;
+    await db.insert(schema.users).values({
+      id: userId,
+      email: profile?.email ?? null,
+      name: profile?.name ?? 'Believer',
+      avatar: profile?.avatar ?? null,
+      role: 'user',
+      createdAt: profileDate(profile?.createdAt),
+      updatedAt: profileNow,
+      lastSignInAt: profileDate(profile?.lastSignInAt),
+    }).onConflictDoNothing({ target: schema.users.id });
     const groupIds = [...new Set(parsed.data.map((log) => log.groupId).filter((id): id is number => id !== undefined))];
     if (groupIds.length) {
       const memberships = await db.select({ groupId: schema.groupMembers.groupId })
