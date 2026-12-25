@@ -12,11 +12,17 @@ create table if not exists public.users (
   email varchar(320),
   name varchar(255),
   avatar text,
+  phone varchar(50),
+  whatsapp_number varchar(50),
   role varchar(50) default 'user' not null,
   created_at timestamptz default now() not null,
   updated_at timestamptz default now() not null,
   last_sign_in_at timestamptz default now() not null
 );
+
+-- Keep existing installations compatible with the account profile schema.
+alter table public.users add column if not exists phone varchar(50);
+alter table public.users add column if not exists whatsapp_number varchar(50);
 
 -- Index on role for permission checks
 create index if not exists idx_users_role on public.users(role);
