@@ -56,7 +56,10 @@ export default function TeacherAssignmentAdmin() {
 
       {groupsError ? (
         <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/20 p-4 text-sm text-rose-700 dark:text-rose-300" role="alert">
-          You do not have permission to manage Sunday School teachers in this community. An active Community Owner, Community Admin, Elevated Admin, or Super Admin account is required.
+          <p className="font-semibold">Teacher assignments could not be loaded.</p>
+          <p className="mt-1">{groupsError.message}</p>
+          <p className="mt-2 text-xs">Community Owners and Community Admins can manage teachers only in communities where they hold an active leadership role. Elevated Admins and the Super Admin can manage all active communities.</p>
+          <Button className="mt-3" size="sm" variant="outline" onClick={() => void utils.teacherAssignment.listGroups.invalidate()}>Try again</Button>
         </div>
       ) : groups.length === 0 ? (
         <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
@@ -96,7 +99,7 @@ export default function TeacherAssignmentAdmin() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 {[...(group.currentTeacher ? [group.currentTeacher] : []), ...(group.assistantTeachers ?? [])].map((teacher) => (
                   <Button
                     key={teacher.userId}
