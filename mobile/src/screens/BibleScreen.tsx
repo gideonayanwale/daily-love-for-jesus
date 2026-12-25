@@ -87,14 +87,9 @@ export function BibleScreen() {
     setError(null);
     try {
       if (translation === 'DABIBLE_YO') {
-        const cached = await getOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter);
-        if (cached?.length) {
-          setVerses(cached);
-        } else {
-          const remote = await fetchDaBibleChapter(selectedBook.name, selectedBook.id, selectedChapter, 'yo');
-          await saveOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter, remote);
-          setVerses(remote);
-        }
+        const remote = await fetchDaBibleChapter(selectedBook.name, selectedBook.id, selectedChapter, 'yo');
+        await saveOfflineChapter('DABIBLE_YO', selectedBook.id, selectedChapter, remote);
+        setVerses(remote);
       } else {
         const data = await fetchChapterVerses(translation, selectedBook.id, selectedChapter);
         setVerses(data);
@@ -275,7 +270,7 @@ export function BibleScreen() {
               onPress={() => setIsBookModalVisible(true)}
               className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 active:bg-white/20"
             >
-              <Text className="text-white font-bold text-sm">{selectedBook.name}{translation === 'DABIBLE_YO' ? ' · Yorùbá' : ''}</Text>
+              <Text className="text-white font-bold text-sm">{selectedBook.name}{translation === 'OYCB' || translation === 'DABIBLE_YO' ? ' · Yorùbá' : ''}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -330,7 +325,7 @@ export function BibleScreen() {
               <TouchableOpacity onPress={() => setTranslation('KJV')} className={`px-2 py-1.5 ${translation === 'KJV' ? 'bg-amber-500' : 'bg-white/10'}`}>
                 <Text className={`text-xs font-bold ${translation === 'KJV' ? 'text-slate-950' : 'text-white'}`}>English</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => setTranslation('DABIBLE_YO')} className={`px-2 py-1.5 ${translation === 'DABIBLE_YO' ? 'bg-amber-500' : 'bg-white/10'}`}>
+              <TouchableOpacity onPress={() => setTranslation('OYCB')} className={`px-2 py-1.5 ${translation === 'DABIBLE_YO' ? 'bg-amber-500' : 'bg-white/10'}`}>
                 <Text className={`text-xs font-bold ${translation === 'DABIBLE_YO' ? 'text-slate-950' : 'text-white'}`}>Yorùbá</Text>
               </TouchableOpacity>
             </View>
@@ -338,7 +333,7 @@ export function BibleScreen() {
               onPress={() => setIsTransModalVisible(true)}
               className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 active:bg-amber-500/30"
             >
-              <Text className="text-amber-400 font-bold text-xs">{translation === 'DABIBLE_YO' ? 'Yorùbá' : translation}</Text>
+              <Text className="text-amber-400 font-bold text-xs">{translation === 'OYCB' || translation === 'DABIBLE_YO' ? 'Yorùbá' : translation}</Text>
             </TouchableOpacity>
           </View>
         </View>
