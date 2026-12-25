@@ -32,7 +32,6 @@ export const POPULAR_TRANSLATIONS: BibleTranslationInfo[] = [
   // English
   { shortName: "KJV", fullName: "King James Version (1769)", language: "English", isPopular: true },
   { shortName: "NKJV", fullName: "New King James Version (1982)", language: "English", isPopular: true },
-  { shortName: "NIV", fullName: "New International Version (1984)", language: "English", isPopular: true },
   { shortName: "ESV", fullName: "English Standard Version (2016)", language: "English", isPopular: true },
   { shortName: "NLT", fullName: "New Living Translation (2015)", language: "English", isPopular: true },
   { shortName: "WEB", fullName: "World English Bible", language: "English", isPopular: true },
@@ -62,7 +61,7 @@ export const POPULAR_TRANSLATIONS: BibleTranslationInfo[] = [
   { shortName: "SYNOD", fullName: "русский Синодальный Перевод", language: "Russian русский", isPopular: true },
   // Arabic
   { shortName: "NAV", fullName: "كتاب الحياة (Book of Life)", language: "Arabic العربية", isPopular: true },
-  { shortName: "BMYO", fullName: "Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní (Biblica, 2017)", language: "Yorùbá", isPopular: true, code: "OYCB", deliveryMode: "external", externalUrl: "https://www.bible.com/bible/911/GEN.1.BMYO", license: "CC BY-SA 4.0" },
+  { shortName: "BMYO", fullName: "Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní (Biblica, 2017)", language: "Yorùbá", isPopular: true, code: "OYCB", deliveryMode: "local", license: "CC BY-SA 4.0" },
   { shortName: "DaBible", fullName: "Yoruba Bible (DaBible)", language: "Yorùbá", isPopular: true, code: "DABIBLE_YO", deliveryMode: "provider", externalUrl: "https://dabible.com" },
   { shortName: "YBCV", fullName: "Bibeli Mimọ — Crowther Edition with Section Headings", language: "Yorùbá", isPopular: true, code: "YBCV", deliveryMode: "external", externalUrl: "https://www.bible.com/versions/2754-ybcv-bibeli-mim%E1%BB%8D" },
   { shortName: "YCE", fullName: "Yoruba Bible (Bible Society of Nigeria, 2010)", language: "Yorùbá", isPopular: true, code: "YCE", deliveryMode: "external", externalUrl: "https://www.bible.com/versions/207-yce-yoruba-bible" },
@@ -128,9 +127,10 @@ class BibleService {
         }
       }
 
-      this.translationsCache = results;
+      const supportedResults = results.filter((item) => item.shortName.toUpperCase() !== 'NIV');
+      this.translationsCache = supportedResults;
       this.translationsCacheExpiresAt = now + this.CACHE_TTL_MS;
-      return results;
+      return supportedResults;
     } catch {
       return POPULAR_TRANSLATIONS;
     }
@@ -145,6 +145,7 @@ class BibleService {
     chapter: number
   ): Promise<VerseResult[]> {
     const normTranslation = (translation || "KJV").toUpperCase();
+    if (normTranslation === "NIV") throw new Error("NIV is not currently supported by Daily Love for Jesus.");
     const cacheKey = `${normTranslation}:${bookNumber}:${chapter}`;
     const now = Date.now();
 
@@ -181,7 +182,7 @@ class BibleService {
   }
 
   /**
-   * Compare a single verse across multiple translations (e.g. KJV, NIV, ESV, WEB)
+   * Compare a single verse across multiple translations (e.g. KJV, ESV, WEB)
    */
   public async compareVerse(
     bookNumber: number,
@@ -189,7 +190,7 @@ class BibleService {
     verseNumber: number,
     translations: string[]
   ): Promise<Array<{ translation: string; text: string; fullName?: string }>> {
-    const versions = translations && translations.length > 0 ? translations : ["KJV", "WEB", "ESV", "NIV"];
+    const versions = translations && translations.length > 0 ? translations : ["KJV", "WEB", "ESV"];
     const results = await Promise.allSettled(
       versions.map(async (trans) => {
         const chapterVerses = await this.getChapter(trans, bookNumber, chapter);
@@ -220,6 +221,7 @@ class BibleService {
    */
   public async search(translation: string, query: string): Promise<VerseResult[]> {
     const normTranslation = (translation || "KJV").toUpperCase();
+    if (normTranslation === "NIV") throw new Error("NIV is not currently supported by Daily Love for Jesus.");
     const url = `https://bolls.life/search/${normTranslation}/?search=${encodeURIComponent(query)}`;
 
     const res = await fetch(url, {
