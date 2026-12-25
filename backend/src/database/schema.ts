@@ -366,9 +366,12 @@ export const readingLogs = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),
     clientLogId: varchar("client_log_id", { length: 100 }).unique(), // Idempotency key from mobile client
     syncedAt: timestamp("synced_at", { withTimezone: true }).defaultNow().notNull(),
+    versesRead: integer("verses_read").default(0).notNull(),
+    sessionId: uuid("session_id").defaultRandom().notNull(),
   },
   (table) => [
     index("idx_reading_logs_user_completed").on(table.userId, table.completedAt),
+    index("reading_logs_user_session_idx").on(table.userId, table.sessionId),
     index("idx_reading_logs_group_completed").on(table.groupId, table.completedAt),
     index("idx_reading_logs_content").on(table.contentId),
   ]
