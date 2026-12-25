@@ -141,8 +141,9 @@ export function BibleScreen() {
       if (!result.success) {
         Alert.alert('Download incomplete', `${transCode} is only partially saved. Keep the app online and retry to complete all ${result.totalChapters} chapters.`);
       }
-    } catch {
+    } catch (error) {
       setDownloadProgress(null);
+      Alert.alert('Download failed', error instanceof Error ? error.message : 'Unable to download this Bible edition.');
     }
   };
 
