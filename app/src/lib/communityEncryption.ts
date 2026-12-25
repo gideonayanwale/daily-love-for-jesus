@@ -59,9 +59,6 @@ export function encryptChatText(text:string,key:Uint8Array,epoch:number):string{
 }
 export async function reEncryptQueuedChatMessage<T extends { channelType: string; communityId?: string; groupId?: number; content: string; mediaUrl?: string; isEncrypted?: boolean }>(payload: T): Promise<T> {
   if (!payload.isEncrypted) return payload;
-  if (payload.mediaUrl) {
-    throw new Error('This queued attachment was encrypted with an expired channel key. Reattach the original file and send it again.');
-  }
   const match = payload.content.match(/^e2ee:v2:(\d+):/);
   if (!match) return payload;
   const type = payload.channelType === 'community' ? 'community' : 'group';
@@ -72,7 +69,13 @@ export async function reEncryptQueuedChatMessage<T extends { channelType: string
   const plaintext = decryptChatText(payload.content, oldChannel.key, oldEpoch);
   const currentChannel = await getChannelKey(type, channelId);
   if (currentChannel.epoch === oldEpoch) return payload;
-  return { ...payload, content: encryptChatText(plaintext, currentChannel.key, currentChannel.epoch) };
+  let mediaUrl = payload.mediaUrl;
+  if (mediaUrl) {
+    const media = await downloadEncryptedChatMedia(mediaUrl, type, channelId);
+    const file = new File([media.blob], media.fileName, { type: media.blob.type || 'application/octet-stream' });
+    mediaUrl = await uploadEncryptedChatMedia(file, type, channelId, currentChannel.key, currentChannel.epoch);
+  }
+  return { ...payload, content: encryptChatText(plaintext, currentChannel.key, currentChannel.epoch), mediaUrl };
 }
 
 export function decryptChatText(payload:string,key:Uint8Array,expectedEpoch?:number):string{
