@@ -34,7 +34,7 @@ export function CompareVersesModal({
       bookNumber,
       chapter,
       verse,
-      translations: ["KJV", "WEB", "ESV", "NIV"],
+      translations: ["KJV", "WEB", "ESV"],
     },
     {
       enabled: isOpen && bookNumber > 0 && chapter > 0 && verse > 0,
