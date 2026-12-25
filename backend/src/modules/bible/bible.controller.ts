@@ -85,7 +85,7 @@ export class BibleController {
     @Query('translations') translations?: string,
   ) {
     if (bookNumber < 1 || bookNumber > 66 || chapter < 1 || chapter > 200 || verse < 1 || verse > 200) throw new BadRequestException('Invalid book, chapter or verse number.');
-    const list = translations ? translations.split(',').slice(0, 8) : ['KJV', 'WEB', 'ESV', 'NIV'];
+    const list = translations ? translations.split(',').slice(0, 8) : ['KJV', 'WEB', 'ESV'];
     if (list.some((code) => !/^[A-Za-z0-9_-]{1,12}$/.test(code))) throw new BadRequestException('Invalid translation list.');
     return this.bibleService.compareVerse(bookNumber, chapter, verse, list);
   }
