@@ -15,7 +15,7 @@ export function useAuth(options?: UseAuthOptions) {
 
   const navigate = useNavigate();
   const utils = trpc.useUtils();
-  const securityEventMutation = trpc.notifications.recordSecurityEvent.useMutation();
+  const { mutateAsync: recordSecurityEvent } = trpc.notifications.recordSecurityEvent.useMutation();
   const [session, setSession] = useState<SupabaseSession | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
 
@@ -64,13 +64,13 @@ export function useAuth(options?: UseAuthOptions) {
         void utils.auth.me.invalidate().catch((error: unknown) => {
           console.error("[auth] Profile refresh after sign-in failed:", error);
         });
-        void securityEventMutation.mutateAsync({ eventType: "sign_in" }).catch((error: unknown) => {
+        void recordSecurityEvent({ eventType: "sign_in" }).catch((error: unknown) => {
           console.warn("[auth] Sign-in notification could not be recorded:", error);
         });
       }
       return result;
     },
-    [utils, securityEventMutation],
+    [utils, recordSecurityEvent],
   );
 
   const signUp = useCallback(
