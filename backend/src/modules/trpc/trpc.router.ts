@@ -1,7 +1,7 @@
 import { initTRPC, TRPCError } from '@trpc/server';
 import superjson from 'superjson';
 import { z } from 'zod';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { AuthService } from '../auth/auth.service';
@@ -109,6 +109,51 @@ export function buildAppRouter(
         }),
     }),
     ping: publicProcedure.query(() => ({ ok: true, ts: Date.now() })),
+
+    notifications: createRouter({
+      list: protectedProcedure.query(async ({ ctx }) => {
+        const db = databaseService.getContentDb();
+        return db.select({
+          id: schema.notifications.id,
+          title: schema.notifications.title,
+          body: schema.notifications.body,
+          category: schema.notifications.category,
+          resourceType: schema.notifications.resourceType,
+          resourceId: schema.notifications.resourceId,
+          isRead: schema.notifications.isRead,
+          createdAt: schema.notifications.createdAt,
+        }).from(schema.notifications)
+          .where(eq(schema.notifications.userId, ctx.user.id))
+          .orderBy(desc(schema.notifications.createdAt))
+          .limit(100);
+      }),
+      markRead: protectedProcedure
+        .input(z.object({ id: z.number().int().positive() }))
+        .mutation(async ({ ctx, input }) => {
+          const db = databaseService.getContentDb();
+          const updated = await db.update(schema.notifications)
+            .set({ isRead: true })
+            .where(and(
+              eq(schema.notifications.id, input.id),
+              eq(schema.notifications.userId, ctx.user.id),
+            ))
+            .returning({ id: schema.notifications.id });
+          if (!updated.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'Notification not found.' });
+          return { success: true };
+        }),
+      markAllRead: protectedProcedure.mutation(async ({ ctx }) => {
+        const db = databaseService.getContentDb();
+        const updated = await db.update(schema.notifications)
+          .set({ isRead: true })
+          .where(and(
+            eq(schema.notifications.userId, ctx.user.id),
+            eq(schema.notifications.isRead, false),
+          ))
+          .returning({ id: schema.notifications.id });
+        return { success: true, updated: updated.length };
+      }),
+    }),
+
 
     superAdminOverview: strictAdminProcedure.query(async () => {
       const accountDb = databaseService.getAccountDb();

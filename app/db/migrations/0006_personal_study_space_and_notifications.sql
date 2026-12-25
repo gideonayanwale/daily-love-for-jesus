@@ -92,3 +92,9 @@ begin
     alter publication supabase_realtime add table public.notifications;
   end if;
 end $$;
+
+-- Private Realtime topics: a signed-in user can receive only their own inbox event.
+drop policy if exists "Users receive their own notification broadcasts" on realtime.messages;
+create policy "Users receive their own notification broadcasts"
+  on realtime.messages for select to authenticated
+  using (realtime.topic() = 'user-notifications:' || (select auth.uid())::text);

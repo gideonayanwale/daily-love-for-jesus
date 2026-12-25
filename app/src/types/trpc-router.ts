@@ -12,6 +12,14 @@ const t = initTRPC.create({ transformer: superjson });
 
 export const appRouter = t.router({
   ping: t.procedure.query(() => ({ ok: true, ts: Date.now() })),
+  notifications: t.router({
+    list: t.procedure.query(async () => [] as Array<{
+      id: number; title: string; body: string; category: string;
+      resourceType: string | null; resourceId: string | null; isRead: boolean; createdAt: Date;
+    }>),
+    markRead: t.procedure.input(z.object({ id: z.number().int().positive() })).mutation(async () => ({ success: true })),
+    markAllRead: t.procedure.mutation(async () => ({ success: true, updated: 0 })),
+  }),
   superAdminOverview: t.procedure.query(async () => ({
     generatedAt: new Date().toISOString(),
     metrics: {
