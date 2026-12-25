@@ -80,9 +80,15 @@ export async function isChapterDownloaded(
  */
 export async function isVersionDownloaded(translation: string): Promise<boolean> {
   try {
-    const key = makeMetaKey(translation);
-    const meta = await AsyncStorage.getItem(key);
-    return meta !== null;
+    const keys = new Set(await AsyncStorage.getAllKeys());
+    const trans = translation.toUpperCase();
+    if (!keys.has(makeMetaKey(trans))) return false;
+    for (const book of BIBLE_BOOKS) {
+      for (let chapter = 1; chapter <= book.chapters; chapter++) {
+        if (!keys.has(makeChapterKey(trans, book.id, chapter))) return false;
+      }
+    }
+    return true;
   } catch {
     return false;
   }
@@ -225,9 +231,24 @@ export async function downloadWholeVersion(
  */
 export async function getDownloadedVersions(): Promise<string[]> {
   try {
-    const keys = await AsyncStorage.getAllKeys();
-    const metaKeys = keys.filter((k) => k.startsWith(METADATA_KEY_PREFIX));
-    return metaKeys.map((k) => k.replace(METADATA_KEY_PREFIX, ''));
+    const keys = new Set(await AsyncStorage.getAllKeys());
+    const metaKeys = [...keys].filter((key) => key.startsWith(METADATA_KEY_PREFIX));
+    const translations: string[] = [];
+    for (const metaKey of metaKeys) {
+      const translation = metaKey.replace(METADATA_KEY_PREFIX, '');
+      let complete = true;
+      for (const book of BIBLE_BOOKS) {
+        for (let chapter = 1; chapter <= book.chapters; chapter++) {
+          if (!keys.has(makeChapterKey(translation, book.id, chapter))) {
+            complete = false;
+            break;
+          }
+        }
+        if (!complete) break;
+      }
+      if (complete) translations.push(translation);
+    }
+    return translations;
   } catch {
     return [];
   }
