@@ -162,10 +162,23 @@ export async function downloadWholeVersion(
       try {
         if (!(await isChapterDownloaded(trans, book.id, chapter))) {
           const url = `${backendUrl}/api/bible/verses?bookNumber=${book.id}&chapter=${chapter}&translation=${trans}`;
-          const response = await fetch(url, { headers: { Accept: 'application/json' } });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const rows = await response.json();
-          if (!Array.isArray(rows) || rows.length === 0) throw new Error('The source returned an empty chapter.');
+          let rows: Array<{ id?: number; pk?: number; verse: number; text: string }> = [];
+          try {
+            const response = await fetch(url, { headers: { Accept: 'application/json' } });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const payload = await response.json();
+            if (!Array.isArray(payload) || payload.length === 0) throw new Error('The backend returned an empty chapter.');
+            rows = payload;
+          } catch (backendError) {
+            // KJV is public domain and can use its configured provider if our API is unavailable.
+            // OYCB must never fall back to a different Yoruba edition.
+            if (trans !== 'KJV') throw backendError;
+            const providerResponse = await fetch(`https://bolls.life/get-chapter/KJV/${book.id}/${chapter}/`);
+            if (!providerResponse.ok) throw new Error(`Backend unavailable; KJV provider returned HTTP ${providerResponse.status}`);
+            const providerRows = await providerResponse.json();
+            if (!Array.isArray(providerRows) || providerRows.length === 0) throw new Error('The KJV provider returned an empty chapter.');
+            rows = providerRows;
+          }
           const verses: MobileVerse[] = rows.map((row: any) => ({
             id: row.id ?? row.pk,
             bookNumber: book.id,
