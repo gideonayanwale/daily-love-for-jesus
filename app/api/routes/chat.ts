@@ -9,6 +9,7 @@ import { authenticateRequestUser, AuthorizationError } from "../lib/rbac";
 import { env } from "../lib/env";
 import { isConfiguredSuperAdmin } from "../lib/super-admin-identity";
 import { pseudonymizeChatSender } from "./chat-privacy";
+import { canAttachUploadedChatMedia } from "./chat-media";
 import { v2 as cloudinary } from "cloudinary";
 import nacl from "tweetnacl";
 import {
@@ -369,7 +370,7 @@ chatRestRouter.post("/chat/messages",async(c)=>{
     if(mediaId){
       if(!channel||!/^[0-9a-f-]{36}$/i.test(mediaId)) return c.json({error:"Encrypted channel media must use an upload ticket"},400);
       const rows=await db.select().from(chatMediaUploads).where(eq(chatMediaUploads.id,mediaId)).limit(1); const media=rows[0];
-      if(!media||media.channelType!==channel.channelType||media.channelId!==channel.channelId||media.keyEpoch!==epoch||!media.uploadedAt||media.expiresAt.getTime()<Date.now()||media.status!=="uploaded") return c.json({error:"Media upload is not available or has already been attached"},400);
+      if(!canAttachUploadedChatMedia(media,channel.channelType,channel.channelId,user.id,epoch)) return c.json({error:"Media upload is not available or has already been attached"},400);
       if(media.uploaderId!==user.id) return c.json({error:"Only the uploader may attach this file"},403);
     }
     let receiverId:string|null=null;
