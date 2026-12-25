@@ -49,6 +49,7 @@ export default function PersonalStudySpace() {
     setLoading(false);
   }, [user?.id]);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- load() updates state only after its asynchronous Supabase requests settle.
   useEffect(() => { void load(); }, [load]);
 
   async function createPlan() {
