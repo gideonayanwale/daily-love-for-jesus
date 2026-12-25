@@ -136,6 +136,7 @@ export async function fetchChapterVerses(
   chapter: number
 ): Promise<MobileVerse[]> {
   const trans = (translation || 'KJV').toUpperCase();
+  if (trans === 'NIV') throw new Error('NIV is currently unavailable.');
 
   // 1. First check local storage (AsyncStorage)
   try {
