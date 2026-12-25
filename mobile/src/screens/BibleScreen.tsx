@@ -325,8 +325,8 @@ export function BibleScreen() {
               <TouchableOpacity onPress={() => setTranslation('KJV')} className={`px-2 py-1.5 ${translation === 'KJV' ? 'bg-amber-500' : 'bg-white/10'}`}>
                 <Text className={`text-xs font-bold ${translation === 'KJV' ? 'text-slate-950' : 'text-white'}`}>English</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => setTranslation('OYCB')} className={`px-2 py-1.5 ${translation === 'DABIBLE_YO' ? 'bg-amber-500' : 'bg-white/10'}`}>
-                <Text className={`text-xs font-bold ${translation === 'DABIBLE_YO' ? 'text-slate-950' : 'text-white'}`}>Yorùbá</Text>
+              <TouchableOpacity onPress={() => setTranslation('OYCB')} className={`px-2 py-1.5 ${translation === 'OYCB' ? 'bg-amber-500' : 'bg-white/10'}`}>
+                <Text className={`text-xs font-bold ${translation === 'OYCB' ? 'text-slate-950' : 'text-white'}`}>Yorùbá</Text>
               </TouchableOpacity>
             </View>
             <TouchableOpacity
