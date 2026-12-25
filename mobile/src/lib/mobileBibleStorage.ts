@@ -171,7 +171,7 @@ export async function downloadWholeVersion(
             bookNumber: book.id,
             chapter,
             verse: row.verse,
-            text: String(row.text ?? '').replace(/<[^>]*>/g, '').replace(/\\s+/g, ' ').trim(),
+            text: String(row.text ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(),
             translation: trans,
           }));
           if (verses.some((verse) => !verse.verse || !verse.text)) throw new Error('The source returned an invalid verse.');
