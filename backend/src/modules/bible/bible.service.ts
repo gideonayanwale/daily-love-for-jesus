@@ -30,7 +30,6 @@ export interface VerseResult {
 export const POPULAR_TRANSLATIONS: BibleTranslationInfo[] = [
   { shortName: 'KJV', fullName: 'King James Version (1769)', language: 'English', isPopular: true },
   { shortName: 'NKJV', fullName: 'New King James Version (1982)', language: 'English', isPopular: true },
-  { shortName: 'NIV', fullName: 'New International Version (1984)', language: 'English', isPopular: true },
   { shortName: 'ESV', fullName: 'English Standard Version (2016)', language: 'English', isPopular: true },
   { shortName: 'NLT', fullName: 'New Living Translation (2015)', language: 'English', isPopular: true },
   { shortName: 'WEB', fullName: 'World English Bible', language: 'English', isPopular: true },
@@ -52,7 +51,7 @@ export const POPULAR_TRANSLATIONS: BibleTranslationInfo[] = [
   { shortName: 'CUNPS', fullName: 'Chinese Union (Simplified) 简体', language: 'Chinese 中文', isPopular: true },
   { shortName: 'SYNOD', fullName: 'русский Синодальный Перевод', language: 'Russian русский', isPopular: true },
   { shortName: 'NAV', fullName: 'كتاب الحياة (Book of Life)', language: 'Arabic العربية', isPopular: true },
-  { shortName: 'BMYO', fullName: 'Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní (Biblica, 2017)', language: 'Yorùbá', isPopular: true, code: 'OYCB', deliveryMode: 'external', externalUrl: 'https://www.bible.com/bible/911/GEN.1.BMYO', license: 'CC BY-SA 4.0' },
+  { shortName: 'BMYO', fullName: 'Bíbélì Mímọ́ ní Èdè Yorùbá Òde-Òní (Biblica, 2017)', language: 'Yorùbá', isPopular: true, code: 'OYCB', deliveryMode: 'local', license: 'CC BY-SA 4.0' },
   { shortName: 'DaBible', fullName: 'Yoruba Bible (DaBible)', language: 'Yorùbá', isPopular: true, code: 'DABIBLE_YO', deliveryMode: 'provider', externalUrl: 'https://dabible.com' },
   { shortName: 'YBCV', fullName: 'Bibeli Mimọ — Crowther Edition with Section Headings', language: 'Yorùbá', isPopular: true, code: 'YBCV', deliveryMode: 'external', externalUrl: 'https://www.bible.com/versions/2754-ybcv-bibeli-mim%E1%BB%8D' },
   { shortName: 'YCE', fullName: 'Yoruba Bible (Bible Society of Nigeria, 2010)', language: 'Yorùbá', isPopular: true, code: 'YCE', deliveryMode: 'external', externalUrl: 'https://www.bible.com/versions/207-yce-yoruba-bible' },
@@ -117,10 +116,12 @@ export class BibleService {
   ): BibleTranslationInfo[] {
     const merged = new Map<string, BibleTranslationInfo>();
     for (const item of providerTranslations) {
-      merged.set((item.code ?? item.shortName).toUpperCase(), item);
+      const code = (item.code ?? item.shortName).toUpperCase();
+      if (code !== 'NIV') merged.set(code, item);
     }
     for (const item of catalog) {
-      merged.set((item.code ?? item.shortName).toUpperCase(), item);
+      const code = (item.code ?? item.shortName).toUpperCase();
+      if (code !== 'NIV') merged.set(code, item);
     }
     return [...merged.values()];
   }
@@ -147,6 +148,7 @@ export class BibleService {
       const popularSet = new Set(POPULAR_TRANSLATIONS.map((t) => t.shortName.toUpperCase()));
       for (const langGroup of data) {
         for (const t of langGroup.translations) {
+          if (t.short_name.toUpperCase() === 'NIV') continue;
           results.push({
             shortName: t.short_name,
             fullName: t.full_name,
@@ -212,6 +214,7 @@ export class BibleService {
 
   async getChapter(translation: string, bookNumber: number, chapter: number): Promise<VerseResult[]> {
     const normTranslation = (translation || 'KJV').toUpperCase();
+    if (normTranslation === 'NIV') throw new Error('NIV is currently unavailable.');
 
     // Read any locally seeded translation (KJV and licensed Yoruba editions).
     try {
@@ -294,9 +297,9 @@ export class BibleService {
     bookNumber: number,
     chapter: number,
     verse: number,
-    translations: string[] = ['KJV', 'WEB', 'ESV', 'NIV'],
+    translations: string[] = ['KJV', 'WEB', 'ESV'],
   ) {
-    const versions = translations && translations.length > 0 ? translations : ['KJV', 'WEB', 'ESV', 'NIV'];
+    const versions = translations && translations.length > 0 ? translations.filter((code) => code.toUpperCase() !== 'NIV') : ['KJV', 'WEB', 'ESV'];
     const results = await Promise.allSettled(
       versions.map(async (trans) => {
         const chapterVerses = await this.getChapter(trans, bookNumber, chapter);
