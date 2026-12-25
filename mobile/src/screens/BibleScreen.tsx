@@ -607,7 +607,7 @@ export function BibleScreen() {
                 const deliveryMode = item.deliveryMode ?? 'local';
                 const isExternal = deliveryMode === 'external' && Boolean(item.externalUrl);
                 const isProvider = deliveryMode === 'provider';
-                const isInbuilt = itemCode === 'KJV';
+                const isInbuilt = false; // KJV is downloadable as a complete offline edition.
                 const isDownloaded = downloadedVersions.includes(itemCode);
                 const isSelected = translation === itemCode;
 
