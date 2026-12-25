@@ -125,6 +125,58 @@ export function decryptSecureText(payload: string, key: Uint8Array, epoch: numbe
   return new TextDecoder().decode(plain);
 }
 
+export async function reEncryptQueuedSecureChatMessage<T extends { channelType: string; communityId?: string; groupId?: number; content: string; mediaUrl?: string; isEncrypted?: boolean }>(payload: T): Promise<T> {
+  if (!payload.isEncrypted) return payload;
+  if (payload.mediaUrl) {
+    throw new Error('This queued attachment was encrypted with an expired channel key. Reattach the original file and send it again.');
+  }
+  const match = payload.content.match(/^e2ee:v2:(\d+):/);
+  if (!match) return payload;
+  const type = payload.channelType === 'community' ? 'community' : 'group';
+  const channelId = type === 'community' ? payload.communityId : String(payload.groupId || '');
+  if (!channelId) throw new Error('Queued encrypted message is missing its channel.');
+  const oldEpoch = Number(match[1]);
+  const oldChannel = await getSecureChannelKey(type, channelId, oldEpoch);
+  const plaintext = decryptSecureText(payload.content, oldChannel.key, oldEpoch);
+  const currentChannel = await getSecureChannelKey(type, channelId);
+  if (currentChannel.epoch === oldEpoch) return payload;
+  return { ...payload, content: encryptSecureText(plaintext, currentChannel.key, currentChannel.epoch) };
+}
+
+export async function decryptSecureChatArchiveMessages<T extends { content: string; isEncrypted?: boolean }>(
+  messages: T[],
+  channelType: 'group' | 'community',
+  channelId: string | number,
+): Promise<Array<T & { decryptedContent: string }>> {
+  const id = String(channelId);
+  const keyRequests = new Map<number, Promise<SecureChannelKey>>();
+  return Promise.all(messages.map(async (message) => {
+    const match = message.content.match(/^e2ee:v2:(\d+):/);
+    if (match) {
+      try {
+        const epoch = Number(match[1]);
+        let request = keyRequests.get(epoch);
+        if (!request) {
+          request = getSecureChannelKey(channelType, id, epoch);
+          keyRequests.set(epoch, request);
+        }
+        const channel = await request;
+        return { ...message, decryptedContent: decryptSecureText(message.content, channel.key, epoch) };
+      } catch {
+        return { ...message, decryptedContent: '🔒 [Encrypted Message]' };
+      }
+    }
+    if (message.isEncrypted && isEncryptedMessage(message.content)) {
+      try {
+        return { ...message, decryptedContent: await decryptLegacyMessage(message.content, id) };
+      } catch {
+        return { ...message, decryptedContent: '🔒 [Encrypted Message]' };
+      }
+    }
+    return { ...message, decryptedContent: message.isEncrypted ? '🔒 [Encrypted Message]' : message.content };
+  }));
+}
+
 export async function sendSecureChatMessage(channelType: 'group' | 'community', channelId: string | number, text: string, mediaUrl?: string) {
   const channel = await getSecureChannelKey(channelType, String(channelId));
   const content = encryptSecureText(text, channel.key, channel.epoch);
