@@ -213,7 +213,7 @@ export async function downloadWholeVersion(
         console.warn(`[MobileStorage] Error downloading ${trans} ${book.name} ${ch}:`, error);
       }
       if (consecutiveFailures >= 3) break downloadLoop;
-      if (await getOfflineChapter(trans, book.id, ch)) consecutiveFailures = 0;
+      if ((await getOfflineChapter(trans, book.id, ch))?.length) consecutiveFailures = 0;
       completedChapters++;
       onProgress?.({
         completedChapters,
