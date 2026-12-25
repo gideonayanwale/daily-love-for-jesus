@@ -350,6 +350,9 @@ export default function Dashboard() {
           {activity?.totalSeconds ? `${Math.floor(activity.totalSeconds / 60)} minutes recorded` : 'Your reading time will appear here as you use the Bible, devotionals and hymns.'}
           {activity?.lastActivityAt ? ` · Last active ${format(new Date(activity.lastActivityAt), 'PP p')}` : ''}
         </p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          Completed: {activity?.completedBibleSessions ?? 0} Bible · {activity?.completedDevotionalSessions ?? 0} devotionals · {activity?.completedHymnSessions ?? 0} hymns
+        </p>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Daily progress · last 7 active days</h3>
