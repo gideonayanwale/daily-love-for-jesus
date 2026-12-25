@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Bell, CheckCheck, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
@@ -11,15 +11,16 @@ export default function NotificationsPage() {
   const markReadMutation = trpc.notifications.markRead.useMutation({ onSuccess: () => { void query.refetch(); } });
   const markAllReadMutation = trpc.notifications.markAllRead.useMutation({ onSuccess: () => { void query.refetch(); } });
   const items = query.data ?? [];
+  const refetchNotifications = useCallback(() => { void query.refetch(); }, [query.refetch]);
   const [busy, setBusy] = useState<number | null>(null);
 
   useEffect(() => {
     if (!user?.id) return;
     const channel = supabase.channel(`user-notifications:${user.id}`, { config: { private: true } })
-      .on('broadcast', { event: 'notification_created' }, () => { void query.refetch(); })
+      .on('broadcast', { event: 'notification_created' }, refetchNotifications)
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
-  }, [user?.id, query.refetch]);
+  }, [user?.id, refetchNotifications]);
 
   function markRead(id: number) {
     setBusy(id);

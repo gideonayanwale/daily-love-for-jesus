@@ -36,7 +36,6 @@ export default function PersonalStudySpace() {
 
   const load = useCallback(async () => {
     if (!user?.id) return;
-    setLoading(true);
     const [planResult, noteResult, jotResult] = await Promise.all([
       supabase.from('personal_study_plans').select('id,title,description,start_date,target_date,status').order('updated_at', { ascending: false }),
       supabase.from('personal_study_notes').select('id,title,content,scripture_reference,tags,is_pinned').order('updated_at', { ascending: false }),
