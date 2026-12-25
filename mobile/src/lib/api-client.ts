@@ -24,34 +24,66 @@ export function getApiBaseUrl(): string {
 const BASE_URL = getApiBaseUrl();
 
 // ── Generic Fetch Helper ─────────────────────────────────────────────────────
+const PUBLIC_CACHE_PREFIX = '@daily_love_public_cache:';
+
+function isPublicContentEndpoint(endpoint: string): boolean {
+  return /^\/api\/(devotionals|hymns|bible)(\/|\?|$)/.test(endpoint);
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const url = `${BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
-  
-  const token = await getMobileAuthToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers as Record<string, string> || {}),
-  };
+  const method = (options.method ?? 'GET').toUpperCase();
+  const shouldCache = method === 'GET' && isPublicContentEndpoint(endpoint);
+  const cacheKey = `${PUBLIC_CACHE_PREFIX}${endpoint}`;
+  let cached: T | null = null;
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
-
-  if (!response.ok) {
-    let errorDetail = `HTTP ${response.status} ${response.statusText}`;
+  if (shouldCache) {
     try {
-      const errJson = await response.json();
-      errorDetail = errJson.message || errJson.error || errorDetail;
+      const raw = await AsyncStorage.getItem(cacheKey);
+      if (raw) cached = JSON.parse(raw) as T;
     } catch {
-      // ignore json parse error
+      // A cache read failure must not prevent an online request.
     }
-    throw new Error(errorDetail);
   }
 
-  return response.json();
+  const url = `${BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+
+  try {
+    const token = await getMobileAuthToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers as Record<string, string> || {}),
+    };
+
+    const response = await fetch(url, { ...options, headers });
+    if (!response.ok) {
+      let errorDetail = `HTTP ${response.status} ${response.statusText}`;
+      try {
+        const errJson = await response.json();
+        errorDetail = errJson.message || errJson.error || errorDetail;
+      } catch {
+        // Ignore a non-JSON error body.
+      }
+      throw new Error(errorDetail);
+    }
+
+    const data = await response.json() as T;
+    if (shouldCache) {
+      try {
+        await AsyncStorage.setItem(cacheKey, JSON.stringify(data));
+      } catch (error) {
+        console.warn('[mobile-api] Could not cache public content:', error);
+      }
+    }
+    return data;
+  } catch (error) {
+    if (shouldCache && cached !== null) {
+      console.info(`[mobile-api] Serving cached public content for ${endpoint}`);
+      return cached;
+    }
+    throw error;
+  }
 }
 
 // ── Devotionals API ──────────────────────────────────────────────────────────
