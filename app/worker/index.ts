@@ -31,6 +31,7 @@ export interface Env {
   CLOUDINARY_API_KEY?: string;
   CLOUDINARY_API_SECRET?: string;
   CLOUDINARY_URL?: string;
+
 }
 
 export default {

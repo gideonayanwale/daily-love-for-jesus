@@ -309,6 +309,7 @@ export const groups = pgTable(
     inviteCode: varchar("invite_code", { length: 10 }).unique(), // 6-digit class code, e.g. 'LF8421' or '482910'
     qrCodeToken: varchar("qr_code_token", { length: 64 }).unique(),
     privacySetting: varchar("privacy_setting", { length: 50 }).default("public").notNull(), // 'public' | 'private' | 'hidden'
+    onlyAdminsCanPost: boolean("only_admins_can_post").default(false).notNull(),
     status: varchar("status", { length: 50 }).default("active").notNull(), // 'active' | 'inactive' | 'archived'
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -624,6 +625,92 @@ export const auditLogs = pgTable(
 
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type InsertAuditLog = typeof auditLogs.$inferInsert;
+
+// ─── Chat Messages (Slack-like Channels & Direct Messages) ───────────────────
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    channelType: varchar("channel_type", { length: 50 }).default("group").notNull(), // 'general' | 'community' | 'group' | 'dm' | 'leadership'
+    communityId: uuid("community_id").references(() => communities.id, { onDelete: "cascade" }),
+    groupId: integer("group_id").references(() => groups.id, { onDelete: "cascade" }),
+    senderId: uuid("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    receiverId: uuid("receiver_id").references(() => users.id, { onDelete: "cascade" }), // Populated for DM
+    content: text("content").notNull(),
+    mediaUrl: text("media_url"),
+    isEncrypted: boolean("is_encrypted").default(false).notNull(),
+    isPinned: boolean("is_pinned").default(false).notNull(),
+    isKept: boolean("is_kept").default(false).notNull(),
+    isAnnouncement: boolean("is_announcement").default(false).notNull(),
+    isDeleted: boolean("is_deleted").default(false).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_chat_channel").on(table.channelType, table.groupId),
+    index("idx_chat_community").on(table.communityId),
+    index("idx_chat_dm").on(table.senderId, table.receiverId),
+    index("idx_chat_created").on(table.createdAt),
+    index("idx_chat_expires").on(table.expiresAt),
+  ]
+);
+
+export type ChatMessage = typeof chatMessages.$inferSelect;
+export type InsertChatMessage = typeof chatMessages.$inferInsert;
+
+// Upload tickets bind encrypted Cloudinary objects to a member, channel and key epoch.
+// Device public identities; private keys remain on clients.
+export const chatEncryptionDevices = pgTable("chat_encryption_devices", {
+  id: serial("id").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  deviceId: varchar("device_id", { length: 64 }).notNull(),
+  publicKey: text("public_key").notNull(),
+  signingPublicKey: text("signing_public_key").notNull(),
+  identitySignature: text("identity_signature").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+}, (t) => [uniqueIndex("uq_chat_crypto_user_device").on(t.userId,t.deviceId), uniqueIndex("uq_chat_crypto_device_id").on(t.deviceId), index("idx_chat_crypto_user").on(t.userId)]);
+
+export const chatChannelKeyVersions = pgTable("chat_channel_key_versions", {
+  id: serial("id").primaryKey(),
+  channelType: varchar("channel_type", { length: 16 }).notNull(),
+  channelId: varchar("channel_id", { length: 64 }).notNull(),
+  epoch: integer("epoch").notNull(),
+  createdByDeviceId: integer("created_by_device_id").notNull().references(() => chatEncryptionDevices.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("uq_chat_channel_key_epoch").on(t.channelType,t.channelId,t.epoch), index("idx_chat_channel_key_lookup").on(t.channelType,t.channelId,t.epoch)]);
+
+export const chatChannelKeyEnvelopes = pgTable("chat_channel_key_envelopes", {
+  id: serial("id").primaryKey(),
+  keyVersionId: integer("key_version_id").notNull().references(() => chatChannelKeyVersions.id, { onDelete: "cascade" }),
+  recipientDeviceId: integer("recipient_device_id").notNull().references(() => chatEncryptionDevices.id, { onDelete: "cascade" }),
+  senderDeviceId: integer("sender_device_id").notNull().references(() => chatEncryptionDevices.id, { onDelete: "restrict" }),
+  nonce: text("nonce").notNull(),
+  ciphertext: text("ciphertext").notNull(),
+  signature: text("signature").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("uq_chat_key_envelope_recipient").on(t.keyVersionId,t.recipientDeviceId), index("idx_chat_key_envelope_recipient").on(t.recipientDeviceId,t.keyVersionId)]);
+
+export const chatMediaUploads = pgTable("chat_media_uploads", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  uploaderId: uuid("uploader_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  channelType: varchar("channel_type", { length: 16 }).notNull(),
+  channelId: varchar("channel_id", { length: 64 }).notNull(),
+  keyEpoch: integer("key_epoch").notNull(),
+  publicId: text("public_id").notNull().unique(),
+  cloudinaryAssetId: text("cloudinary_asset_id"),
+  cloudinaryVersion: varchar("cloudinary_version", { length: 32 }),
+  originalFileName: varchar("original_file_name", { length: 255 }).notNull(),
+  mimeType: varchar("mime_type", { length: 120 }).notNull(),
+  fileSize: integer("file_size").notNull(),
+  status: varchar("status", { length: 16 }).default("pending").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  uploadedAt: timestamp("uploaded_at", { withTimezone: true }),
+  attachedAt: timestamp("attached_at", { withTimezone: true }),
+}, (t) => [index("idx_chat_media_channel").on(t.channelType,t.channelId,t.status), index("idx_chat_media_uploader").on(t.uploaderId)]);
 
 // ─── Media Uploads (Cloudinary + Supabase Storage Archive) ───────────────────
 export const mediaUploads = pgTable(

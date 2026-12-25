@@ -21,11 +21,13 @@ import {
   Archive,
   DownloadCloud,
   HardDrive,
+  Mic,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getSupabaseAccessToken } from '@/lib/supabase';
 import { format } from 'date-fns';
-import { encryptMessage, decryptMessage, isEncryptedMessage } from '@/lib/e2ee';
+import { decryptMessage as decryptLegacyMessage, isEncryptedMessage } from '@/lib/e2ee';
+import { decryptChatText, encryptChatText, getChannelKey, reEncryptQueuedChatMessage, uploadEncryptedChatMedia, downloadEncryptedChatMedia } from '@/lib/communityEncryption';
 import {
   getLocalChatMessages,
   saveLocalChatMessages,
@@ -39,6 +41,7 @@ interface ChatMessageItem {
   communityId?: string | null;
   groupId?: number | null;
   senderId: string;
+  isOwnMessage?: boolean;
   receiverId?: string | null;
   content: string;
   mediaUrl?: string | null;
@@ -80,6 +83,35 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+async function decryptChatMessageItem(msg: ChatMessageItem, keyRequests: Map<string, Promise<{ key: Uint8Array; epoch: number }>>): Promise<ChatMessageItem> {
+  const v2 = msg.content.match(/^e2ee:v2:(\d+):/);
+  if (v2) {
+    const type = msg.channelType === 'community' ? 'community' : 'group';
+    const channelId = type === 'community' ? msg.communityId : String(msg.groupId || '');
+    if (!channelId) return { ...msg, decryptedContent: '🔒 [Encrypted Message]' };
+    try {
+      const epoch = Number(v2[1]);
+      const cacheKey = `${type}:${channelId}:${epoch}`;
+      let keyRequest = keyRequests.get(cacheKey);
+      if (!keyRequest) {
+        keyRequest = getChannelKey(type, channelId, epoch);
+        keyRequests.set(cacheKey, keyRequest);
+      }
+      const channel = await keyRequest;
+      return { ...msg, decryptedContent: decryptChatText(msg.content, channel.key, epoch) };
+    } catch {
+      return { ...msg, decryptedContent: '🔒 [Encrypted Message]' };
+    }
+  }
+  if (isEncryptedMessage(msg.content)) {
+    const legacyKey = msg.communityId || (msg.groupId ? String(msg.groupId) : 'community-default-key');
+    try { return { ...msg, decryptedContent: await decryptLegacyMessage(msg.content, legacyKey) }; }
+    catch { return { ...msg, decryptedContent: '🔒 [Encrypted Message]' }; }
+  }
+  if (msg.isEncrypted) return { ...msg, decryptedContent: '🔒 [Encrypted Message]' };
+  return { ...msg, decryptedContent: msg.content };
+}
+
 interface CommunityChatProps {
   currentUserId?: string;
   currentUserRole?: string;
@@ -110,6 +142,9 @@ export function CommunityChat({
   );
   const [inputText, setInputText] = useState('');
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [mediaPreviews, setMediaPreviews] = useState<Record<string, { url: string; fileName: string; mimeType: string }>>({});
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [isAnnouncement, setIsAnnouncement] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [onlyAdminsCanPost, setOnlyAdminsCanPost] = useState(false);
@@ -132,6 +167,11 @@ export function CommunityChat({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
+  const voiceChunksRef = useRef<Blob[]>([]);
+  const mediaPreviewUrlsRef = useRef<string[]>([]);
+  useEffect(() => () => { mediaPreviewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url)); audioStreamRef.current?.getTracks().forEach((track) => track.stop()); }, []);
 
   const isSuperadmin = currentUserRole === 'superadmin';
   const isElevatedAdmin = currentUserRole === 'elevated_admin' || isSuperadmin;
@@ -163,17 +203,12 @@ export function CommunityChat({
 
       const res = await fetch(query, { headers: { ...(await getAuthHeader()) } });
       if (res.ok) {
-        const rawData = (await res.json()) as ChatMessageItem[];
-        const decryptedList: ChatMessageItem[] = await Promise.all(
-          (rawData || []).map(async (msg) => {
-            if (msg.isEncrypted || isEncryptedMessage(msg.content)) {
-              const encKey = msg.communityId || (msg.groupId ? String(msg.groupId) : 'community-default-key');
-              const decrypted = await decryptMessage(msg.content, encKey);
-              return { ...msg, decryptedContent: decrypted };
-            }
-            return { ...msg, decryptedContent: msg.content };
-          }),
-        );
+        const rawData: ChatMessageItem[] = await res.json();
+
+        // Transparent client-side E2EE decryption
+        const keyRequests = new Map<string, Promise<{ key: Uint8Array; epoch: number }>>();
+        const decryptedList = await Promise.all((rawData || []).map((message) => decryptChatMessageItem(message, keyRequests)));
+
         saveLocalChatMessages(currentChannelKey, decryptedList);
         setMessages(decryptedList);
       }
@@ -185,13 +220,30 @@ export function CommunityChat({
   const syncOfflineQueue = useCallback(async () => {
     try {
       const { syncedCount } = await syncOfflineMessages(async (payload) => {
-        const res = await fetch('/api/chat/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error('Sync failed');
-        return res.json();
+        const send = async (message: typeof payload) => {
+          const response = await fetch('/api/chat/messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
+            body: JSON.stringify(message),
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const reason = typeof result.error === 'string' ? result.error : 'Sync failed';
+            const error = new Error(reason) as Error & { status?: number };
+            error.status = response.status;
+            throw error;
+          }
+          return result;
+        };
+        try {
+          return await send(payload);
+        } catch (error) {
+          const staleEpoch = error instanceof Error && (error as Error & { status?: number }).status === 409
+            && /channel key|key rotation|refresh the channel/i.test(error.message);
+          if (!staleEpoch || !payload.isEncrypted) throw error;
+          const refreshed = await reEncryptQueuedChatMessage(payload);
+          return send(refreshed);
+        }
       });
       if (syncedCount > 0) {
         toast.success(`Online: Successfully synchronized ${syncedCount} offline message(s)!`);
@@ -248,125 +300,72 @@ export function CommunityChat({
     void loadElevatedAdminData();
   }, [loadElevatedAdminData]);
 
-  // File to Base64 media handler
+  // Files stay in memory until encrypted; plaintext is never sent to the API.
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('File size must be under 5MB');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      setMediaUrl(reader.result as string);
-      toast.success('Media attached!');
-    };
-    reader.readAsDataURL(file);
+    const file=e.target.files?.[0]; if(!file)return;
+    if(file.size>20*1024*1024){toast.error('File size must be under 20MB');return;}
+    setSelectedFile(file);setMediaUrl(null);e.target.value='';
+    toast.success('Attachment selected; it will be encrypted before upload.');
   };
 
-  // Send message
+  const toggleVoiceRecording = async () => {
+    if(voiceRecorderRef.current?.state==='recording'){voiceRecorderRef.current.stop();setIsRecordingVoice(false);return;}
+    try{
+      if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined')throw new Error('Voice recording is not supported by this browser.');
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});audioStreamRef.current=stream;voiceChunksRef.current=[];
+      const recorder=new MediaRecorder(stream);voiceRecorderRef.current=recorder;
+      recorder.ondataavailable=(event)=>{if(event.data.size)voiceChunksRef.current.push(event.data);};
+      recorder.onstop=()=>{const blob=new Blob(voiceChunksRef.current,{type:recorder.mimeType||'audio/webm'});if(blob.size)setSelectedFile(new File([blob],`voice-note-${Date.now()}.webm`,{type:blob.type}));stream.getTracks().forEach((t)=>t.stop());audioStreamRef.current=null;};
+      recorder.start();setIsRecordingVoice(true);
+    }catch(error){toast.error(error instanceof Error?error.message:'Unable to record voice note.');}
+  };
+
+  const openEncryptedAttachment = async (message:ChatMessageItem) => {
+    if(!message.mediaUrl)return;
+    try{
+      const channelId=message.channelType==='community'?message.communityId:String(message.groupId||'');
+      if(!channelId)throw new Error('Message channel information is missing.');
+      const {blob,fileName}=await downloadEncryptedChatMedia(message.mediaUrl,message.channelType,channelId);
+      const url=URL.createObjectURL(blob);
+      setMediaPreviews((current)=>({...current,[message.mediaUrl!]:{url,fileName,mimeType:blob.type}}));
+    }catch(error){toast.error(error instanceof Error?error.message:'Unable to decrypt attachment.');}
+  };
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim() && !mediaUrl) return;
-
-    if (activeChannel === 'general' && !canPostInGeneral) {
-      toast.error('Only elevated administrators can broadcast in general announcements.');
-      return;
-    }
-
-    if (activeChannel === 'leadership' && !canAccessLeadership) {
-      toast.error('Only leadership council members can post in this group.');
-      return;
-    }
-
+    if (!inputText.trim() && !selectedFile && !mediaUrl) return;
+    if (activeChannel === 'general' && !canPostInGeneral) { toast.error('General posting is restricted.'); return; }
+    if (activeChannel === 'leadership' && !canAccessLeadership) { toast.error('Leadership access is required.'); return; }
     setIsSending(true);
     const shouldEncrypt = activeChannel === 'community' || activeChannel === 'group';
-    const encKey = communityId || (groupId ? String(groupId) : 'community-default-key');
+    const channelId = activeChannel === 'community' ? communityId : String(groupId || '');
     const textToSend = inputText.trim();
-
+    let content = textToSend; let mediaId: string | undefined; let encryptedReady = !shouldEncrypt;
     try {
-      const finalContent = shouldEncrypt
-        ? await encryptMessage(textToSend || '[Media Attachment]', encKey)
-        : textToSend;
-
+      if (shouldEncrypt) {
+        if (!channelId) throw new Error('Select a valid group or community.');
+        const channel = await getChannelKey(activeChannel, channelId);
+        if (selectedFile) { mediaId = await uploadEncryptedChatMedia(selectedFile, activeChannel, channelId, channel.key, channel.epoch); setSelectedFile(null); }
+        content = encryptChatText(textToSend, channel.key, channel.epoch); encryptedReady = true;
+      } else if (selectedFile) throw new Error('Attachments and voice notes require an encrypted group or community chat.');
       const res = await fetch('/api/chat/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
-        body: JSON.stringify({
-          channelType: activeChannel,
-          communityId: activeChannel === 'community' ? communityId : undefined,
-          groupId: activeChannel === 'group' ? groupId : undefined,
-          receiverId: activeChannel === 'dm' ? activeDmUser?.id : undefined,
-          content: finalContent,
-          mediaUrl: mediaUrl || undefined,
-          isAnnouncement,
-          isEncrypted: shouldEncrypt,
-        }),
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
+        body: JSON.stringify({ channelType:activeChannel, communityId:activeChannel==='community'?communityId:undefined, groupId:activeChannel==='group'?groupId:undefined, receiverId:activeChannel==='dm'?activeDmUser?.id:undefined, content, mediaUrl:mediaId, isAnnouncement, isEncrypted:shouldEncrypt }),
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to send message');
+      const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Failed to send message');
+      setInputText(''); setMediaUrl(null); setSelectedFile(null);  setIsAnnouncement(false); loadMessages();
+    } catch (err: unknown) {
+      const errorMessage = err instanceof Error ? err.message : 'Could not send message';
+      if (shouldEncrypt && !encryptedReady) { toast.error(errorMessage || 'Secure messaging is not ready.'); return; }
+      const network = typeof navigator!=='undefined' && (!navigator.onLine || err instanceof TypeError || errorMessage.includes('fetch') || errorMessage.includes('NetworkError'));
+      if (network) {
+        queueOfflineMessage({channelType:activeChannel,communityId:activeChannel==='community'?communityId:undefined,groupId:activeChannel==='group'?groupId:undefined,receiverId:activeChannel==='dm'?activeDmUser?.id:undefined,content,mediaUrl:mediaId,isAnnouncement,isEncrypted:shouldEncrypt});
+        const item:ChatMessageItem={id:Date.now(),channelType:activeChannel,communityId:activeChannel==='community'?communityId:undefined,groupId:activeChannel==='group'?groupId:undefined,receiverId:activeChannel==='dm'?activeDmUser?.id:undefined,senderId:currentUserId||'me',isOwnMessage:true,content,mediaUrl:mediaId,isEncrypted:shouldEncrypt,isPinned:false,isKept:false,isAnnouncement,createdAt:new Date().toISOString(),senderName:'You',senderAvatar:null,senderRole:currentUserRole,decryptedContent:textToSend,isOfflineQueued:true};
+        const updated=[...messages,item];setMessages(updated);saveLocalChatMessages(currentChannelKey,updated);
+        setInputText('');setSelectedFile(null);setMediaUrl(null);setIsAnnouncement(false);toast.info('Encrypted message queued for sync.');return;
       }
-
-      setInputText('');
-      setMediaUrl(null);
-      
-      setIsAnnouncement(false);
-      loadMessages();
-    } catch (error: unknown) {
-      const errorText = getErrorMessage(error, 'Could not send message');
-      const isNetworkError = error instanceof TypeError || errorText.includes('fetch') || errorText.includes('NetworkError');
-      // Check if network error or offline
-      if (typeof navigator !== 'undefined' && (!navigator.onLine || isNetworkError)) {
-        queueOfflineMessage({
-          channelType: activeChannel,
-          communityId: activeChannel === 'community' ? communityId : undefined,
-          groupId: activeChannel === 'group' ? groupId : undefined,
-          receiverId: activeChannel === 'dm' ? activeDmUser?.id : undefined,
-          content: textToSend,
-          mediaUrl: mediaUrl || undefined,
-          isAnnouncement,
-          isEncrypted: shouldEncrypt,
-        });
-
-        const tempItem: ChatMessageItem = {
-          id: Date.now(),
-          channelType: activeChannel,
-          communityId: activeChannel === 'community' ? communityId : undefined,
-          groupId: activeChannel === 'group' ? groupId : undefined,
-          receiverId: activeChannel === 'dm' ? activeDmUser?.id : undefined,
-          senderId: currentUserId || 'me',
-          content: textToSend,
-          mediaUrl: mediaUrl || undefined,
-          isEncrypted: shouldEncrypt,
-          isPinned: false,
-          isKept: false,
-          isAnnouncement,
-          createdAt: new Date().toISOString(),
-          senderName: 'You',
-          senderAvatar: null,
-          senderRole: currentUserRole,
-          decryptedContent: textToSend,
-          isOfflineQueued: true,
-        };
-
-        const updated = [...messages, tempItem];
-        setMessages(updated);
-        saveLocalChatMessages(currentChannelKey, updated);
-        setInputText('');
-        setMediaUrl(null);
-        
-        setIsAnnouncement(false);
-        toast.info('Saved locally to storage (Queued to sync when online)');
-        return;
-      }
-      toast.error(errorText);
-    } finally {
-      setIsSending(false);
-    }
+      toast.error(errorMessage || 'Could not send message');
+    } finally { setIsSending(false); }
   };
 
   // WhatsApp-like message moderation: Pin / Delete / Keep
@@ -503,16 +502,8 @@ export function CommunityChat({
       const data = (await res.json()) as { message?: string; messages?: ChatMessageItem[] };
       if (!res.ok) throw new Error(data.message || 'Failed to download snapshot');
 
-      const decrypted: ChatMessageItem[] = await Promise.all(
-        (data.messages ?? []).map(async (message) => {
-          if (message.isEncrypted || isEncryptedMessage(message.content)) {
-            const encKey = message.communityId || (message.groupId ? String(message.groupId) : 'community-default-key');
-            const plain = await decryptMessage(message.content, encKey);
-            return { ...message, decryptedContent: plain };
-          }
-          return { ...message, decryptedContent: message.content };
-        }),
-      );
+      const keyRequests = new Map<string, Promise<{ key: Uint8Array; epoch: number }>>();
+      const decrypted = await Promise.all((data.messages || []).map((message) => decryptChatMessageItem(message, keyRequests)));
 
       saveLocalChatMessages(currentChannelKey, decrypted);
       setMessages(decrypted);
@@ -859,7 +850,7 @@ export function CommunityChat({
           <div className="bg-emerald-50/70 dark:bg-emerald-950/20 border-b border-emerald-100 dark:border-emerald-900/30 px-3 py-1.5 flex items-center justify-between text-[11px] text-emerald-800 dark:text-emerald-300">
             <span className="flex items-center gap-1.5">
               <Clock className="w-3 h-3 text-emerald-600" />
-              <span>Messages in this community group auto-delete after 7 days for privacy. End-to-end encrypted (E2EE).</span>
+              <span>Messages in this community group auto-delete after 7 days. Messages and attachments are encrypted on your device before upload.</span>
             </span>
             {isSuperadmin && (
               <span className="text-[10px] text-emerald-700 underline cursor-pointer" onClick={handleCloudinaryBackup}>
@@ -915,13 +906,13 @@ export function CommunityChat({
                   }`}
                 >
                   <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center text-xs font-bold text-slate-700 dark:text-slate-200 flex-shrink-0">
-                    {msg.senderName?.charAt(0) || 'U'}
+                    {(msg.isOwnMessage ? 'Y' : msg.senderName?.charAt(0)) || 'M'}
                   </div>
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-xs text-gray-900 dark:text-white">
-                        {msg.senderName || 'Member'}
+                        {msg.isOwnMessage ? 'You' : (msg.senderName || 'Member')}
                       </span>
                       {isMsgAdmin && (
                         <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
@@ -934,9 +925,9 @@ export function CommunityChat({
                         </span>
                       )}
                       {msg.isEncrypted && (
-                        <span className="text-[9px] text-emerald-600 font-mono flex items-center gap-0.5" title="End-to-end encrypted message">
+                        <span className="text-[9px] text-emerald-600 font-mono flex items-center gap-0.5" title="Encrypted on this device before upload; device identity uses first-use trust. Verify fingerprints independently for sensitive conversations.">
                           <Lock className="w-2.5 h-2.5" />
-                          <span>E2EE</span>
+                          <span>Encrypted</span>
                         </span>
                       )}
                       {msg.isPinned && (
@@ -964,13 +955,17 @@ export function CommunityChat({
 
                     {/* Media Display */}
                     {msg.mediaUrl && (
-                      <div className="mt-1.5 max-w-sm rounded-xl overflow-hidden border border-gray-200 dark:border-slate-800">
-                        <img
-                          src={msg.mediaUrl}
-                          alt="Shared media"
-                          className="w-full h-auto max-h-64 object-cover cursor-pointer hover:opacity-95"
-                          onClick={() => window.open(msg.mediaUrl!, '_blank')}
-                        />
+                      <div className="mt-1.5 max-w-sm rounded-xl overflow-hidden border border-gray-200 dark:border-slate-800 p-2">
+                        {mediaPreviews[msg.mediaUrl] ? (
+                          mediaPreviews[msg.mediaUrl].mimeType.startsWith('image/') ? <img src={mediaPreviews[msg.mediaUrl].url} alt={mediaPreviews[msg.mediaUrl].fileName} className="w-full h-auto max-h-64 object-contain" />
+                          : mediaPreviews[msg.mediaUrl].mimeType.startsWith('audio/') ? <audio controls src={mediaPreviews[msg.mediaUrl].url} className="w-full" />
+                          : mediaPreviews[msg.mediaUrl].mimeType.startsWith('video/') ? <video controls src={mediaPreviews[msg.mediaUrl].url} className="w-full max-h-64" />
+                          : <a href={mediaPreviews[msg.mediaUrl].url} download={mediaPreviews[msg.mediaUrl].fileName} className="text-xs underline">Download {mediaPreviews[msg.mediaUrl].fileName}</a>
+                        ) : /^[0-9a-f-]{36}$/i.test(msg.mediaUrl) ? (
+                          <button type="button" onClick={() => openEncryptedAttachment(msg)} className="text-xs text-amber-700 underline">Decrypt and view encrypted attachment</button>
+                        ) : (
+                          <img src={msg.mediaUrl} alt="Shared media" className="w-full h-auto max-h-64 object-cover" />
+                        )}
                       </div>
                     )}
 
@@ -983,7 +978,7 @@ export function CommunityChat({
                   {/* Message Action Toolbar on Hover */}
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
                     {/* Keep / Bookmark action for all members */}
-                    <button
+                    {(canModerateInGroup || msg.isOwnMessage) && <button
                       onClick={() => handleModerateMessage(msg.id, msg.isKept ? 'unkeep' : 'keep')}
                       className={`p-1 rounded transition-colors ${
                         msg.isKept
@@ -993,7 +988,7 @@ export function CommunityChat({
                       title={msg.isKept ? 'Unkeep message' : 'Keep permanently (protect from 7-day auto-purge)'}
                     >
                       <Bookmark className={`w-3 h-3 ${msg.isKept ? 'fill-amber-500' : ''}`} />
-                    </button>
+                    </button>}
 
                     {/* WhatsApp-like Moderation Toolbar for Admins */}
                     {canModerateInGroup && (
@@ -1024,22 +1019,13 @@ export function CommunityChat({
 
         {/* Input Bar */}
         <div className="p-3 border-t border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-950/40 space-y-2">
-          {/* Media preview tag if attached */}
-          {mediaUrl && (
+          {selectedFile && (
             <div className="flex items-center justify-between p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 text-xs">
-              <div className="flex items-center gap-2 truncate">
-                <ImageIcon className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                <span className="text-[11px] text-amber-900 dark:text-amber-200 truncate">Image attachment ready to send</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMediaUrl(null)}
-                className="text-amber-800 hover:text-rose-600 text-xs font-bold"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-2 truncate"><ImageIcon className="w-4 h-4 text-amber-600 flex-shrink-0" /><span className="text-[11px] truncate">{selectedFile.name} — encrypted before upload</span></div>
+              <button type="button" onClick={() => setSelectedFile(null)} className="text-amber-800 hover:text-rose-600 text-xs font-bold"><X className="w-3.5 h-3.5" /></button>
             </div>
           )}
+          {isRecordingVoice && <p className="text-xs text-rose-600">Recording voice note. Press the microphone again to stop.</p>}
 
           {activeChannel === 'general' && !canPostInGeneral ? (
             <div className="text-center py-2 text-xs text-gray-500 flex items-center justify-center gap-1.5">
@@ -1072,9 +1058,8 @@ export function CommunityChat({
                 )}
 
                 {(activeChannel === 'group' || activeChannel === 'community') && (
-                  <span className="text-[10px] text-emerald-600 font-medium ml-auto flex items-center gap-1">
-                    <Lock className="w-2.5 h-2.5" />
-                    <span>E2EE Active</span>
+                  <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-medium ml-auto flex items-center gap-1" title="Messages and media are encrypted on this device before upload. Device keys use first-use trust; compare fingerprints out of band before relying on device identity.">
+                    <Lock className="w-2.5 h-2.5" /><span>Encrypted chat</span>
                   </span>
                 )}
               </div>
@@ -1084,7 +1069,7 @@ export function CommunityChat({
                   type="file"
                   ref={fileInputRef}
                   onChange={handleFileUpload}
-                  accept="image/*"
+                  accept="image/*,audio/*,video/*,application/pdf"
                   className="hidden"
                 />
                 
@@ -1096,11 +1081,16 @@ export function CommunityChat({
                       ? 'bg-amber-100 text-amber-800 border-amber-300'
                       : 'bg-white dark:bg-slate-900 text-gray-600 hover:bg-gray-100'
                   }`}
-                  title="Attach media or photo"
+                  title="Attach a file or photo"
                 >
                   <ImageIcon className="w-4 h-4" />
                 </button>
 
+                {(activeChannel === 'group' || activeChannel === 'community') && (
+                  <button type="button" onClick={toggleVoiceRecording} className={`p-2 rounded-xl border ${isRecordingVoice ? 'bg-rose-100 border-rose-300 text-rose-700' : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-700 text-gray-600'}`} title={isRecordingVoice ? 'Stop voice note' : 'Record a voice note'}>
+                    <Mic className="w-4 h-4" />
+                  </button>
+                )}
                 <input
                   type="text"
                   placeholder={
@@ -1108,7 +1098,7 @@ export function CommunityChat({
                       ? 'Broadcast general announcement to all users...'
                       : activeChannel === 'leadership'
                       ? 'Message the leadership council...'
-                      : `Message ${activeChannel === 'group' ? groupName : 'channel'} (E2EE)...`
+                      : `Message ${activeChannel === 'group' ? groupName : 'channel'} (encrypted)...`
                   }
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
@@ -1116,7 +1106,7 @@ export function CommunityChat({
                 />
                 <button
                   type="submit"
-                  disabled={isSending || (!inputText.trim() && !mediaUrl)}
+                  disabled={isSending || (!inputText.trim() && !selectedFile && !mediaUrl)}
                   className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold flex items-center gap-1 disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -1254,6 +1244,11 @@ export function CommunityChat({
                 <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 block mb-1">
                   Fellowship Name
                 </label>
+                {(activeChannel === 'group' || activeChannel === 'community') && (
+                  <button type="button" onClick={toggleVoiceRecording} className={`p-2 rounded-xl border ${isRecordingVoice ? 'bg-rose-100 border-rose-300 text-rose-700' : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-700 text-gray-600'}`} title={isRecordingVoice ? 'Stop voice note' : 'Record a voice note'}>
+                    <Mic className="w-4 h-4" />
+                  </button>
+                )}
                 <input
                   type="text"
                   placeholder="e.g. Grace Bible Fellowship Lagos"
