@@ -418,7 +418,8 @@ chatRestRouter.get("/chat/messages",async(c)=>{
     }
     const limit=Math.min(Math.max(Number(c.req.query("limit"))||50,1),100);
     const messages=await db.select({id:chatMessages.id,channelType:chatMessages.channelType,communityId:chatMessages.communityId,groupId:chatMessages.groupId,senderId:chatMessages.senderId,receiverId:chatMessages.receiverId,content:chatMessages.content,mediaUrl:chatMessages.mediaUrl,isEncrypted:chatMessages.isEncrypted,isPinned:chatMessages.isPinned,isKept:chatMessages.isKept,isAnnouncement:chatMessages.isAnnouncement,expiresAt:chatMessages.expiresAt,createdAt:chatMessages.createdAt,senderName:users.name,senderAvatar:users.avatar,senderRole:users.role})
-      .from(chatMessages).innerJoin(users,eq(chatMessages.senderId,users.id)).where(condition).orderBy(asc(chatMessages.createdAt)).limit(limit);
+      .from(chatMessages).innerJoin(users,eq(chatMessages.senderId,users.id)).where(condition).orderBy(desc(chatMessages.createdAt),desc(chatMessages.id)).limit(limit);
+    messages.reverse();
     return c.json(await Promise.all(messages.map((message) => toPublicChatMessage(message,user.id))));
   }catch(error){
     if(error instanceof AuthorizationError) return c.json({error:error.message},error.statusCode as ContentfulStatusCode);
