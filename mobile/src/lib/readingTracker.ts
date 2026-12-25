@@ -8,6 +8,9 @@
  * - Race-condition safe: new logs added during a sync flight are never lost
  */
 
+import { AppState } from "react-native";
+import { getMobileAuthToken } from "./supabase";
+
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
   contentType: "bible_chapter" | "devotional" | "reading_assignment";
@@ -81,6 +84,28 @@ function generateClientUuid(): string {
 
 export class ReadingTrackerService {
   private static isSyncing = false;
+  private static autoSyncTimer: ReturnType<typeof setInterval> | null = null;
+  private static appStateSubscription: { remove: () => void } | null = null;
+
+  /** Retry queued reading activity while the app is active; failures remain queued. */
+  static startAutoSync(): void {
+    if (this.autoSyncTimer) return;
+    const syncWhenActive = () => {
+      if (AppState.currentState === 'active') void this.syncQueue();
+    };
+    this.appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncWhenActive();
+    });
+    this.autoSyncTimer = setInterval(syncWhenActive, 30_000);
+    syncWhenActive();
+  }
+
+  static stopAutoSync(): void {
+    if (this.autoSyncTimer) clearInterval(this.autoSyncTimer);
+    this.autoSyncTimer = null;
+    this.appStateSubscription?.remove();
+    this.appStateSubscription = null;
+  }
 
   /**
    * Retrieves the current offline queue of un-synced reading logs.
@@ -165,7 +190,7 @@ export class ReadingTrackerService {
 
     this.isSyncing = true;
     const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
-    const token = options?.authToken ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
+    const token = options?.authToken ?? (await getMobileAuthToken()) ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
 
     // Snapshot the IDs we are about to sync so new items added during the
     // fetch flight are not accidentally removed from the queue on success.

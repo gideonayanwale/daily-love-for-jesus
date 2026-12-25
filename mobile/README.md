@@ -9,9 +9,10 @@
 - **Home Screen**: Today's featured devotional card, Verse of the Day, quick actions, and backend connection indicator.
 - **Devotionals Screen**: Full daily devotional reader with scripture references, reflections, and prayers.
 - **Hymns Screen**: Searchable Christian hymn directory with chorus highlights and category navigation.
-- **Bible Screen**: Bible reader with chapter navigation, translation switcher, and back button navigation.
+- **Bible Screen**: Bible reader with chapter navigation, English KJV and Yoruba OYCB selection, and full-edition downloads for offline reading.
 - **Auth Screen**: Supabase authentication with persistent session storage.
-- **Offline & Fallback Resilience**: Seamless fallback to offline cached data when offline.
+- **Offline & Fallback Resilience**: Previously loaded public Bible, devotional, and hymn content is cached locally; reading activity and queued community messages are retained for retry when connectivity returns.
+- **Provider Editions**: Other translations remain online/provider-served until their original-source integrations and offline redistribution rights are verified.
 
 ---
 
