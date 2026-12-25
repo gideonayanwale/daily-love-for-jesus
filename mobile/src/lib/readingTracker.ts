@@ -120,16 +120,12 @@ export class ReadingTrackerService {
   }): Promise<ReadingLogPayload> {
     const queue = await this.getQueue();
 
-    // Prevent immediate duplicate log for the exact same chapter on the same day
-    const today = new Date().toISOString().split("T")[0];
-    const alreadyRecorded = queue.some(
-      (item) => item.contentId === params.contentId && item.completedAt.startsWith(today)
+    // Suppress duplicate completion callbacks, but allow genuine rereading sessions.
+    const recentDuplicate = queue.find((item) =>
+      item.contentId === params.contentId
+      && Date.now() - new Date(item.completedAt).getTime() < 30_000
     );
-
-    if (alreadyRecorded) {
-      const existing = queue.find((i) => i.contentId === params.contentId)!;
-      return existing;
-    }
+    if (recentDuplicate) return recentDuplicate;
 
     const payload: ReadingLogPayload = {
       contentId: params.contentId,
