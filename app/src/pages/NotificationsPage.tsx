@@ -15,8 +15,12 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     if (!user?.id) return;
-    const channel = supabase.channel(`user-notifications:${user.id}`, { config: { private: true } })
-      .on('broadcast', { event: 'notification_created' }, refetchNotifications)
+    const channel = supabase.channel(`user-notifications:${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
+        () => { void refetchNotifications(); },
+      )
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
   }, [user?.id, refetchNotifications]);
