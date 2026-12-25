@@ -8,6 +8,8 @@
  * - Race-condition safe: new logs added during a sync flight are never lost
  */
 
+import { AppState } from "react-native";
+
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
   contentType: "bible_chapter" | "devotional" | "reading_assignment";
@@ -81,6 +83,28 @@ function generateClientUuid(): string {
 
 export class ReadingTrackerService {
   private static isSyncing = false;
+  private static autoSyncTimer: ReturnType<typeof setInterval> | null = null;
+  private static appStateSubscription: { remove: () => void } | null = null;
+
+  /** Retry queued reading activity while the app is active; failures remain queued. */
+  static startAutoSync(): void {
+    if (this.autoSyncTimer) return;
+    const syncWhenActive = () => {
+      if (AppState.currentState === 'active') void this.syncQueue();
+    };
+    this.appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncWhenActive();
+    });
+    this.autoSyncTimer = setInterval(syncWhenActive, 30_000);
+    syncWhenActive();
+  }
+
+  static stopAutoSync(): void {
+    if (this.autoSyncTimer) clearInterval(this.autoSyncTimer);
+    this.autoSyncTimer = null;
+    this.appStateSubscription?.remove();
+    this.appStateSubscription = null;
+  }
 
   /**
    * Retrieves the current offline queue of un-synced reading logs.
