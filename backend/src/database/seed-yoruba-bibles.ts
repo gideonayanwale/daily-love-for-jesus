@@ -367,7 +367,7 @@ async function seedYorubaBibles(): Promise<void> {
       'SELECT count(*)::int AS verse_count, count(DISTINCT book_number)::int AS book_count FROM public.bible_verses WHERE translation = $1',
       ['OYCB'],
     );
-    const verification = verificationRows[0] as { verse_count: number; book_count: number } | undefined;
+    const verification = verificationRows[0] as unknown as { verse_count: number; book_count: number } | undefined;
     const importedVerseCount = Number(verification?.verse_count ?? 0);
     const importedBookCount = Number(verification?.book_count ?? 0);
 
