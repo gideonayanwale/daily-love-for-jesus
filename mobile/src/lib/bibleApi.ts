@@ -32,7 +32,6 @@ export const POPULAR_TRANSLATIONS: MobileTranslation[] = [
   { shortName: 'KJV', fullName: 'King James Version', language: 'English' },
   { shortName: 'WEB', fullName: 'World English Bible', language: 'English' },
   { shortName: 'ESV', fullName: 'English Standard Version', language: 'English' },
-  { shortName: 'NIV', fullName: 'New International Version', language: 'English' },
   { shortName: 'NLT', fullName: 'New Living Translation', language: 'English' },
   { shortName: 'RV1960', fullName: 'Reina-Valera 1960', language: 'Spanish Español' },
   { shortName: 'FRLSG', fullName: 'Bible Segond 1910', language: 'French Français' },
