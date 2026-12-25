@@ -62,7 +62,7 @@ export async function reEncryptQueuedChatMessage<T extends { channelType: string
   if (payload.mediaUrl) {
     throw new Error('This queued attachment was encrypted with an expired channel key. Reattach the original file and send it again.');
   }
-  const match = payload.content.match(/^e2ee:v2:(\\d+):/);
+  const match = payload.content.match(/^e2ee:v2:(\d+):/);
   if (!match) return payload;
   const type = payload.channelType === 'community' ? 'community' : 'group';
   const channelId = type === 'community' ? payload.communityId : String(payload.groupId || '');
