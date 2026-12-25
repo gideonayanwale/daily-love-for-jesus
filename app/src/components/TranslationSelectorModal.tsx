@@ -152,7 +152,8 @@ export function TranslationSelectorModal({
           ) : (
             filtered.map((item) => {
               const itemCode = item.code ?? item.shortName;
-              const deliveryMode = item.deliveryMode ?? "local";
+              const itemCode = item.code ?? item.shortName;
+              const deliveryMode = item.deliveryMode ?? (["KJV", "OYCB"].includes(itemCode.toUpperCase()) ? "local" : "provider");
               const isExternal = deliveryMode === "external" && Boolean(item.externalUrl);
               const isSelected = itemCode.toUpperCase() === currentTranslation.toUpperCase();
               const isDownloaded = downloadedSet.has(itemCode.toUpperCase());
