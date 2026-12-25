@@ -9,6 +9,7 @@
  */
 
 import { AppState } from "react-native";
+import { getMobileAuthToken } from "./supabase";
 
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
@@ -189,7 +190,7 @@ export class ReadingTrackerService {
 
     this.isSyncing = true;
     const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
-    const token = options?.authToken ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
+    const token = options?.authToken ?? (await getMobileAuthToken()) ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
 
     // Snapshot the IDs we are about to sync so new items added during the
     // fetch flight are not accidentally removed from the queue on success.
