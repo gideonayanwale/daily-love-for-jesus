@@ -1778,7 +1778,7 @@ export class CommunityService {
           inArray(schema.communityMembers.role, ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN']),
           eq(schema.communities.status, 'active'),
         ));
-      managedCommunityIds = [...new Set(memberships.map((item) => String(item.communityId)))];
+      managedCommunityIds = Array.from(new Set<string>(memberships.map((item) => String(item.communityId))));
       if (!managedCommunityIds.length) {
         throw new ForbiddenException('Community Owner or Community Admin access is required to manage Sunday School teachers.');
       }
