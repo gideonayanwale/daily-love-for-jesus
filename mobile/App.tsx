@@ -1,7 +1,8 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaView } from 'react-native'
 import { AppNavigator } from './src/navigation/AppNavigator'
+import { ReadingTrackerService } from './src/lib/readingTracker'
 
 export default function App() {
   return (
