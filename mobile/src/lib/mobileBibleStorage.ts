@@ -156,18 +156,9 @@ export async function downloadWholeVersion(
   const totalChapters = BIBLE_BOOKS.reduce((acc, b) => acc + b.chapters, 0);
   let completedChapters = 0;
   let failedChapters = 0;
-
   const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\\/$/, '');
 
   for (const book of BIBLE_BOOKS) {
-    onProgress?.({
-      completedChapters,
-      totalChapters,
-      percentage: Math.round((completedChapters / totalChapters) * 100),
-      status: 'downloading',
-      currentBookName: book.name,
-    });
-
     for (let ch = 1; ch <= book.chapters; ch++) {
       try {
         let verses = await getOfflineChapter(trans, book.id, ch);
@@ -181,9 +172,7 @@ export async function downloadWholeVersion(
               );
               if (!response.ok) throw new Error(`Bible backend returned HTTP ${response.status}`);
               const rows = (await response.json()) as Array<{ id?: number; pk?: number; verse: number; text: string }>;
-              if (!Array.isArray(rows) || rows.length === 0) {
-                throw new Error(`No verses returned for ${trans} ${book.name} ${ch}`);
-              }
+              if (!Array.isArray(rows) || rows.length === 0) throw new Error(`No verses returned for ${trans} ${book.name} ${ch}`);
               verses = rows.map((row) => ({
                 id: row.id ?? row.pk ?? book.id * 100000 + ch * 1000 + row.verse,
                 bookNumber: book.id,
@@ -202,11 +191,10 @@ export async function downloadWholeVersion(
           }
           if (!verses?.length) throw lastError ?? new Error('Chapter download failed');
         }
-      } catch (err) {
+      } catch (error) {
         failedChapters++;
-        console.warn(`[MobileStorage] Error downloading ${trans} ${book.name} ${ch}:`, err);
+        console.warn(`[MobileStorage] Error downloading ${trans} ${book.name} ${ch}:`, error);
       }
-
       completedChapters++;
       onProgress?.({
         completedChapters,
@@ -220,12 +208,8 @@ export async function downloadWholeVersion(
 
   const success = failedChapters === 0 && completedChapters === totalChapters;
   if (success) {
-    await markVersionDownloaded(trans, {
-      downloadedAt: Date.now(),
-      totalChapters: completedChapters,
-    });
+    await markVersionDownloaded(trans, { downloadedAt: Date.now(), totalChapters: completedChapters });
   }
-
   onProgress?.({
     completedChapters,
     totalChapters,
@@ -233,7 +217,6 @@ export async function downloadWholeVersion(
     status: success ? 'completed' : 'error',
     currentBookName: success ? undefined : `${failedChapters} chapters need retry`,
   });
-
   return { success, completedChapters, totalChapters };
 }
 
