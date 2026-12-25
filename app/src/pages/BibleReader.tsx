@@ -65,7 +65,7 @@ export default function BibleReader() {
     const language = new URLSearchParams(window.location.search).get("language");
     const preferred = localStorage.getItem("preferred_bible_translation");
     if (language === "yo") {
-      return preferred === "DABIBLE_YO" ? preferred : "OYCB";
+      return "OYCB";
     }
     return preferred || "KJV";
   });
