@@ -11,7 +11,7 @@ export class TrackingController {
   constructor(private readonly syncService: SyncService) {}
 
   @Post('sync')
-  @ApiOperation({ summary: 'Sync an authenticated user's offline reading activity' })
+  @ApiOperation({ summary: "Sync an authenticated user's offline reading activity" })
   async sync(@Req() request: any, @Body() body: { logs?: unknown }) {
     const userId = request.user?.id;
     if (typeof userId !== 'string' || !userId) {

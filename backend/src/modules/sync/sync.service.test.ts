@@ -54,7 +54,7 @@ test('reading sync binds rows to the verified account, not a client-supplied use
 test('reading sync rejects malformed records and oversized batches', async () => {
   const { service } = createService();
   await assert.rejects(() => service.syncReadingLogs('verified-user-id', [{ ...sample, timeSpent: -1 }]), BadRequestException);
-  await assert.rejects(() => service.syncReadingLogs('verified-user-id', Array.from({ length: 101 }, (_, index) => ({ ...sample, clientLogId: `mobile_log_${index.toString().padStart(8, '0')}` })), BadRequestException);
+  await assert.rejects(() => service.syncReadingLogs('verified-user-id', Array.from({ length: 101 }, (_, index) => ({ ...sample, clientLogId: `mobile_log_${index.toString().padStart(8, '0')}` }))), BadRequestException);
 });
 
 test('reading sync rejects group records when the verified user is not an active member', async () => {
