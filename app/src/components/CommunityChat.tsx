@@ -27,7 +27,7 @@ import { toast } from 'sonner';
 import { getSupabaseAccessToken } from '@/lib/supabase';
 import { format } from 'date-fns';
 import { decryptMessage as decryptLegacyMessage, isEncryptedMessage } from '@/lib/e2ee';
-import { decryptChatText, encryptChatText, getChannelKey, uploadEncryptedChatMedia, downloadEncryptedChatMedia } from '@/lib/communityEncryption';
+import { decryptChatText, encryptChatText, getChannelKey, reEncryptQueuedChatMessage, uploadEncryptedChatMedia, downloadEncryptedChatMedia } from '@/lib/communityEncryption';
 import {
   getLocalChatMessages,
   saveLocalChatMessages,
@@ -220,13 +220,30 @@ export function CommunityChat({
   const syncOfflineQueue = useCallback(async () => {
     try {
       const { syncedCount } = await syncOfflineMessages(async (payload) => {
-        const res = await fetch('/api/chat/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error('Sync failed');
-        return res.json();
+        const send = async (message: typeof payload) => {
+          const response = await fetch('/api/chat/messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
+            body: JSON.stringify(message),
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const reason = typeof result.error === 'string' ? result.error : 'Sync failed';
+            const error = new Error(reason) as Error & { status?: number };
+            error.status = response.status;
+            throw error;
+          }
+          return result;
+        };
+        try {
+          return await send(payload);
+        } catch (error) {
+          const staleEpoch = error instanceof Error && (error as Error & { status?: number }).status === 409
+            && /channel key|key rotation|refresh the channel/i.test(error.message);
+          if (!staleEpoch || !payload.isEncrypted) throw error;
+          const refreshed = await reEncryptQueuedChatMessage(payload);
+          return send(refreshed);
+        }
       });
       if (syncedCount > 0) {
         toast.success(`Online: Successfully synchronized ${syncedCount} offline message(s)!`);
