@@ -44,7 +44,7 @@ export const appRouter = t.router({
         createdAt: Date; lastSignInAt: Date; totalSessions: number; totalSeconds: number; totalVersesRead: number;
         bibleSessions: number; devotionalSessions: number; hymnSessions: number;
         completedSessions: number; completedBibleSessions: number; completedDevotionalSessions: number; completedHymnSessions: number; completionPercent: number; uniqueChapters: number;
-        uniqueBooks: number; weekSessions: number; monthSessions: number; lastActivityAt: Date | null;
+        uniqueBooks: number; streakDays: number; weekSessions: number; monthSessions: number; lastActivityAt: Date | null;
       }>,
       total: 0,
     })),

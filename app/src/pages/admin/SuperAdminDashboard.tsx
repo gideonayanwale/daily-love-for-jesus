@@ -129,7 +129,8 @@ export default function SuperAdminDashboard() {
                       </div>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
-                      <span>Bible: {account.uniqueChapters} chapters / {account.totalVersesRead} verses</span>
+                      <span>Bible: {account.uniqueBooks} books / {account.uniqueChapters} chapters / {account.totalVersesRead} verses</span>
+                      <span>Streak: {account.streakDays} days</span>
                       <span>Devotionals: {account.devotionalSessions}</span>
                       <span>Hymns: {account.hymnSessions}</span>
                       <span>30 days: {account.monthSessions}</span>

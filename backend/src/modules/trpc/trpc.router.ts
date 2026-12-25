@@ -513,6 +513,35 @@ export function buildAppRouter(
             monthSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
             lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
           }).from(schema.readingLogs).where(inArray(schema.readingLogs.userId, userIds)).groupBy(schema.readingLogs.userId) : [];
+          const streakRows = userIds.length ? await contentDb.select({
+            userId: schema.readingLogs.userId,
+            day: sql<string>`to_char(date_trunc('day', ${schema.readingLogs.completedAt}), 'YYYY-MM-DD')`,
+          }).from(schema.readingLogs)
+            .where(and(
+              inArray(schema.readingLogs.userId, userIds),
+              gte(schema.readingLogs.completedAt, sql`now() - interval '365 days'`),
+            ))
+            .groupBy(schema.readingLogs.userId, sql`date_trunc('day', ${schema.readingLogs.completedAt})`) : [];
+          const daysByUser = new Map<string, Set<string>>();
+          for (const row of streakRows) {
+            if (!daysByUser.has(row.userId)) daysByUser.set(row.userId, new Set());
+            daysByUser.get(row.userId)!.add(row.day);
+          }
+          const getStreakDays = (days: Set<string>) => {
+            let cursor = new Date();
+            let key = cursor.toISOString().slice(0, 10);
+            if (!days.has(key)) {
+              cursor.setUTCDate(cursor.getUTCDate() - 1);
+              key = cursor.toISOString().slice(0, 10);
+            }
+            let streak = 0;
+            while (days.has(key) && streak < 365) {
+              streak += 1;
+              cursor.setUTCDate(cursor.getUTCDate() - 1);
+              key = cursor.toISOString().slice(0, 10);
+            }
+            return streak;
+          };
           const byUser = new Map(activityRows.map((row: any) => [row.userId, row]));
           return {
             items: users.map((user: { id: string }) => {
@@ -534,6 +563,7 @@ export function buildAppRouter(
                 completionPercent: totalSessions ? Math.round((completedSessions / totalSessions) * 100) : 0,
                 uniqueChapters: activity.uniqueChapters ?? 0,
                 uniqueBooks: activity.uniqueBooks ?? 0,
+                streakDays: getStreakDays(daysByUser.get(user.id) ?? new Set<string>()),
                 weekSessions: activity.weekSessions ?? 0,
                 monthSessions: activity.monthSessions ?? 0,
                 lastActivityAt: activity.lastActivityAt ?? null,
