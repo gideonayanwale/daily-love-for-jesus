@@ -130,7 +130,7 @@ export async function reEncryptQueuedSecureChatMessage<T extends { channelType: 
   if (payload.mediaUrl) {
     throw new Error('This queued attachment was encrypted with an expired channel key. Reattach the original file and send it again.');
   }
-  const match = payload.content.match(/^e2ee:v2:(\\d+):/);
+  const match = payload.content.match(/^e2ee:v2:(\d+):/);
   if (!match) return payload;
   const type = payload.channelType === 'community' ? 'community' : 'group';
   const channelId = type === 'community' ? payload.communityId : String(payload.groupId || '');
@@ -151,7 +151,7 @@ export async function decryptSecureChatArchiveMessages<T extends { content: stri
   const id = String(channelId);
   const keyRequests = new Map<number, Promise<SecureChannelKey>>();
   return Promise.all(messages.map(async (message) => {
-    const match = message.content.match(/^e2ee:v2:(\\d+):/);
+    const match = message.content.match(/^e2ee:v2:(\d+):/);
     if (match) {
       try {
         const epoch = Number(match[1]);
