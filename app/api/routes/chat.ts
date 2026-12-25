@@ -12,7 +12,7 @@ import { pseudonymizeChatSender } from "./chat-privacy";
 import { v2 as cloudinary } from "cloudinary";
 import nacl from "tweetnacl";
 import {
-  communityMembers, groupMembers, users, chatMessages,
+  communityMembers, groupMembers, groups, users, chatMessages,
   chatEncryptionDevices, chatChannelKeyVersions, chatChannelKeyEnvelopes, chatMediaUploads,
 } from "@db/schema";
 
@@ -330,6 +330,21 @@ chatRestRouter.post("/chat/messages",async(c)=>{
     let channel:Channel|undefined; let communityId:string|null=null; let groupId:number|null=null; let epoch=0;
     if(type==="community"||type==="group"){
       channel=await requireChannelMember(db,user.id,type,type==="group"?String(body.groupId||""):String(body.communityId||""));
+      if (channel.channelType === "group") {
+        const groupRows = await db.select({ onlyAdminsCanPost: groups.onlyAdminsCanPost })
+          .from(groups).where(eq(groups.id, Number(channel.channelId))).limit(1);
+        if (groupRows[0]?.onlyAdminsCanPost) {
+          const memberships = await db.select({ role: groupMembers.role })
+            .from(groupMembers)
+            .where(and(eq(groupMembers.groupId, Number(channel.channelId)), eq(groupMembers.userId, user.id), eq(groupMembers.status, "active")))
+            .limit(1);
+          const role = String(memberships[0]?.role || "").toLowerCase();
+          const isGroupAdmin = ["teacher", "assistant_teacher", "moderator", "admin"].includes(role);
+          if (!isGroupAdmin && !(await isVerifiedPlatformModerator(user.id))) {
+            return c.json({ error: "Only group administrators can post in this group" }, 403);
+          }
+        }
+      }
       const match=content.match(/^e2ee:v2:(\d+):([A-Za-z0-9+/]+={0,2}):([A-Za-z0-9+/]+={0,2})$/);
       if(!match||decodeBase64(match[2]).length!==24||decodeBase64(match[3]).length<16) return c.json({error:"Encrypted message required. Refresh your channel encryption setup."},400);
       epoch=Number(match[1]); await assertCurrentChannelEpoch(db,channel,epoch);
