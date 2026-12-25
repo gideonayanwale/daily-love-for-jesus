@@ -146,7 +146,6 @@ class BibleService {
   ): Promise<VerseResult[]> {
     const normTranslation = (translation || "KJV").toUpperCase();
     if (normTranslation === "NIV") throw new Error("NIV is currently unavailable.");
-    if (normTranslation === "NIV") throw new Error("NIV is currently unavailable.");
     const cacheKey = `${normTranslation}:${bookNumber}:${chapter}`;
     const now = Date.now();
 
