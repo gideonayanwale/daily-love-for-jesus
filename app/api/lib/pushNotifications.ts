@@ -60,6 +60,11 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
         lastSignInAt: profile.lastSignInAt ?? now,
       }))).onConflictDoNothing({ target: users.id });
     }
+  } else {
+    const existingProfiles = await db.select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, recipientIds));
+    recipientIds = existingProfiles.map((profile: { id: string }) => profile.id);
   }
   if (recipientIds.length === 0) return { sent: 0, recipientCount: 0 };
 

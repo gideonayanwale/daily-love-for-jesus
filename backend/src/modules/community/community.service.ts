@@ -76,10 +76,40 @@ export class CommunityService {
       isRead: false,
     }));
 
+    let notificationsStored = false;
     try {
-      await db.insert(schema.notifications).values(rows);
+      for (let offset = 0; offset < rows.length; offset += 500) {
+        await db.insert(schema.notifications).values(rows.slice(offset, offset + 500));
+      }
+      notificationsStored = true;
     } catch (err: any) {
       this.logger.error(`Failed to record in-app notifications: ${err.message}`);
+    }
+
+    const supabaseUrl = (this.configService.get<string>('SUPABASE_URL') || process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+    const serviceRoleKey = this.configService.get<string>('SUPABASE_SERVICE_ROLE_KEY') || process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (notificationsStored && supabaseUrl && serviceRoleKey) {
+      for (let offset = 0; offset < recipientIds.length; offset += 100) {
+        const messages = recipientIds.slice(offset, offset + 100).map((userId) => ({
+          topic: `user-notifications:${userId}`,
+          event: 'notification_created',
+          payload: { category: options.category ?? 'announcement' },
+        }));
+        try {
+          const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+            },
+            body: JSON.stringify({ messages }),
+          });
+          if (!response.ok) this.logger.warn(`Realtime notification broadcast failed: ${response.status}`);
+        } catch (error: any) {
+          this.logger.warn(`Realtime notification broadcast error: ${error.message}`);
+        }
+      }
     }
 
     // 2. Fetch tokens
