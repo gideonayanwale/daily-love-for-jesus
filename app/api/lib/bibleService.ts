@@ -145,6 +145,7 @@ class BibleService {
     chapter: number
   ): Promise<VerseResult[]> {
     const normTranslation = (translation || "KJV").toUpperCase();
+    if (normTranslation === "NIV") throw new Error("NIV is not currently supported by Daily Love for Jesus.");
     const cacheKey = `${normTranslation}:${bookNumber}:${chapter}`;
     const now = Date.now();
 
