@@ -74,6 +74,107 @@ export function buildAppRouter(
   communityService: CommunityService,
   databaseService: DatabaseService,
 ) {
+  const getAllAccountUserIds = async () => {
+    const accountDb = databaseService.getAccountDb();
+    const ids: string[] = [];
+    const pageSize = 1000;
+    let offset = 0;
+    while (true) {
+      const page = await accountDb.select({ id: schema.users.id })
+        .from(schema.users)
+        .orderBy(desc(schema.users.createdAt))
+        .limit(pageSize)
+        .offset(offset);
+      ids.push(...page.map((row: { id: string }) => row.id));
+      if (page.length < pageSize) break;
+      offset += pageSize;
+    }
+    return ids;
+  };
+
+  const persistAndBroadcastNotifications = async (
+    recipientIds: string[],
+    notification: {
+      title: string;
+      body: string;
+      category: string;
+      resourceType?: string;
+      resourceId?: string;
+    },
+  ) => {
+    const uniqueIds = [...new Set(recipientIds)].filter(Boolean);
+    if (!uniqueIds.length) return { recipientCount: 0, realtimeRecipients: 0 };
+    const accountDb = databaseService.getAccountDb();
+    const contentDb = databaseService.getContentDb();
+    const deliveredIds: string[] = [];
+
+    for (let offset = 0; offset < uniqueIds.length; offset += 500) {
+      const batch = uniqueIds.slice(offset, offset + 500);
+      const profiles = await accountDb.select({
+        id: schema.users.id,
+        email: schema.users.email,
+        name: schema.users.name,
+        avatar: schema.users.avatar,
+        createdAt: schema.users.createdAt,
+        lastSignInAt: schema.users.lastSignInAt,
+      }).from(schema.users).where(inArray(schema.users.id, batch));
+      if (!profiles.length) continue;
+
+      const now = new Date();
+      await contentDb.insert(schema.users).values(profiles.map((profile: any) => ({
+        id: profile.id,
+        email: profile.email,
+        name: profile.name ?? 'Believer',
+        avatar: profile.avatar ?? null,
+        role: 'user',
+        createdAt: profile.createdAt ?? now,
+        updatedAt: now,
+        lastSignInAt: profile.lastSignInAt ?? now,
+      }))).onConflictDoNothing({ target: schema.users.id });
+
+      await contentDb.insert(schema.notifications).values(profiles.map((profile: { id: string }) => ({
+        userId: profile.id,
+        title: notification.title.slice(0, 255),
+        body: notification.body,
+        category: notification.category,
+        resourceType: notification.resourceType ?? null,
+        resourceId: notification.resourceId ?? null,
+        isRead: false,
+      })));
+      deliveredIds.push(...profiles.map((profile: { id: string }) => profile.id));
+    }
+
+    const supabaseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    let realtimeRecipients = 0;
+    if (supabaseUrl && serviceRoleKey) {
+      for (let offset = 0; offset < deliveredIds.length; offset += 100) {
+        const batch = deliveredIds.slice(offset, offset + 100);
+        const messages = batch.map((userId) => ({
+          topic: `user-notifications:${userId}`,
+          event: 'notification_created',
+          payload: { category: notification.category },
+        }));
+        try {
+          const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+            },
+            body: JSON.stringify({ messages }),
+          });
+          if (response.ok) realtimeRecipients += batch.length;
+          else console.error('[notifications] Realtime broadcast failed:', response.status);
+        } catch (error) {
+          console.error('[notifications] Realtime broadcast error:', error);
+        }
+      }
+    }
+    return { recipientCount: deliveredIds.length, realtimeRecipients };
+  };
+
   return createRouter({
     anonymousLog: createRouter({
       list: strictAdminProcedure
@@ -112,6 +213,46 @@ export function buildAppRouter(
     ping: publicProcedure.query(() => ({ ok: true, ts: Date.now() })),
 
     notifications: createRouter({
+      send: adminProcedure
+        .input(z.object({
+          title: z.string().trim().min(1).max(255),
+          body: z.string().trim().min(1).max(10000),
+          sendToAll: z.boolean().default(false),
+          userIds: z.array(z.string().uuid()).max(500).optional(),
+          category: z.enum(['announcement', 'devotional', 'community', 'admin_message', 'reminder', 'system']).default('admin_message'),
+          resourceType: z.string().trim().max(50).optional(),
+          resourceId: z.string().trim().max(100).optional(),
+        }))
+        .mutation(async ({ input }) => {
+          if (input.sendToAll && input.userIds?.length) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose all users or selected users, not both.' });
+          }
+          if (!input.sendToAll && !input.userIds?.length) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Select recipients or enable send to all users.' });
+          }
+          let recipientIds: string[];
+          if (input.sendToAll) {
+            recipientIds = await getAllAccountUserIds();
+          } else {
+            const requested = [...new Set(input.userIds ?? [])];
+            const accountDb = databaseService.getAccountDb();
+            const found = await accountDb.select({ id: schema.users.id })
+              .from(schema.users)
+              .where(inArray(schema.users.id, requested));
+            if (found.length !== requested.length) {
+              throw new TRPCError({ code: 'BAD_REQUEST', message: 'One or more recipients do not exist.' });
+            }
+            recipientIds = requested;
+          }
+          const result = await persistAndBroadcastNotifications(recipientIds, {
+            title: input.title,
+            body: input.body,
+            category: input.category,
+            resourceType: input.resourceType,
+            resourceId: input.resourceId,
+          });
+          return { success: true, ...result };
+        }),
       list: protectedProcedure.query(async ({ ctx }) => {
         const db = databaseService.getContentDb();
         return db.select({
@@ -623,7 +764,24 @@ export function buildAppRouter(
           }),
         )
         .mutation(async ({ input }) => {
-          return devotionalsService.create(input);
+          const devotional = await devotionalsService.create(input);
+          if (devotional?.isPublished) {
+            try {
+              const recipientIds = await getAllAccountUserIds();
+              await persistAndBroadcastNotifications(recipientIds, {
+                title: `New devotional: ${devotional.title}`,
+                body: devotional.scripture
+                  ? `A new devotional is available. Scripture: ${devotional.scripture}`
+                  : 'A new devotional is available in Daily Love for Jesus.',
+                category: 'devotional',
+                resourceType: 'devotional',
+                resourceId: String(devotional.id),
+              });
+            } catch (error) {
+              console.error('[devotional] Published devotional notification failed:', error);
+            }
+          }
+          return devotional;
         }),
     }),
 

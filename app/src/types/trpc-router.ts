@@ -51,6 +51,16 @@ export const appRouter = t.router({
   }),
 
   notifications: t.router({
+    send: t.procedure.input(z.object({
+      title: z.string().min(1).max(255),
+      body: z.string().min(1).max(10000),
+      sendToAll: z.boolean(),
+      userIds: z.array(z.string().uuid()).max(500).optional(),
+      category: z.enum(["announcement", "devotional", "community", "admin_message", "reminder", "system"]).optional(),
+      resourceType: z.string().max(50).optional(),
+      resourceId: z.string().max(100).optional(),
+    })).mutation(async () => ({ success: true, recipientCount: 0, realtimeRecipients: 0 })),
+
     list: t.procedure.query(async () => [] as Array<{
       id: number; title: string; body: string; category: string;
       resourceType: string | null; resourceId: string | null; isRead: boolean; createdAt: Date;
