@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import * as FileSystem from 'expo-file-system';
 import { getMobileAuthToken } from './supabase';
+import { decryptMessage as decryptLegacyMessage, isEncryptedMessage } from './e2ee';
 
 const CHAT_API = (process.env.EXPO_PUBLIC_CHAT_API_URL || process.env.EXPO_PUBLIC_APP_URL || 'https://daily-love-for-jesus-beryl.vercel.app').replace(/\/$/, '');
 export interface SecureChannelKey { key: Uint8Array; epoch: number }
@@ -65,10 +66,11 @@ async function cacheKey(type: string, id: string, epoch: number, key: Uint8Array
 }
 
 export async function getSecureChannelKey(type: 'community' | 'group', id: string, requestedEpoch?: number): Promise<SecureChannelKey> {
-  configureRandom(); const device = await getDeviceIdentity();
+  configureRandom();
   if (requestedEpoch) {
     const cached = await readCachedKey(type, id, requestedEpoch); if (cached) return { key: cached, epoch: requestedEpoch };
   }
+  const device = await getDeviceIdentity();
   for (let attempt = 0; attempt < 3; attempt++) {
     const suffix = requestedEpoch ? `&epoch=${requestedEpoch}` : '';
     const state = await api<ChannelState>(`/api/chat/encryption/channels/${type}/${encodeURIComponent(id)}?deviceId=${encodeURIComponent(device.deviceId)}${suffix}`);
@@ -131,11 +133,27 @@ export async function sendSecureChatMessage(channelType: 'group' | 'community', 
 export async function listSecureChatMessages(channelType: 'group' | 'community', channelId: string | number) {
   const option = channelType === 'group' ? `groupId=${encodeURIComponent(String(channelId))}` : `communityId=${encodeURIComponent(String(channelId))}`;
   const messages = await api<Array<{ id: number; content: string; isEncrypted?: boolean; [key: string]: unknown }>>(`/api/chat/messages?channelType=${channelType}&${option}`);
+  const channelKeyRequests = new Map<number, Promise<SecureChannelKey>>();
   return Promise.all(messages.map(async (message) => {
     const match = message.content.match(/^e2ee:v2:(\d+):/);
-    if (!match) return { ...message, decryptedContent: message.isEncrypted ? '🔒 [Encrypted Message]' : message.content };
+    if (!match) {
+      if (message.isEncrypted && isEncryptedMessage(message.content)) {
+        try {
+          return { ...message, decryptedContent: await decryptLegacyMessage(message.content, String(channelId)) };
+        } catch {
+          return { ...message, decryptedContent: '🔒 [Encrypted Message]' };
+        }
+      }
+      return { ...message, decryptedContent: message.isEncrypted ? '🔒 [Encrypted Message]' : message.content };
+    }
     try {
-      const epoch = Number(match[1]); const channel = await getSecureChannelKey(channelType, String(channelId), epoch);
+      const epoch = Number(match[1]);
+      let keyRequest = channelKeyRequests.get(epoch);
+      if (!keyRequest) {
+        keyRequest = getSecureChannelKey(channelType, String(channelId), epoch);
+        channelKeyRequests.set(epoch, keyRequest);
+      }
+      const channel = await keyRequest;
       return { ...message, decryptedContent: decryptSecureText(message.content, channel.key, epoch) };
     } catch { return { ...message, decryptedContent: '🔒 [Encrypted Message]' }; }
   }));
