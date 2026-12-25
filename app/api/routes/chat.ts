@@ -294,7 +294,7 @@ chatRestRouter.get("/chat/media/:id",async(c)=>{
   try{
     const user=await authenticateRequestUser(c.req.raw); const db=await getDb();
     const rows=await db.select().from(chatMediaUploads).where(eq(chatMediaUploads.id,c.req.param("id"))).limit(1);
-    const media=rows[0]; if(!media||!media.uploadedAt||!media.attachedAt) return c.json({error:"Media not found"},404);
+    const media=rows[0]; if(!media||!media.uploadedAt||(!media.attachedAt&&media.uploaderId!==user.id)) return c.json({error:"Media not found"},404);
     const channel = await requireChannelMember(db,user.id,media.channelType,media.channelId);
     const deviceId = c.req.query("deviceId") || "";
     const activeDevice = await db.select().from(chatEncryptionDevices).where(and(eq(chatEncryptionDevices.userId,user.id),eq(chatEncryptionDevices.deviceId,deviceId),isNull(chatEncryptionDevices.revokedAt))).limit(1);
