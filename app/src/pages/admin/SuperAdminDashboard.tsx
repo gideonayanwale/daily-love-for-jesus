@@ -136,6 +136,7 @@ export default function SuperAdminDashboard() {
               <Link className="rounded-xl border border-zinc-200 p-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900" to="/admin/roles">User roles & community owners</Link>
               <Link className="rounded-xl border border-zinc-200 p-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900" to="/admin/teachers">Teacher assignments</Link>
               <Link className="rounded-xl border border-zinc-200 p-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900" to="/admin/devotionals">Devotional administration</Link>
+              <Link className="rounded-xl border border-zinc-200 p-3 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900" to="/admin/devotionals">Visitor log and platform content tools</Link>
             </div>
           </section>
         </>
