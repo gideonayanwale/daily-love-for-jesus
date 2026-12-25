@@ -40,20 +40,6 @@ export class SyncService {
     }
 
     const db = this.dbService.getContentDb();
-    const profileNow = new Date();
-    const profileDate = (value?: Date | string) => value instanceof Date
-      ? value
-      : value ? new Date(value) : profileNow;
-    await db.insert(schema.users).values({
-      id: userId,
-      email: profile?.email ?? null,
-      name: profile?.name ?? 'Believer',
-      avatar: profile?.avatar ?? null,
-      role: 'user',
-      createdAt: profileDate(profile?.createdAt),
-      updatedAt: profileNow,
-      lastSignInAt: profileDate(profile?.lastSignInAt),
-    }).onConflictDoNothing({ target: schema.users.id });
     const groupIds = [...new Set(parsed.data.map((log) => log.groupId).filter((id): id is number => id !== undefined))];
     if (groupIds.length) {
       const memberships = await db.select({ groupId: schema.groupMembers.groupId })
@@ -90,6 +76,21 @@ export class SyncService {
         clientLogId: log.clientLogId,
       };
     });
+
+    const profileNow = new Date();
+    const profileDate = (value?: Date | string) => value instanceof Date
+      ? value
+      : value ? new Date(value) : profileNow;
+    await db.insert(schema.users).values({
+      id: userId,
+      email: profile?.email ?? null,
+      name: profile?.name ?? 'Believer',
+      avatar: profile?.avatar ?? null,
+      role: 'user',
+      createdAt: profileDate(profile?.createdAt),
+      updatedAt: profileNow,
+      lastSignInAt: profileDate(profile?.lastSignInAt),
+    }).onConflictDoNothing({ target: schema.users.id });
 
     const inserted = await db.insert(schema.readingLogs).values(rows)
       .onConflictDoNothing({ target: schema.readingLogs.clientLogId })

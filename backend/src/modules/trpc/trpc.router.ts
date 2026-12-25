@@ -172,6 +172,11 @@ export function buildAppRouter(
         }))
         .mutation(async ({ ctx, input }) => {
           const db = databaseService.getContentDb();
+          const completedAt = new Date(input.completedAt);
+          const now = Date.now();
+          if (!Number.isFinite(completedAt.getTime()) || completedAt.getTime() > now + 5 * 60_000) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid activity timestamp.' });
+          }
           const profileNow = new Date();
           await db.insert(schema.users).values({
             id: ctx.user.id,
@@ -183,11 +188,6 @@ export function buildAppRouter(
             updatedAt: profileNow,
             lastSignInAt: ctx.user.lastSignInAt ? new Date(ctx.user.lastSignInAt) : profileNow,
           }).onConflictDoNothing({ target: schema.users.id });
-          const completedAt = new Date(input.completedAt);
-          const now = Date.now();
-          if (!Number.isFinite(completedAt.getTime()) || completedAt.getTime() > now + 5 * 60_000) {
-            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid activity timestamp.' });
-          }
           const inserted = await db.insert(schema.readingLogs).values({
             userId: ctx.user.id,
             sessionId: input.sessionId ?? randomUUID(),
