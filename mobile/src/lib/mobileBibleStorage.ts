@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BIBLE_BOOKS, MobileVerse } from './bibleApi';
+import { getApiBaseUrl } from './api-client';
 
 const STORAGE_KEY_PREFIX = '@dailylove_bible_ch:';
 const METADATA_KEY_PREFIX = '@dailylove_bible_meta:';
@@ -163,7 +164,7 @@ export async function downloadWholeVersion(
   const totalChapters = BIBLE_BOOKS.reduce((acc, b) => acc + b.chapters, 0);
   let completedChapters = 0;
   let failedChapters = 0;
-  const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+  const apiUrl = getApiBaseUrl().replace(/\/+$/, '');
 
   for (const book of BIBLE_BOOKS) {
     for (let ch = 1; ch <= book.chapters; ch++) {
