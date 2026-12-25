@@ -121,7 +121,7 @@ export class BibleService {
     for (const item of catalog) {
       merged.set((item.code ?? item.shortName).toUpperCase(), item);
     }
-    return [...merged.values()];
+    return [...merged.values()].filter((item) => (item.code ?? item.shortName).toUpperCase() !== 'NIV');
   }
 
   async getTranslations(): Promise<BibleTranslationInfo[]> {
@@ -155,9 +155,10 @@ export class BibleService {
         }
       }
 
-      this.translationsCache = results;
+      const supportedResults = results.filter((item) => item.shortName.toUpperCase() !== 'NIV');
+      this.translationsCache = supportedResults;
       this.translationsCacheExpiresAt = now + this.CACHE_TTL_MS;
-      return this.mergeTranslations(catalog, results);
+      return this.mergeTranslations(catalog, supportedResults);
     } catch {
       return this.mergeTranslations(catalog, POPULAR_TRANSLATIONS);
     }
