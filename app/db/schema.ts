@@ -309,6 +309,7 @@ export const groups = pgTable(
     inviteCode: varchar("invite_code", { length: 10 }).unique(), // 6-digit class code, e.g. 'LF8421' or '482910'
     qrCodeToken: varchar("qr_code_token", { length: 64 }).unique(),
     privacySetting: varchar("privacy_setting", { length: 50 }).default("public").notNull(), // 'public' | 'private' | 'hidden'
+    onlyAdminsCanPost: boolean("only_admins_can_post").default(false).notNull(),
     status: varchar("status", { length: 50 }).default("active").notNull(), // 'active' | 'inactive' | 'archived'
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
