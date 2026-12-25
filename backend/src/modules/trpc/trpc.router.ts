@@ -478,15 +478,15 @@ export function buildAppRouter(
         }),
     }),
     teacherAssignment: createRouter({
-      listGroups: adminProcedure.query(async ({ ctx }) => {
+      listGroups: protectedProcedure.query(async ({ ctx }) => {
         return communityService.getAdminGroups(ctx.user.id);
       }),
-      listEligibleUsers: adminProcedure
+      listEligibleUsers: protectedProcedure
         .input(z.object({ groupId: z.number().int().positive() }))
         .query(async ({ ctx, input }) => {
           return communityService.getTeacherCandidates(ctx.user.id, input.groupId);
         }),
-      assign: adminProcedure
+      assign: protectedProcedure
         .input(z.object({
           groupId: z.number().int().positive(),
           userId: z.string().uuid(),
@@ -495,7 +495,7 @@ export function buildAppRouter(
         .mutation(async ({ ctx, input }) => {
           return communityService.assignGroupTeacher(ctx.user.id, input.groupId, input.userId, input.role);
         }),
-      remove: adminProcedure
+      remove: protectedProcedure
         .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
         .mutation(async ({ ctx, input }) => {
           return communityService.removeGroupTeacher(ctx.user.id, input.groupId, input.userId);
