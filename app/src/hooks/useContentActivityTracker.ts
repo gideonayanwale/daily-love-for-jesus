@@ -35,6 +35,14 @@ export function useContentActivityTracker({
     if (!enabled || !contentId || !isAuthenticated || !hasProfile) return;
 
     let segmentStartedAt = Date.now();
+    const makeUuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+      const random = Math.random() * 16 | 0;
+      return (character === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+    });
+    const sessionId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : makeUuid();
+    let completionRecorded = false;
     let visible = document.visibilityState === 'visible';
     let maxScrollDepth = 0;
 
@@ -53,20 +61,23 @@ export function useContentActivityTracker({
       const seconds = Math.floor((Date.now() - segmentStartedAt) / 1000);
       if (seconds < 5) return;
       segmentStartedAt = Date.now();
+      const isFirstCompletion = maxScrollDepth >= 90 && !completionRecorded;
       const clientLogId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID()
         : `web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       mutateRef.current({
         contentId,
         contentType,
+        sessionId,
         bookNumber,
         chapter,
-        versesRead,
+        versesRead: isFirstCompletion ? versesRead : 0,
         timeSpent: seconds,
         scrollDepth: maxScrollDepth,
         completedAt: new Date().toISOString(),
         clientLogId,
       }, {
+        onSuccess: () => { if (isFirstCompletion) completionRecorded = true; },
         onError: (error) => console.warn('[activity] Could not record reading activity:', error.message),
       });
     };

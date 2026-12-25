@@ -18,6 +18,7 @@ export interface ReadingLogPayload {
   scrollDepth: number;     // 0-100 percentage
   completedAt: string;     // ISO timestamp
   clientLogId: string;     // Unique UUID for idempotency
+  sessionId: string;       // Shared by activity segments from one reading visit
   groupId?: number;
 }
 
@@ -76,6 +77,15 @@ class StorageAdapter {
 
 const storage = new StorageAdapter();
 
+function generateSessionUuid(): string {
+  const cryptoObject = globalThis.crypto as { randomUUID?: () => string } | undefined;
+  if (cryptoObject?.randomUUID) return cryptoObject.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const random = Math.random() * 16 | 0;
+    return (character === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+  });
+}
+
 function generateClientUuid(): string {
   return "log_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
 }
@@ -133,6 +143,7 @@ export class ReadingTrackerService {
       scrollDepth: params.scrollDepth ?? 100,
       completedAt: new Date().toISOString(),
       clientLogId: generateClientUuid(),
+      sessionId: generateSessionUuid(),
       groupId: params.groupId,
     };
 

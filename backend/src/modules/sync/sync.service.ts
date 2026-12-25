@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -30,6 +31,7 @@ export class SyncService {
       scrollDepth: z.number().int().min(0).max(100),
       completedAt: z.string().datetime(),
       clientLogId: z.string().trim().min(8).max(100),
+      sessionId: z.string().uuid().optional(),
       groupId: z.number().int().positive().optional(),
     });
     const parsed = z.array(logSchema).min(1).max(100).safeParse(rawLogs);
@@ -61,6 +63,7 @@ export class SyncService {
       }
       return {
         userId,
+        sessionId: log.sessionId ?? randomUUID(),
         groupId: log.groupId ?? null,
         contentId: log.contentId,
         contentType: log.contentType,

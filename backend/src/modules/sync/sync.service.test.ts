@@ -46,6 +46,7 @@ test('reading sync binds rows to the verified account, not a client-supplied use
   const result = await service.syncReadingLogs('verified-user-id', [{ ...sample, userId: 'attacker-id' }]);
   assert.deepEqual(result, { syncedCount: 1, acceptedCount: 1 });
   assert.equal(inserted()[0].userId, 'verified-user-id');
+  assert.match(inserted()[0].sessionId, /^[0-9a-f-]{36}$/i);
   assert.equal(inserted()[0].versesRead, 48);
   assert.equal(inserted()[0].contentType, 'bible_chapter');
 });

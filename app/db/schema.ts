@@ -352,6 +352,7 @@ export const readingLogs = pgTable(
   {
     id: serial("id").primaryKey(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id").defaultRandom().notNull(),
     groupId: integer("group_id").references(() => groups.id, { onDelete: "cascade" }),
     contentId: varchar("content_id", { length: 100 }).notNull(), // e.g. 'bible:40:5' (Matthew 5) or 'devotional:12'
     contentType: varchar("content_type", { length: 50 }).default("bible_chapter").notNull(), // 'bible_chapter' | 'devotional' | 'reading_assignment'

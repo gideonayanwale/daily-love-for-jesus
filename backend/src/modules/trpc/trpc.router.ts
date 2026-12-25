@@ -1,4 +1,5 @@
 import { initTRPC, TRPCError } from '@trpc/server';
+import { randomUUID } from 'node:crypto';
 import superjson from 'superjson';
 import { z } from 'zod';
 import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
@@ -167,6 +168,7 @@ export function buildAppRouter(
           scrollDepth: z.number().int().min(0).max(100),
           completedAt: z.string().datetime(),
           clientLogId: z.string().trim().min(8).max(100),
+          sessionId: z.string().uuid().optional(),
         }))
         .mutation(async ({ ctx, input }) => {
           const db = databaseService.getContentDb();
@@ -177,6 +179,7 @@ export function buildAppRouter(
           }
           const inserted = await db.insert(schema.readingLogs).values({
             userId: ctx.user.id,
+            sessionId: input.sessionId ?? randomUUID(),
             contentId: input.contentId,
             contentType: input.contentType,
             bookNumber: input.bookNumber ?? null,
@@ -194,16 +197,16 @@ export function buildAppRouter(
         const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
         const [aggregateRows, dailyRows] = await Promise.all([
           db.select({
-            totalSessions: sql<number>`count(*)::int`,
+            totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
             totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
             totalVersesRead: sql<number>`coalesce(sum(${schema.readingLogs.versesRead}), 0)::int`,
-            bibleSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
-            devotionalSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
-            hymnSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
-            completedSessions: sql<number>`count(*) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedBibleSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedDevotionalSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedHymnSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+            devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
+            hymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
+            completedSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedBibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedDevotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedHymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
             uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
             uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
             lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
@@ -212,7 +215,7 @@ export function buildAppRouter(
           }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, ctx.user.id)),
           db.select({
             day: sql<string>`to_char(date_trunc('day', ${schema.readingLogs.completedAt}), 'YYYY-MM-DD')`,
-            sessions: sql<number>`count(*)::int`,
+            sessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
             seconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
           }).from(schema.readingLogs)
             .where(and(eq(schema.readingLogs.userId, ctx.user.id), gte(schema.readingLogs.completedAt, since)))
@@ -298,16 +301,16 @@ export function buildAppRouter(
           const userIds = users.map((user: { id: string }) => user.id);
           const activityRows = userIds.length ? await contentDb.select({
             userId: schema.readingLogs.userId,
-            totalSessions: sql<number>`count(*)::int`,
+            totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
             totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
             totalVersesRead: sql<number>`coalesce(sum(${schema.readingLogs.versesRead}), 0)::int`,
-            bibleSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
-            devotionalSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
-            hymnSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
-            completedSessions: sql<number>`count(*) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedBibleSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedDevotionalSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedHymnSessions: sql<number>`count(*) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+            devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
+            hymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
+            completedSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedBibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedDevotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedHymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
             uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
             uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
             weekSessions: sql<number>`count(*) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
