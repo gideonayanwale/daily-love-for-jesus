@@ -15,9 +15,17 @@ export const bibleRouter = createRouter({
         .from(bibleTranslations)
         .where(eq(bibleTranslations.isActive, true))
         .orderBy(bibleTranslations.sortOrder);
-      const merged = new Map(list.map((item) => [item.shortName.toUpperCase(), item]));
+      const merged = new Map<string, (typeof list)[number]>();
+      const add = (item: (typeof list)[number]) => {
+        const aliases = [item.code, item.shortName]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.toUpperCase());
+        if (aliases.includes("NIV")) return;
+        for (const alias of aliases) merged.set(alias, item);
+      };
+      for (const item of list) add(item);
       for (const row of catalog) {
-        merged.set(row.code.toUpperCase(), {
+        add({
           code: row.code,
           shortName: row.shortName,
           fullName: row.fullName,
@@ -31,7 +39,7 @@ export const bibleRouter = createRouter({
           attribution: row.attribution,
         });
       }
-      return [...merged.values()];
+      return [...new Set(merged.values())];
     } catch {
       return POPULAR_TRANSLATIONS;
     }
