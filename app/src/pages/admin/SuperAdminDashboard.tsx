@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import type { ComponentType } from 'react';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -10,7 +11,7 @@ import {
 function MetricCard({ label, value, icon: Icon }: {
   label: string;
   value: number;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string }>;
 }) {
   return (
     <article className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
@@ -115,7 +116,7 @@ export default function SuperAdminDashboard() {
                       <p className="break-words text-sm font-medium text-zinc-800 dark:text-zinc-200">{event.action.replace(/_/g, ' ')}</p>
                       <p className="mt-0.5 truncate text-xs text-zinc-500">{event.resourceType}{event.resourceId ? ` · ${event.resourceId}` : ''}</p>
                     </div>
-                    <time className="shrink-0 text-right text-xs text-zinc-500">{new Date(event.occurredAt).toLocaleString()}</time>
+                    <time className="shrink-0 text-right text-xs text-zinc-500">{event.occurredAt.toLocaleString()}</time>
                   </div>
                 ))}
               </div>
