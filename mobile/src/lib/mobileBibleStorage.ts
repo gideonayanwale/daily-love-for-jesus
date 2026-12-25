@@ -159,6 +159,7 @@ export async function downloadWholeVersion(
 ): Promise<{ success: boolean; completedChapters: number; totalChapters: number }> {
   const trans = translation.toUpperCase();
   if (trans === 'NIV') throw new Error('NIV is not currently supported.');
+  if (trans !== 'KJV' && trans !== 'OYCB') throw new Error('Offline downloads are currently supported for KJV and OYCB only. Other editions must use their authorized provider.');
   const totalChapters = BIBLE_BOOKS.reduce((acc, b) => acc + b.chapters, 0);
   let completedChapters = 0;
   let failedChapters = 0;
