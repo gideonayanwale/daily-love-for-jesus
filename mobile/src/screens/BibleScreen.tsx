@@ -26,8 +26,7 @@ import { mobileNarrator } from '../lib/mobileAudio';
 import {
   downloadWholeVersion,
   getDownloadedVersions,
-  isVersionDownloaded,
-  DownloadProgress,
+    DownloadProgress,
 } from '../lib/mobileBibleStorage';
 import {
   lookupMobileDaBibleAudio,
@@ -347,7 +346,7 @@ export function BibleScreen() {
               onPress={() => setIsTransModalVisible(true)}
               className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 active:bg-amber-500/30"
             >
-              <Text className="text-amber-400 font-bold text-xs">{translation === 'OYCB' || translation === 'OYCB' ? 'BMYO · Yorùbá' : translation === 'DABIBLE_YO' ? 'DaBible · Yorùbá' : translation}</Text>
+              <Text className="text-amber-400 font-bold text-xs">{translation === 'OYCB' ? 'BMYO · Yorùbá' : translation === 'DABIBLE_YO' ? 'DaBible · Yorùbá' : translation}</Text>
             </TouchableOpacity>
           </View>
         </View>
