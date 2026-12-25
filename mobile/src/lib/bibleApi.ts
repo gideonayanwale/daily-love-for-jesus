@@ -1,5 +1,6 @@
 // Mobile Bible API client powered by Bolls Life API (zero-cost, multilingual, 50+ languages)
 import { getOfflineChapter, saveOfflineChapter } from './mobileBibleStorage';
+import { getApiBaseUrl } from './api-client';
 import { getInbuiltChapter } from './inbuiltBible';
 
 export interface BibleBook {
@@ -158,7 +159,7 @@ export async function fetchChapterVerses(
 
   // 3. Try fetching from NestJS Backend
   try {
-    const backendUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000';
+    const backendUrl = getApiBaseUrl();
     const res = await fetch(
       `${backendUrl}/api/bible/verses?bookNumber=${bookId}&chapter=${chapter}&translation=${trans}`,
       { headers: { Accept: 'application/json' } }
