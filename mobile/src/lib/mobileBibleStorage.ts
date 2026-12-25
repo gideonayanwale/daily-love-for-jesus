@@ -164,9 +164,12 @@ export async function downloadWholeVersion(
   const totalChapters = BIBLE_BOOKS.reduce((acc, b) => acc + b.chapters, 0);
   let completedChapters = 0;
   let failedChapters = 0;
+  let consecutiveFailures = 0;
   const apiUrl = getApiBaseUrl().replace(/\/+$/, '');
+  const health = await fetch(`${apiUrl}/api/sync/health`);
+  if (!health.ok) throw new Error(`Bible backend health check failed: HTTP ${health.status}`);
 
-  for (const book of BIBLE_BOOKS) {
+  downloadLoop: for (const book of BIBLE_BOOKS) {
     for (let ch = 1; ch <= book.chapters; ch++) {
       try {
         let verses = await getOfflineChapter(trans, book.id, ch);
@@ -206,8 +209,11 @@ export async function downloadWholeVersion(
         }
       } catch (error) {
         failedChapters++;
+        consecutiveFailures++;
         console.warn(`[MobileStorage] Error downloading ${trans} ${book.name} ${ch}:`, error);
       }
+      if (consecutiveFailures >= 3) break downloadLoop;
+      if (await getOfflineChapter(trans, book.id, ch)) consecutiveFailures = 0;
       completedChapters++;
       onProgress?.({
         completedChapters,
