@@ -221,6 +221,7 @@ class BibleService {
    */
   public async search(translation: string, query: string): Promise<VerseResult[]> {
     const normTranslation = (translation || "KJV").toUpperCase();
+    if (normTranslation === "NIV") throw new Error("NIV is not currently supported by Daily Love for Jesus.");
     const url = `https://bolls.life/search/${normTranslation}/?search=${encodeURIComponent(query)}`;
 
     const res = await fetch(url, {
