@@ -134,11 +134,19 @@ export function BibleScreen() {
       currentBookName: 'Starting...',
     });
     try {
-      await downloadWholeVersion(transCode, (prog) => {
+      const result = await downloadWholeVersion(transCode, (prog) => {
         setDownloadProgress({ ...prog });
       });
       const updated = await getDownloadedVersions();
       setDownloadedVersions(updated);
+      if (!result.success) {
+        Alert.alert(
+          'Download incomplete',
+          `${result.completedChapters} of ${result.totalChapters} chapters were saved. Reconnect and retry to complete the offline Bible.`,
+        );
+      } else {
+        Alert.alert('Bible downloaded', `${transCode} is now available offline across all 66 books.`);
+      }
     } catch {
       setDownloadProgress(null);
     }
