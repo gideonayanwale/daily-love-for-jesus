@@ -19,6 +19,7 @@ const Community = lazy(() => import('./pages/Community'))
 const Login = lazy(() => import('./pages/Login'))
 const PersonalStudySpace = lazy(() => import('./pages/PersonalStudySpace'))
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
+const SuperAdminDashboard = lazy(() => import('./pages/admin/SuperAdminDashboard'))
 const DevotionalAdmin = lazy(() => import('./pages/admin/DevotionalAdmin'))
 const CommunityOwnerAdmin = lazy(() => import('./pages/admin/CommunityOwnerAdmin'))
 const TeacherAssignmentAdmin = lazy(() => import('./pages/admin/TeacherAssignmentAdmin'))
@@ -42,6 +43,7 @@ function App() {
           <Route path="settings" element={<PrivateRoute><Suspense fallback={<Loading />}><Settings /></Suspense></PrivateRoute>} />
           <Route path="study-space" element={<PrivateRoute><Suspense fallback={<Loading />}><PersonalStudySpace /></Suspense></PrivateRoute>} />
           <Route path="notifications" element={<PrivateRoute><Suspense fallback={<Loading />}><NotificationsPage /></Suspense></PrivateRoute>} />
+          <Route path="admin/overview" element={<AdminRoute><Suspense fallback={<Loading />}><SuperAdminDashboard /></Suspense></AdminRoute>} />
           <Route path="admin/devotionals" element={<AdminRoute><Suspense fallback={<Loading />}><DevotionalAdmin /></Suspense></AdminRoute>} />
           <Route path="admin/roles" element={<AdminRoute><Suspense fallback={<Loading />}><CommunityOwnerAdmin /></Suspense></AdminRoute>} />
           <Route path="admin/teachers" element={<PrivateRoute><Suspense fallback={<Loading />}><TeacherAssignmentAdmin /></Suspense></PrivateRoute>} />

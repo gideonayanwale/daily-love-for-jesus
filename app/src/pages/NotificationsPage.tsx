@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Bell, CheckCheck, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
@@ -13,7 +13,7 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<number | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     if (!user?.id) return;
     const { data, error } = await supabase.from('notifications')
       .select('id,title,body,category,resource_type,resource_id,is_read,created_at')
@@ -21,9 +21,9 @@ export default function NotificationsPage() {
     if (error) toast.error(error.message);
     setItems((data ?? []) as Notification[]);
     setLoading(false);
-  }
+  }, [user?.id]);
 
-  useEffect(() => { void load(); }, [user?.id]);
+  useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -31,7 +31,7 @@ export default function NotificationsPage() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` }, () => { void load(); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
-  }, [user?.id]);
+  }, [user?.id, load]);
 
   async function markRead(id: number) {
     setBusy(id);
@@ -42,9 +42,7 @@ export default function NotificationsPage() {
   }
 
   async function markAllRead() {
-    if (!user?.id) return;
-    const unread = items.filter(item => !item.is_read);
-    if (!unread.length) return;
+    if (!user?.id || !items.some(item => !item.is_read)) return;
     const { error } = await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
     if (error) return toast.error(error.message);
     setItems(current => current.map(item => ({ ...item, is_read: true })));
