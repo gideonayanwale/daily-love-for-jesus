@@ -181,7 +181,7 @@ class BibleService {
   }
 
   /**
-   * Compare a single verse across multiple translations (e.g. KJV, NIV, ESV, WEB)
+   * Compare a single verse across multiple translations (e.g. KJV, ESV, WEB)
    */
   public async compareVerse(
     bookNumber: number,
