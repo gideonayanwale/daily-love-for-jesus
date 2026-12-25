@@ -334,7 +334,7 @@ export function BibleScreen() {
                 <Text className={`text-xs font-bold ${translation === 'KJV' ? 'text-slate-950' : 'text-white'}`}>English</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={() => setTranslation('OYCB')} className={`px-2 py-1.5 ${translation === 'OYCB' ? 'bg-amber-500' : 'bg-white/10'}`}>
-                <Text className={`text-xs font-bold ${translation === 'DABIBLE_YO' ? 'text-slate-950' : 'text-white'}`}>Yorùbá</Text>
+                <Text className={`text-xs font-bold ${translation === 'OYCB' ? 'text-slate-950' : 'text-white'}`}>Yorùbá</Text>
               </TouchableOpacity>
             </View>
             <TouchableOpacity
@@ -650,9 +650,9 @@ export function BibleScreen() {
                           {item.shortName}
                         </Text>
                         {isInbuilt && (
-                          <View className="px-1.5 py-0.5 rounded bg-emerald-500/20">
-                            <Text className="text-emerald-400 text-[9px] font-bold">
-                              Inbuilt Default
+                          <View className="px-1.5 py-0.5 rounded bg-sky-500/20">
+                            <Text className="text-sky-300 text-[9px] font-bold">
+                              Sample chapters included
                             </Text>
                           </View>
                         )}
@@ -666,7 +666,7 @@ export function BibleScreen() {
                             <Text className="text-violet-300 text-[9px] font-bold">Provider</Text>
                           </View>
                         )}
-                        {isDownloaded && !isInbuilt && (
+                        {isDownloaded && (
                           <View className="px-1.5 py-0.5 rounded bg-emerald-500/20">
                             <Text className="text-emerald-400 text-[9px] font-bold">
                               ✓ Saved Offline
