@@ -38,16 +38,24 @@ export async function authenticateSupabaseIdentity(headers: Headers): Promise<Ve
     const authUser = await supabaseAdmin.getUser(token);
     if (!authUser?.id) return undefined;
 
-    let dbUser = await findUserById(authUser.id);
-    if (!dbUser) {
-      dbUser = await upsertUser({
-        id: authUser.id,
-        email: authUser.email ?? null,
-        name: authUser.user_metadata?.full_name ?? authUser.user_metadata?.name ?? null,
-        avatar: authUser.user_metadata?.avatar_url ?? null,
-        role: "user",
-      });
-    }
+    const existingUser = await findUserById(authUser.id);
+    // Reconcile on every verified request, not only first signup. This repairs
+    // a previously missed Neon mirror and awaits it before protected routes run.
+    const dbUser = await upsertUser({
+      id: authUser.id,
+      email: authUser.email ?? existingUser?.email ?? null,
+      name:
+        authUser.user_metadata?.full_name ??
+        authUser.user_metadata?.name ??
+        existingUser?.name ??
+        null,
+      avatar:
+        authUser.user_metadata?.avatar_url ??
+        existingUser?.avatar ??
+        null,
+      role: existingUser?.role ?? "user",
+      createdAt: existingUser?.createdAt,
+    });
 
     return dbUser ? { user: dbUser, authUser } : undefined;
   } catch (err) {

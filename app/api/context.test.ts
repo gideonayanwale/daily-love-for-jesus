@@ -77,11 +77,14 @@ describe("authenticated profile provisioning", () => {
       user_metadata: { full_name: profile.name },
     });
     findUserByIdMock.mockResolvedValue(profile);
+    upsertUserMock.mockResolvedValue(profile);
 
     const context = await makeContext("Bearer valid-access-token");
 
     expect(context.user?.role).toBe("elevated_admin");
-    expect(upsertUserMock).not.toHaveBeenCalled();
+    expect(upsertUserMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: profile.id, role: "elevated_admin" }),
+    );
   });
 
   it("derives Super Admin status only from the verified Supabase UUID and email pair", async () => {
@@ -94,6 +97,7 @@ describe("authenticated profile provisioning", () => {
       user_metadata: { full_name: profile.name, role: "superadmin", isSuperAdmin: true },
     });
     findUserByIdMock.mockResolvedValue(profile);
+    upsertUserMock.mockResolvedValue(profile);
 
     const context = await makeContext("Bearer valid-access-token");
 
@@ -111,6 +115,7 @@ describe("authenticated profile provisioning", () => {
       user_metadata: { role: "superadmin", isSuperAdmin: true },
     });
     findUserByIdMock.mockResolvedValue(profile);
+    upsertUserMock.mockResolvedValue(profile);
 
     const context = await makeContext("Bearer valid-access-token");
 
@@ -125,6 +130,7 @@ describe("authenticated profile provisioning", () => {
       user_metadata: { role: "superadmin", isSuperAdmin: true },
     });
     findUserByIdMock.mockResolvedValue(profile);
+    upsertUserMock.mockResolvedValue(profile);
 
     const context = await makeContext("Bearer valid-access-token");
 

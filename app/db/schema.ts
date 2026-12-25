@@ -21,6 +21,8 @@ export const users = pgTable(
     email: varchar("email", { length: 320 }),
     name: varchar("name", { length: 255 }),
     avatar: text("avatar"),
+    phone: varchar("phone", { length: 50 }),
+    whatsappNumber: varchar("whatsapp_number", { length: 50 }),
     role: varchar("role", { length: 50 }).default("user").notNull(), // 'user' | 'admin' | 'elevated_admin'
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -128,6 +130,7 @@ export const hymns = pgTable(
   },
   (table) => [
     index("idx_hymns_number").on(table.hymnNumber),
+    uniqueIndex("uq_hymns_hymn_number").on(table.hymnNumber),
     index("idx_hymns_category").on(table.category),
   ]
 );
@@ -142,6 +145,7 @@ export const devotionals = pgTable(
     id: serial("id").primaryKey(),
     title: varchar("title", { length: 500 }).notNull(),
     language: varchar("language", { length: 2 }).default("en").notNull(),
+    seedKey: varchar("seed_key", { length: 100 }),
     scripture: varchar("scripture", { length: 500 }),
     scriptureText: text("scripture_text"),
     body: text("body").notNull(),
@@ -166,6 +170,7 @@ export const devotionals = pgTable(
     index("idx_devotionals_date").on(table.devotionalDate),
     index("idx_devotionals_language_date").on(table.language, table.devotionalDate),
     index("idx_devotionals_published").on(table.isPublished),
+    uniqueIndex("uq_devotionals_seed_key").on(table.seedKey),
     index("idx_devotionals_pub_date").on(table.isPublished, table.devotionalDate),
     uniqueIndex("uq_devotional_telegram_message").on(table.telegramMessageId),
   ]
@@ -362,9 +367,12 @@ export const readingLogs = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),
     clientLogId: varchar("client_log_id", { length: 100 }).unique(), // Idempotency key from mobile client
     syncedAt: timestamp("synced_at", { withTimezone: true }).defaultNow().notNull(),
+    versesRead: integer("verses_read").default(0).notNull(),
+    sessionId: uuid("session_id").defaultRandom().notNull(),
   },
   (table) => [
     index("idx_reading_logs_user_completed").on(table.userId, table.completedAt),
+    index("reading_logs_user_session_idx").on(table.userId, table.sessionId),
     index("idx_reading_logs_group_completed").on(table.groupId, table.completedAt),
     index("idx_reading_logs_content").on(table.contentId),
   ]

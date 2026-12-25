@@ -15,7 +15,7 @@ export const bibleRouter = createRouter({
         .from(bibleTranslations)
         .where(eq(bibleTranslations.isActive, true))
         .orderBy(bibleTranslations.sortOrder);
-      const merged = new Map(list.map((item) => [item.shortName.toUpperCase(), item]));
+      const merged = new Map(list.map((item) => [(item.code ?? item.shortName).toUpperCase(), item]));
       for (const row of catalog) {
         merged.set(row.code.toUpperCase(), {
           code: row.code,
@@ -45,8 +45,14 @@ export const bibleRouter = createRouter({
         .from(bibleTranslations)
         .where(and(eq(bibleTranslations.isActive, true), eq(bibleTranslations.isPopular, true)))
         .orderBy(bibleTranslations.sortOrder);
-      return [
-        ...catalog.map((row) => ({
+      const merged = new Map(
+        POPULAR_TRANSLATIONS.map((item) => [
+          (item.code ?? item.shortName).toUpperCase(),
+          item,
+        ]),
+      );
+      for (const row of catalog) {
+        merged.set(row.code.toUpperCase(), {
           code: row.code,
           shortName: row.shortName,
           fullName: row.fullName,
@@ -58,9 +64,9 @@ export const bibleRouter = createRouter({
           publisher: row.publisher,
           publicationYear: row.publicationYear,
           attribution: row.attribution,
-        })),
-        ...POPULAR_TRANSLATIONS,
-      ];
+        });
+      }
+      return [...merged.values()];
     } catch {
       return POPULAR_TRANSLATIONS;
     }
@@ -207,12 +213,56 @@ export const bibleRouter = createRouter({
       })
     )
     .query(async ({ input }) => {
-      return bibleService.compareVerse(
-        input.bookNumber,
-        input.chapter,
-        input.verse,
-        input.translations ?? ["KJV", "WEB", "ESV", "NIV"]
+      const versions = input.translations ?? ["KJV", "WEB", "ESV", "NIV"];
+      let db: Awaited<ReturnType<typeof getDb>> | null = null;
+      try {
+        db = await getDb();
+      } catch {
+        // Continue with provider fallback when the content database is unavailable.
+      }
+
+      const results = await Promise.allSettled(
+        versions.map(async (value) => {
+          const translation = value.toUpperCase();
+          if (db) {
+            try {
+              const rows = await db
+                .select({ text: bibleVerses.text })
+                .from(bibleVerses)
+                .where(and(
+                  eq(bibleVerses.translation, translation),
+                  eq(bibleVerses.bookNumber, input.bookNumber),
+                  eq(bibleVerses.chapter, input.chapter),
+                  eq(bibleVerses.verse, input.verse),
+                ))
+                .limit(1);
+              if (rows[0]) {
+                return {
+                  translation,
+                  text: rows[0].text,
+                  fullName: POPULAR_TRANSLATIONS.find(
+                    (item) => (item.code ?? item.shortName).toUpperCase() === translation,
+                  )?.fullName,
+                };
+              }
+            } catch {
+              // Use the configured provider for translations not available locally.
+            }
+          }
+
+          const remote = await bibleService.compareVerse(
+            input.bookNumber,
+            input.chapter,
+            input.verse,
+            [translation],
+          );
+          return remote[0] ?? {
+            translation,
+            text: "Verse not found in this translation",
+          };
+        }),
       );
+      return results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
     }),
 
   search: publicQuery

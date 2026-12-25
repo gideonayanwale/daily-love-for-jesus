@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { inflateRawSync } from 'node:zlib';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
@@ -348,6 +348,35 @@ async function seedYorubaBibles(): Promise<void> {
     // Keep the full Yoruba catalogue idempotent, then mark only the imported
     // OYCB edition as locally available. Other copyrighted versions stay external.
     await db.insert(schema.bibleTranslations).values(YORUBA_CATALOG).onConflictDoNothing();
+    // Keep OYCB marked external until the complete corpus is verified below.
+    const batchSize = 250;
+    for (let start = 0; start < verses.length; start += batchSize) {
+      const batch = verses.slice(start, start + batchSize);
+      await db.insert(schema.bibleVerses).values(batch).onConflictDoUpdate({
+        target: [
+          schema.bibleVerses.translation,
+          schema.bibleVerses.bookNumber,
+          schema.bibleVerses.chapter,
+          schema.bibleVerses.verse,
+        ],
+        set: { text: sql`excluded.text` },
+      });
+    }
+
+    const verificationRows = await client.unsafe(
+      'SELECT count(*)::int AS verse_count, count(DISTINCT book_number)::int AS book_count FROM public.bible_verses WHERE translation = $1',
+      ['OYCB'],
+    );
+    const verification = verificationRows[0] as unknown as { verse_count: number; book_count: number } | undefined;
+    const importedVerseCount = Number(verification?.verse_count ?? 0);
+    const importedBookCount = Number(verification?.book_count ?? 0);
+
+    if (importedVerseCount < 30000 || importedBookCount !== 66) {
+      throw new Error(
+        `OYCB verification failed: ${importedVerseCount} verses across ${importedBookCount} books.`,
+      );
+    }
+
     await db.update(schema.bibleTranslations)
       .set({
         deliveryMode: 'local',
@@ -356,21 +385,12 @@ async function seedYorubaBibles(): Promise<void> {
       })
       .where(eq(schema.bibleTranslations.code, 'OYCB'));
 
-    const batchSize = 250;
-    for (let start = 0; start < verses.length; start += batchSize) {
-      const batch = verses.slice(start, start + batchSize);
-      await db.insert(schema.bibleVerses).values(batch).onConflictDoNothing({
-        target: [
-          schema.bibleVerses.translation,
-          schema.bibleVerses.bookNumber,
-          schema.bibleVerses.chapter,
-          schema.bibleVerses.verse,
-        ],
-      });
-    }
-
-    const [bookCount, verseCount] = [bookIds.size, verses.length];
-    console.log(`Imported ${verseCount.toLocaleString()} Biblica OYCB verses across ${bookCount} books.`);
+    const checksum = (await import('node:crypto')).createHash('sha256')
+      .update(verses.map((verse) => `${verse.bookNumber}:${verse.chapter}:${verse.verse}:${verse.text}`).join('\\n'))
+      .digest('hex');
+    console.log(
+      `Verified and imported ${importedVerseCount.toLocaleString()} Biblica OYCB verses across ${importedBookCount} books (SHA-256 ${checksum}).`,
+    );
   } finally {
     await client.end();
   }
