@@ -485,7 +485,8 @@ export function CommunityChat({
       const data = (await res.json()) as { message?: string; messages?: ChatMessageItem[] };
       if (!res.ok) throw new Error(data.message || 'Failed to download snapshot');
 
-      const decrypted = await Promise.all((data.messages || []).map(decryptChatMessageItem));
+      const keyRequests = new Map<string, Promise<{ key: Uint8Array; epoch: number }>>();
+      const decrypted = await Promise.all((data.messages || []).map((message) => decryptChatMessageItem(message, keyRequests)));
 
       saveLocalChatMessages(currentChannelKey, decrypted);
       setMessages(decrypted);
