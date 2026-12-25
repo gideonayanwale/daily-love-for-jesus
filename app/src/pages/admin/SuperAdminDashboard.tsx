@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { useState } from 'react';
 import type { ComponentType } from 'react';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
@@ -28,6 +29,13 @@ function MetricCard({ label, value, icon: Icon }: {
 
 export default function SuperAdminDashboard() {
   const { isSuperAdmin } = useAuth();
+  const [activitySearch, setActivitySearch] = useState('');
+  const [activityOffset, setActivityOffset] = useState(0);
+  const userActivity = trpc.userActivity.list.useQuery({ limit: 25, offset: activityOffset, search: activitySearch.trim() || undefined }, {
+    enabled: isSuperAdmin,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
   const query = trpc.superAdminOverview.useQuery(undefined, {
     enabled: isSuperAdmin,
     refetchInterval: 30_000,
@@ -82,6 +90,62 @@ export default function SuperAdminDashboard() {
             <MetricCard label="Chat messages" value={metrics?.chatMessages ?? 0} icon={MessageSquare} />
             <MetricCard label="Notifications" value={metrics?.notifications ?? 0} icon={Bell} />
             <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? 0} icon={Eye} />
+          </section>
+
+          <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-semibold text-zinc-950 dark:text-white">Individual account activity</h2>
+                <p className="mt-1 text-xs text-zinc-500">Reading history and engagement totals. Private study notes and plans are excluded.</p>
+              </div>
+              <input
+                aria-label="Search accounts"
+                value={activitySearch}
+                onChange={(event) => { setActivitySearch(event.target.value); setActivityOffset(0); }}
+                placeholder="Search name or email"
+                className="w-full rounded-xl border border-zinc-200 bg-transparent px-3 py-2 text-sm outline-none focus:border-amber-500 sm:max-w-xs dark:border-zinc-700"
+              />
+            </div>
+            {userActivity.isLoading ? (
+              <p className="py-6 text-sm text-zinc-500">Loading account activity…</p>
+            ) : userActivity.error ? (
+              <p role="alert" className="py-6 text-sm text-rose-600">{userActivity.error.message}</p>
+            ) : (userActivity.data?.items.length ?? 0) === 0 ? (
+              <p className="py-6 text-sm text-zinc-500">No matching accounts found.</p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {userActivity.data?.items.map((account) => (
+                  <article key={account.id} className="rounded-xl border border-zinc-100 p-3 dark:border-zinc-800">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-semibold text-zinc-900 dark:text-zinc-100">{account.name || 'Unnamed account'}</p>
+                        <p className="break-all text-xs text-zinc-500">{account.email || account.id}</p>
+                        <p className="mt-1 text-xs capitalize text-zinc-500">{account.role.replace(/_/g, ' ')} · {account.lastActivityAt ? `Last active ${new Date(account.lastActivityAt).toLocaleString()}` : 'No reading activity yet'}</p>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-right sm:min-w-[280px]">
+                        <div><p className="text-base font-semibold tabular-nums">{account.totalSessions}</p><p className="text-[11px] text-zinc-500">Sessions</p></div>
+                        <div><p className="text-base font-semibold tabular-nums">{account.completionPercent}%</p><p className="text-[11px] text-zinc-500">Completed</p></div>
+                        <div><p className="text-base font-semibold tabular-nums">{account.weekSessions}</p><p className="text-[11px] text-zinc-500">7 days</p></div>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
+                      <span>Bible: {account.uniqueChapters} chapters / {account.totalVersesRead} verses</span>
+                      <span>Devotionals: {account.devotionalSessions}</span>
+                      <span>Hymns: {account.hymnSessions}</span>
+                      <span>30 days: {account.monthSessions}</span>
+                      <span>Time: {Math.floor(account.totalSeconds / 60)} min</span><span>Completed: {account.completedBibleSessions} Bible · {account.completedDevotionalSessions} devotional · {account.completedHymnSessions} hymns</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <p className="text-xs text-zinc-500">Showing {userActivity.data?.items.length ?? 0} of {userActivity.data?.total ?? 0} accounts</p>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={activityOffset === 0 || userActivity.isFetching} onClick={() => setActivityOffset((value) => Math.max(0, value - 25))}>Previous</Button>
+                <Button variant="outline" size="sm" disabled={activityOffset + 25 >= (userActivity.data?.total ?? 0) || userActivity.isFetching} onClick={() => setActivityOffset((value) => value + 25)}>Next</Button>
+              </div>
+            </div>
           </section>
 
           <section className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">

@@ -2,6 +2,7 @@ import { useParams, useNavigate } from 'react-router';
 import { trpc } from '@/providers/trpc';
 import { ArrowLeft, Music, User, Share2, Check, Copy } from 'lucide-react';
 import { useState } from 'react';
+import { useContentActivityTracker } from '@/hooks/useContentActivityTracker';
 
 interface Stanza {
   number: number;
@@ -16,6 +17,7 @@ export default function HymnDetail() {
   const { data: hymn, isLoading } = trpc.hymns.byId.useQuery({
     id: parseInt(id ?? '1'),
   });
+  useContentActivityTracker({ contentId: hymn ? `hymn:${hymn.id}` : "", contentType: "hymn", enabled: Boolean(hymn) });
 
   let stanzas: Stanza[] = [];
   if (hymn?.stanzas) {

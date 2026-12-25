@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
 
 export interface SyncResult {
   tableName: string;
@@ -17,6 +18,67 @@ export class SyncService {
   private running = false;
 
   constructor(private readonly dbService: DatabaseService) {}
+
+  async syncReadingLogs(userId: string, rawLogs: unknown) {
+    const logSchema = z.object({
+      contentId: z.string().trim().min(1).max(100),
+      contentType: z.enum(['bible_chapter', 'devotional', 'hymn', 'reading_assignment']),
+      bookNumber: z.number().int().positive().optional(),
+      chapter: z.number().int().positive().optional(),
+      timeSpent: z.number().int().min(0).max(86400),
+      versesRead: z.number().int().min(0).max(1000).optional(),
+      scrollDepth: z.number().int().min(0).max(100),
+      completedAt: z.string().datetime(),
+      clientLogId: z.string().trim().min(8).max(100),
+      groupId: z.number().int().positive().optional(),
+    });
+    const parsed = z.array(logSchema).min(1).max(100).safeParse(rawLogs);
+    if (!parsed.success) {
+      throw new BadRequestException('Reading activity payload is invalid or exceeds the 100-record batch limit.');
+    }
+
+    const db = this.dbService.getContentDb();
+    const groupIds = [...new Set(parsed.data.map((log) => log.groupId).filter((id): id is number => id !== undefined))];
+    if (groupIds.length) {
+      const memberships = await db.select({ groupId: schema.groupMembers.groupId })
+        .from(schema.groupMembers)
+        .where(and(
+          eq(schema.groupMembers.userId, userId),
+          eq(schema.groupMembers.status, 'active'),
+          inArray(schema.groupMembers.groupId, groupIds),
+        ));
+      const allowed = new Set(memberships.map((row: { groupId: number }) => row.groupId));
+      if (groupIds.some((id) => !allowed.has(id))) {
+        throw new BadRequestException('A reading record references a group the account does not belong to.');
+      }
+    }
+
+    const now = Date.now();
+    const rows = parsed.data.map((log) => {
+      const parsedDate = new Date(log.completedAt);
+      if (!Number.isFinite(parsedDate.getTime()) || parsedDate.getTime() > now + 5 * 60_000) {
+        throw new BadRequestException('A reading record contains an invalid timestamp.');
+      }
+      return {
+        userId,
+        groupId: log.groupId ?? null,
+        contentId: log.contentId,
+        contentType: log.contentType,
+        bookNumber: log.bookNumber ?? null,
+        chapter: log.chapter ?? null,
+        timeSpent: log.timeSpent,
+        versesRead: log.versesRead ?? 0,
+        scrollDepth: log.scrollDepth,
+        completedAt: parsedDate.getTime() > now ? new Date(now) : parsedDate,
+        clientLogId: log.clientLogId,
+      };
+    });
+
+    const inserted = await db.insert(schema.readingLogs).values(rows)
+      .onConflictDoNothing({ target: schema.readingLogs.clientLogId })
+      .returning({ id: schema.readingLogs.id });
+    return { syncedCount: inserted.length, acceptedCount: rows.length };
+  }
 
   async checkHealth() {
     return this.dbService.checkHealth();

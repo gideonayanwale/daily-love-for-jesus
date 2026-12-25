@@ -10,10 +10,11 @@
 
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
-  contentType: "bible_chapter" | "devotional" | "reading_assignment";
+  contentType: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
   bookNumber?: number;
   chapter?: number;
   timeSpent: number;       // In seconds
+  versesRead?: number;
   scrollDepth: number;     // 0-100 percentage
   completedAt: string;     // ISO timestamp
   clientLogId: string;     // Unique UUID for idempotency
@@ -101,10 +102,11 @@ export class ReadingTrackerService {
    */
   static async recordReading(params: {
     contentId: string;
-    contentType?: "bible_chapter" | "devotional" | "reading_assignment";
+    contentType?: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
     bookNumber?: number;
     chapter?: number;
     timeSpentSeconds: number;
+    versesRead?: number;
     scrollDepth?: number;
     groupId?: number;
   }): Promise<ReadingLogPayload> {
@@ -127,6 +129,7 @@ export class ReadingTrackerService {
       bookNumber: params.bookNumber,
       chapter: params.chapter,
       timeSpent: Math.max(1, params.timeSpentSeconds),
+      versesRead: params.versesRead ?? 0,
       scrollDepth: params.scrollDepth ?? 100,
       completedAt: new Date().toISOString(),
       clientLogId: generateClientUuid(),

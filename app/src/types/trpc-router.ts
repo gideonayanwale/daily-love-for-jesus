@@ -12,6 +12,43 @@ const t = initTRPC.create({ transformer: superjson });
 
 export const appRouter = t.router({
   ping: t.procedure.query(() => ({ ok: true, ts: Date.now() })),
+  activity: t.router({
+    record: t.procedure.input(z.object({
+      contentId: z.string().min(1).max(100),
+      contentType: z.enum(["bible_chapter", "devotional", "hymn", "reading_assignment"]),
+      bookNumber: z.number().int().positive().optional(),
+      chapter: z.number().int().positive().optional(),
+      timeSpent: z.number().int().min(1).max(86400),
+      versesRead: z.number().int().min(0).max(1000).optional(),
+      scrollDepth: z.number().int().min(0).max(100),
+      completedAt: z.string(),
+      clientLogId: z.string().min(8).max(100),
+    })).mutation(async () => ({ recorded: true })),
+    summary: t.procedure.query(async () => ({
+      totalSessions: 0, totalSeconds: 0, totalVersesRead: 0, bibleSessions: 0, devotionalSessions: 0,
+      hymnSessions: 0, completedSessions: 0, completedBibleSessions: 0, completedDevotionalSessions: 0, completedHymnSessions: 0, completionPercent: 0, uniqueChapters: 0,
+      uniqueBooks: 0, weekSessions: 0, monthSessions: 0, streakDays: 0, lastActivityAt: null as Date | null,
+      daily: [] as Array<{ day: string; sessions: number; seconds: number }>,
+      recent: [] as Array<{ contentId: string; contentType: string; bookNumber: number | null; chapter: number | null; timeSpent: number; versesRead: number; scrollDepth: number | null; completedAt: Date }>,
+    })),
+  }),
+  userActivity: t.router({
+    list: t.procedure.input(z.object({
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).optional(),
+      search: z.string().max(160).optional(),
+    }).optional()).query(async () => ({
+      items: [] as Array<{
+        id: string; name: string | null; email: string | null; role: string;
+        createdAt: Date; lastSignInAt: Date; totalSessions: number; totalSeconds: number; totalVersesRead: number;
+        bibleSessions: number; devotionalSessions: number; hymnSessions: number;
+        completedSessions: number; completedBibleSessions: number; completedDevotionalSessions: number; completedHymnSessions: number; completionPercent: number; uniqueChapters: number;
+        uniqueBooks: number; weekSessions: number; monthSessions: number; lastActivityAt: Date | null;
+      }>,
+      total: 0,
+    })),
+  }),
+
   notifications: t.router({
     list: t.procedure.query(async () => [] as Array<{
       id: number; title: string; body: string; category: string;

@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BadRequestException } from '@nestjs/common';
+import { SyncService } from './sync.service';
+
+function createService(options: { memberships?: Array<{ groupId: number }>; insertedCount?: number } = {}) {
+  let insertedRows: any[] = [];
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: async () => options.memberships ?? [],
+      }),
+    }),
+    insert: () => ({
+      values: (rows: any[]) => {
+        insertedRows = rows;
+        return {
+          onConflictDoNothing: () => ({
+            returning: async () => Array.from({ length: options.insertedCount ?? rows.length }, (_, index) => ({ id: index + 1 })),
+          }),
+        };
+      },
+    }),
+  };
+  const databaseService = { getContentDb: () => db } as any;
+  return {
+    service: new SyncService(databaseService),
+    inserted: () => insertedRows,
+  };
+}
+
+const sample = {
+  contentId: 'bible:40:5',
+  contentType: 'bible_chapter',
+  bookNumber: 40,
+  chapter: 5,
+  timeSpent: 120,
+  versesRead: 48,
+  scrollDepth: 100,
+  completedAt: new Date().toISOString(),
+  clientLogId: 'mobile_log_12345678',
+};
+
+test('reading sync binds rows to the verified account, not a client-supplied user ID', async () => {
+  const { service, inserted } = createService();
+  const result = await service.syncReadingLogs('verified-user-id', [{ ...sample, userId: 'attacker-id' }]);
+  assert.deepEqual(result, { syncedCount: 1, acceptedCount: 1 });
+  assert.equal(inserted()[0].userId, 'verified-user-id');
+  assert.equal(inserted()[0].versesRead, 48);
+  assert.equal(inserted()[0].contentType, 'bible_chapter');
+});
+
+test('reading sync rejects malformed records and oversized batches', async () => {
+  const { service } = createService();
+  await assert.rejects(() => service.syncReadingLogs('verified-user-id', [{ ...sample, timeSpent: -1 }]), BadRequestException);
+  await assert.rejects(() => service.syncReadingLogs('verified-user-id', Array.from({ length: 101 }, (_, index) => ({ ...sample, clientLogId: `mobile_log_${index.toString().padStart(8, '0')}` })), BadRequestException);
+});
+
+test('reading sync rejects group records when the verified user is not an active member', async () => {
+  const { service } = createService({ memberships: [] });
+  await assert.rejects(() => service.syncReadingLogs('verified-user-id', [{ ...sample, groupId: 77 }]), BadRequestException);
+});
+
+test('reading sync accepts records for an active group member', async () => {
+  const { service, inserted } = createService({ memberships: [{ groupId: 77 }] });
+  const result = await service.syncReadingLogs('verified-user-id', [{ ...sample, groupId: 77 }]);
+  assert.equal(result.syncedCount, 1);
+  assert.equal(inserted()[0].groupId, 77);
+});

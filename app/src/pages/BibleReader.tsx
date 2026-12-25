@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
-import { getSupabaseAccessToken } from "@/lib/supabase";
+import { useContentActivityTracker } from "@/hooks/useContentActivityTracker";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -217,6 +217,7 @@ export default function BibleReader() {
 
   const verses = translation === "DABIBLE_YO" ? daBibleVerses ?? offlineVerses : fetchedVerses ?? offlineVerses;
   const isLoading = translation === "DABIBLE_YO" ? !daBibleVerses && !daBibleError : isQueryLoading && !offlineVerses;
+  useContentActivityTracker({ contentId: `bible:${bookNum}:${chNum}`, contentType: "bible_chapter", bookNumber: bookNum, chapter: chNum, versesRead: verses?.length ?? 0, enabled: Boolean(verses?.length && !isLoading) });
 
   // Cleanup audio on unmount or navigation
   useEffect(() => {
@@ -241,7 +242,6 @@ export default function BibleReader() {
 
   // Reading tracking & Sunday School accountability
   const [isChapterCompleted, setIsChapterCompleted] = useState<boolean>(false);
-  const readingStartTimeRef = useRef<number>(0);
   const hasTriggeredReadRef = useRef<boolean>(false);
 
   // Reset tracking state whenever the chapter changes (React Router reuses the component)
@@ -256,56 +256,21 @@ export default function BibleReader() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsChapterCompleted(stored);
     hasTriggeredReadRef.current = stored;
-    readingStartTimeRef.current = Date.now();
   }, [bNum, chNum]);
 
-  const markChapterAsRead = useCallback(async () => {
+  const markChapterAsRead = useCallback(() => {
     if (hasTriggeredReadRef.current || isChapterCompleted) return;
     hasTriggeredReadRef.current = true;
     setIsChapterCompleted(true);
     try {
       localStorage.setItem(`chapter_read:${bNum}:${chNum}`, "true");
     } catch {
-      // Local persistence is optional; server sync is attempted below.
+      // Local persistence is optional; activity tracking remains server-side.
     }
-
-    const timeSpent = Math.max(15, Math.round((Date.now() - readingStartTimeRef.current) / 1000));
-    const contentId = `bible:${bNum}:${chNum}`;
-
-    // Attach the Supabase-managed current token so the server can identify the user.
-    const authToken = await getSupabaseAccessToken();
-
-    try {
-      const res = await fetch("/api/tracking/sync", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(authToken ? { "Authorization": `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify({
-          logs: [
-            {
-              contentId,
-              contentType: "bible_chapter",
-              bookNumber: bookNum,
-              chapter: chNum,
-              timeSpent,
-              scrollDepth: 100,
-              completedAt: new Date().toISOString(),
-              clientLogId: `web_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
-            },
-          ],
-        }),
-      });
-      if (res.ok) {
-        toast.success(`✓ ${book?.name ?? "Chapter"} ${chNum} reading recorded!`);
-      } else {
-        console.warn("Reading log sync returned", res.status);
-      }
-    } catch (err) {
-      console.warn("Could not sync reading log immediately:", err);
-    }
-  }, [bNum, chNum, bookNum, isChapterCompleted, book]);
+    // Ask the shared activity tracker to flush this session as a completed read.
+    window.dispatchEvent(new Event('dlfj:activity-complete'));
+    toast.success(`✓ ${book?.name ?? "Chapter"} ${chNum} marked as read.`);
+  }, [bNum, chNum, isChapterCompleted, book]);
 
   // Scroll listener for 85% depth
   useEffect(() => {
