@@ -127,9 +127,19 @@ export function buildAppRouter(
         countRows(contentDb, schema.groups),
         countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
         countRows(contentDb, schema.readingLogs),
+        countRows(contentDb, schema.bibleTranslations),
+        countRows(contentDb, schema.bibleVerses),
+        countRows(contentDb, schema.hymns),
+        countRows(contentDb, schema.devotionals),
+        countRows(contentDb, schema.chatMessages),
+        countRows(contentDb, schema.notifications),
+        countRows(contentDb, schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
       ];
-      const [users, elevatedAdmins, communities, activeCommunities, groups, activeGroupMemberships, readingLogs] =
-        await Promise.all(metricTasks);
+      const [
+        users, elevatedAdmins, communities, activeCommunities, groups, activeGroupMemberships,
+        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals, chatMessages,
+        notifications, anonymousVisits,
+      ] = await Promise.all(metricTasks);
       const [databaseHealth, recentAuditEvents] = await Promise.all([
         databaseService.checkHealth(),
         contentDb.select({
@@ -152,6 +162,13 @@ export function buildAppRouter(
           groups,
           activeGroupMemberships,
           readingLogs,
+          bibleTranslations,
+          bibleVerses,
+          hymns,
+          devotionals,
+          chatMessages,
+          notifications,
+          anonymousVisits,
         },
         databaseHealth,
         recentAuditEvents,
