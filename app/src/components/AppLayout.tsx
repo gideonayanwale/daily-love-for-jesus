@@ -154,7 +154,7 @@ export default function AppLayout() {
             })}
             {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
               <button
-                onClick={() => navigate('/admin/devotionals')}
+                onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/devotionals')}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
                   location.pathname.startsWith('/admin')
                     ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
@@ -263,7 +263,7 @@ export default function AppLayout() {
           })}
           {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
             <button
-              onClick={() => navigate('/admin/devotionals')}
+              onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/devotionals')}
               className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all duration-150 ${
                 location.pathname.startsWith('/admin')
                   ? 'text-amber-600 dark:text-amber-400 font-semibold'
