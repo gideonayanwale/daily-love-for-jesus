@@ -12,6 +12,23 @@ const t = initTRPC.create({ transformer: superjson });
 
 export const appRouter = t.router({
   ping: t.procedure.query(() => ({ ok: true, ts: Date.now() })),
+  superAdminOverview: t.procedure.query(async () => ({
+    generatedAt: new Date().toISOString(),
+    metrics: {
+      users: 0, elevatedAdmins: 0, communities: 0, activeCommunities: 0,
+      groups: 0, activeGroupMemberships: 0, readingLogs: 0, bibleTranslations: 0,
+      bibleVerses: 0, hymns: 0, devotionals: 0, chatMessages: 0,
+      notifications: 0, anonymousVisits: 0,
+    },
+    databaseHealth: {
+      neon: { connected: false, latencyMs: null as number | null, error: null as string | null },
+      supabase: { connected: false, latencyMs: null as number | null, error: null as string | null },
+    },
+    recentAuditEvents: [] as Array<{
+      id: number; actorId: string | null; action: string; resourceType: string;
+      resourceId: string | null; occurredAt: Date;
+    }>,
+  })),
   auth: t.router({
     me: t.procedure.query(() => ({} as any)),
     updateProfile: t.procedure
