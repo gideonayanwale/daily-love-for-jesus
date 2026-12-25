@@ -19,10 +19,10 @@ import {
   MobileAnnouncement,
   MobileStudent,
 } from '../lib/api-client';
-import { decryptMessage as decryptLegacyMessage, isEncryptedMessage } from '../lib/e2ee';
+
 import * as DocumentPicker from 'expo-document-picker';
 import { Audio } from 'expo-av';
-import { getSecureChannelKey, encryptSecureText, listSecureChatMessages, postSecureChatMessage, uploadSecureChatMedia, downloadSecureChatMedia, listSecureChatDevices, revokeSecureChatDevice, getCurrentSecureDeviceId } from '../lib/communityEncryption';
+import { getSecureChannelKey, encryptSecureText, listSecureChatMessages, postSecureChatMessage, uploadSecureChatMedia, downloadSecureChatMedia, listSecureChatDevices, revokeSecureChatDevice, getCurrentSecureDeviceId, reEncryptQueuedSecureChatMessage, decryptSecureChatArchiveMessages } from '../lib/communityEncryption';
 import {
   getMobileLocalChatMessages,
   saveMobileLocalChatMessages,
@@ -95,7 +95,17 @@ export function CommunityScreen() {
     try {
       // Sync any offline queued messages first
       await syncMobileOfflineMessages(async (payload) => {
-        return mobileCommunityApi.sendChatMessage(payload);
+        if (payload.channelType !== 'group' || !payload.isEncrypted || !payload.groupId) {
+          return mobileCommunityApi.sendChatMessage(payload);
+        }
+        try {
+          return await postSecureChatMessage(payload.groupId, payload.content, payload.mediaUrl);
+        } catch (error) {
+          const staleEpoch = error instanceof Error && /channel key|key rotation|refresh the channel/i.test(error.message);
+          if (!staleEpoch) throw error;
+          const refreshed = await reEncryptQueuedSecureChatMessage(payload);
+          return postSecureChatMessage(payload.groupId, refreshed.content, refreshed.mediaUrl);
+        }
       });
 
       let decrypted: any[];
@@ -255,16 +265,13 @@ export function CommunityScreen() {
       const latest = archives[0];
       const data = await mobileCommunityApi.downloadChatArchive(latest.id);
 
-      const decrypted = await Promise.all(
-        (data.messages || []).map(async (m: any) => {
-          if (m.isEncrypted || isEncryptedMessage(m.content)) {
-            const encKey = selectedGroup ? String(selectedGroup.id) : 'community-default-key';
-            const plain = await decryptLegacyMessage(m.content, encKey);
-            return { ...m, decryptedContent: plain };
-          }
-          return { ...m, decryptedContent: m.content };
-        })
-      );
+      const archiveChannelId = selectedGroup?.id;
+      if (chatChannel === 'group' && !archiveChannelId) {
+        throw new Error('Select a class group before restoring its encrypted archive.');
+      }
+      const decrypted = chatChannel === 'group'
+        ? await decryptSecureChatArchiveMessages(data.messages || [], 'group', archiveChannelId!)
+        : (data.messages || []).map((message: any) => ({ ...message, decryptedContent: message.content }));
 
       const key = getMobileChannelKey();
       await saveMobileLocalChatMessages(key, decrypted as any);
