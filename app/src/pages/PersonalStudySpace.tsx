@@ -88,8 +88,12 @@ export default function PersonalStudySpace() {
   }
 
   async function deleteRow(table: 'personal_study_plans' | 'personal_study_notes' | 'personal_study_jottings', id: string) {
-    const { error } = await supabase.from(table).delete().eq('id', id);
-    if (error) return toast.error(error.message);
+    const result = table === 'personal_study_plans'
+      ? await supabase.from('personal_study_plans').delete().eq('id', id)
+      : table === 'personal_study_notes'
+        ? await supabase.from('personal_study_notes').delete().eq('id', id)
+        : await supabase.from('personal_study_jottings').delete().eq('id', id);
+    if (result.error) return toast.error(result.error.message);
     if (editingNote === id) { setEditingNote(null); setNoteTitle(''); setNoteContent(''); setScripture(''); }
     void load();
   }
