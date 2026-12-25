@@ -5,7 +5,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import {
   Activity, BookOpenCheck, Building2, Database, GraduationCap,
-  RefreshCw, ShieldCheck, Users, Wifi, WifiOff,
+  RefreshCw, ShieldCheck, Users, Wifi, WifiOff, Music, MessageSquare, Bell, Eye,
 } from 'lucide-react';
 
 function MetricCard({ label, value, icon: Icon }: {
@@ -75,6 +75,13 @@ export default function SuperAdminDashboard() {
             <MetricCard label="Groups / classes" value={metrics?.groups ?? 0} icon={GraduationCap} />
             <MetricCard label="Active memberships" value={metrics?.activeGroupMemberships ?? 0} icon={Users} />
             <MetricCard label="Reading records" value={metrics?.readingLogs ?? 0} icon={BookOpenCheck} />
+            <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? 0} icon={BookOpenCheck} />
+            <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? 0} icon={BookOpenCheck} />
+            <MetricCard label="Hymns" value={metrics?.hymns ?? 0} icon={Music} />
+            <MetricCard label="Devotionals" value={metrics?.devotionals ?? 0} icon={BookOpenCheck} />
+            <MetricCard label="Chat messages" value={metrics?.chatMessages ?? 0} icon={MessageSquare} />
+            <MetricCard label="Notifications" value={metrics?.notifications ?? 0} icon={Bell} />
+            <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? 0} icon={Eye} />
           </section>
 
           <section className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
