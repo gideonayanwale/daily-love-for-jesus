@@ -83,7 +83,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-async function decryptChatMessageItem(msg: ChatMessageItem): Promise<ChatMessageItem> {
+async function decryptChatMessageItem(msg: ChatMessageItem, keyRequests: Map<string, Promise<{ key: Uint8Array; epoch: number }>>): Promise<ChatMessageItem> {
   const v2 = msg.content.match(/^e2ee:v2:(\d+):/);
   if (v2) {
     const type = msg.channelType === 'community' ? 'community' : 'group';
@@ -91,7 +91,13 @@ async function decryptChatMessageItem(msg: ChatMessageItem): Promise<ChatMessage
     if (!channelId) return { ...msg, decryptedContent: '🔒 [Encrypted Message]' };
     try {
       const epoch = Number(v2[1]);
-      const channel = await getChannelKey(type, channelId, epoch);
+      const cacheKey = `${type}:${channelId}:${epoch}`;
+      let keyRequest = keyRequests.get(cacheKey);
+      if (!keyRequest) {
+        keyRequest = getChannelKey(type, channelId, epoch);
+        keyRequests.set(cacheKey, keyRequest);
+      }
+      const channel = await keyRequest;
       return { ...msg, decryptedContent: decryptChatText(msg.content, channel.key, epoch) };
     } catch {
       return { ...msg, decryptedContent: '🔒 [Encrypted Message]' };
@@ -200,7 +206,8 @@ export function CommunityChat({
         const rawData: ChatMessageItem[] = await res.json();
 
         // Transparent client-side E2EE decryption
-        const decryptedList = await Promise.all((rawData || []).map(decryptChatMessageItem));
+        const keyRequests = new Map<string, Promise<{ key: Uint8Array; epoch: number }>>();
+        const decryptedList = await Promise.all((rawData || []).map((message) => decryptChatMessageItem(message, keyRequests)));
 
         saveLocalChatMessages(currentChannelKey, decryptedList);
         setMessages(decryptedList);
