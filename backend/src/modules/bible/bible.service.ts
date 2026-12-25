@@ -326,6 +326,7 @@ export class BibleService {
 
   async search(translation: string, query: string): Promise<VerseResult[]> {
     const normTranslation = (translation || 'KJV').toUpperCase();
+    if (normTranslation === 'NIV') throw new Error('NIV is currently unavailable.');
 
     try {
       const db = this.dbService.getContentDb();
