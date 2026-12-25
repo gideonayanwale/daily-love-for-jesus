@@ -115,15 +115,16 @@ export class BibleService {
     providerTranslations: BibleTranslationInfo[],
   ): BibleTranslationInfo[] {
     const merged = new Map<string, BibleTranslationInfo>();
-    for (const item of providerTranslations) {
-      const code = (item.code ?? item.shortName).toUpperCase();
-      if (code !== 'NIV') merged.set(code, item);
-    }
-    for (const item of catalog) {
-      const code = (item.code ?? item.shortName).toUpperCase();
-      if (code !== 'NIV') merged.set(code, item);
-    }
-    return [...merged.values()];
+    const add = (item: BibleTranslationInfo) => {
+      const aliases = [item.code, item.shortName]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => value.toUpperCase());
+      if (aliases.includes('NIV')) return;
+      for (const alias of aliases) merged.set(alias, item);
+    };
+    for (const item of providerTranslations) add(item);
+    for (const item of catalog) add(item);
+    return [...new Set(merged.values())];
   }
 
   async getTranslations(): Promise<BibleTranslationInfo[]> {
