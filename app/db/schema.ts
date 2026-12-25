@@ -625,6 +625,39 @@ export const auditLogs = pgTable(
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type InsertAuditLog = typeof auditLogs.$inferInsert;
 
+// ─── Chat Messages (Slack-like Channels & Direct Messages) ───────────────────
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    channelType: varchar("channel_type", { length: 50 }).default("group").notNull(), // 'general' | 'community' | 'group' | 'dm' | 'leadership'
+    communityId: uuid("community_id").references(() => communities.id, { onDelete: "cascade" }),
+    groupId: integer("group_id").references(() => groups.id, { onDelete: "cascade" }),
+    senderId: uuid("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    receiverId: uuid("receiver_id").references(() => users.id, { onDelete: "cascade" }), // Populated for DM
+    content: text("content").notNull(),
+    mediaUrl: text("media_url"),
+    isEncrypted: boolean("is_encrypted").default(false).notNull(),
+    isPinned: boolean("is_pinned").default(false).notNull(),
+    isKept: boolean("is_kept").default(false).notNull(),
+    isAnnouncement: boolean("is_announcement").default(false).notNull(),
+    isDeleted: boolean("is_deleted").default(false).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_chat_channel").on(table.channelType, table.groupId),
+    index("idx_chat_community").on(table.communityId),
+    index("idx_chat_dm").on(table.senderId, table.receiverId),
+    index("idx_chat_created").on(table.createdAt),
+    index("idx_chat_expires").on(table.expiresAt),
+  ]
+);
+
+export type ChatMessage = typeof chatMessages.$inferSelect;
+export type InsertChatMessage = typeof chatMessages.$inferInsert;
+
 // Upload tickets bind encrypted Cloudinary objects to a member, channel and key epoch.
 // Device public identities; private keys remain on clients.
 export const chatEncryptionDevices = pgTable("chat_encryption_devices", {
