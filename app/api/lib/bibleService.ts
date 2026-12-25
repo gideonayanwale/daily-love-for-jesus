@@ -127,9 +127,10 @@ class BibleService {
         }
       }
 
-      this.translationsCache = results;
+      const supportedResults = results.filter((item) => item.shortName.toUpperCase() !== 'NIV');
+      this.translationsCache = supportedResults;
       this.translationsCacheExpiresAt = now + this.CACHE_TTL_MS;
-      return results;
+      return supportedResults;
     } catch {
       return POPULAR_TRANSLATIONS;
     }
