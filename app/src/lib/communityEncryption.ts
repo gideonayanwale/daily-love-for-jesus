@@ -23,8 +23,9 @@ async function openEnvelope(state:ChannelState,deviceSecretKey:Uint8Array,type:s
 }
 
 export async function getChannelKey(type:string,id:string,epoch?:number):Promise<{key:Uint8Array;epoch:number}>{
-  configureRandomSource();const device=await identity();
+  configureRandomSource();
   if(epoch){const cached=await readChannelKey(type,id,epoch);if(cached)return{key:cached,epoch};}
+  const device=await identity();
   for(let attempt=0;attempt<3;attempt++){
     const state=await channelState(type,id,device.deviceId,epoch);
     await Promise.all(state.devices.map((peer)=>pinTrustedDevice(peer.deviceId,peer.publicKey,peer.signingPublicKey,peer.identitySignature)));
