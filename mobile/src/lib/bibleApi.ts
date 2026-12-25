@@ -1,6 +1,5 @@
 // Mobile Bible API client powered by Bolls Life API (zero-cost, multilingual, 50+ languages)
 import { getOfflineChapter, saveOfflineChapter } from './mobileBibleStorage';
-import { getInbuiltChapter } from './inbuiltBible';
 
 export interface BibleBook {
   id: number;
@@ -29,10 +28,9 @@ export interface MobileTranslation {
 }
 
 export const POPULAR_TRANSLATIONS: MobileTranslation[] = [
-  { shortName: 'KJV', fullName: 'King James Version', language: 'English' },
+  { shortName: 'KJV', fullName: 'King James Version', language: 'English', deliveryMode: 'local' },
   { shortName: 'WEB', fullName: 'World English Bible', language: 'English' },
   { shortName: 'ESV', fullName: 'English Standard Version', language: 'English' },
-  { shortName: 'NIV', fullName: 'New International Version', language: 'English' },
   { shortName: 'NLT', fullName: 'New Living Translation', language: 'English' },
   { shortName: 'RV1960', fullName: 'Reina-Valera 1960', language: 'Spanish Español' },
   { shortName: 'FRLSG', fullName: 'Bible Segond 1910', language: 'French Français' },
@@ -148,14 +146,6 @@ export async function fetchChapterVerses(
     // Continue if storage read fails
   }
 
-  // 2. Check pre-bundled inbuilt default Bible if KJV
-  if (trans === 'KJV') {
-    const inbuilt = getInbuiltChapter(bookId, chapter);
-    if (inbuilt && inbuilt.length > 0) {
-      return inbuilt;
-    }
-  }
-
   // 3. Try fetching from NestJS Backend
   try {
     const backendUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000';
@@ -183,23 +173,12 @@ export async function fetchChapterVerses(
     // Backend fetch failed or offline; continue to fallback
   }
 
-  // 4. Direct Fallback to Bolls Life API (zero-cost, multilingual)
+  // 4. Direct provider fallback is permitted for KJV and other external editions.
+  // OYCB is served from our licensed local database; never substitute another Yoruba edition.
+  if (trans === 'OYCB') throw new Error('The offline Yoruba Bible service is unavailable. Reconnect and retry.');
   const url = `https://bolls.life/get-chapter/${trans}/${bookId}/${chapter}/`;
   const res = await fetch(url);
   if (!res.ok) {
-    // If network fails and we are KJV, return a graceful fallback verse
-    if (trans === 'KJV') {
-      return [
-        {
-          id: bookId * 1000 + chapter,
-          bookNumber: bookId,
-          chapter,
-          verse: 1,
-          text: 'The grace of the Lord Jesus Christ be with you all. Amen. (Offline mode active)',
-          translation: trans,
-        },
-      ];
-    }
     throw new Error(`Failed to fetch scripture: HTTP ${res.status}`);
   }
 
