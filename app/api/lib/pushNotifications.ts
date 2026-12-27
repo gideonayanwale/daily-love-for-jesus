@@ -120,15 +120,16 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
   const tokens = await db
     .select({ token: pushTokens.token, platform: pushTokens.platform })
     .from(pushTokens)
-    .where(inArray(pushTokens.userId, recipientIds));
+    .where(and(inArray(pushTokens.userId, recipientIds), eq(pushTokens.platform, "expo")));
 
   if (tokens.length === 0) {
     return { sent: 0, recipientCount: recipientIds.length };
   }
 
   // 3. Dispatch to Expo Push API
-  const messages = tokens.map((t) => ({
-    to: t.token,
+  const uniqueTokens = [...new Set(tokens.map((token) => token.token))];
+  const messages = uniqueTokens.map((token) => ({
+    to: token,
     sound: "default",
     title: options.title,
     body: options.body,
@@ -136,23 +137,41 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
     badge: 1,
   }));
 
-  try {
-    const response = await fetch("https://exp.host/--/api/v2/push/send", {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Accept-Encoding": "gzip, deflate",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(messages),
-    });
-
-    const result = await response.json();
-    return { sent: messages.length, recipientCount: recipientIds.length, result };
-  } catch (err) {
-    console.warn("[push] Expo push dispatch error (will still show in-app):", err);
-    return { sent: 0, recipientCount: recipientIds.length, error: String(err) };
+  // Expo accepts at most 100 messages per request. Keep successful tickets
+  // when a later batch fails so a partial provider outage is reported accurately.
+  const tickets: unknown[] = [];
+  const errors: string[] = [];
+  let sent = 0;
+  for (let offset = 0; offset < messages.length; offset += 100) {
+    try {
+      const response = await fetch("https://exp.host/--/api/v2/push/send", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Accept-Encoding": "gzip, deflate",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(messages.slice(offset, offset + 100)),
+      });
+      if (!response.ok) throw new Error(`Expo HTTP ${response.status}`);
+      const result = await response.json() as { data?: unknown[] };
+      const batchTickets = Array.isArray(result.data) ? result.data : [];
+      tickets.push(...batchTickets);
+      sent += batchTickets.filter((ticket) =>
+        typeof ticket === "object" && ticket !== null && "status" in ticket && ticket.status === "ok"
+      ).length;
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+      console.warn("[push] Expo push batch failed (in-app notification remains available):", err);
+    }
   }
+  return {
+    sent,
+    recipientCount: recipientIds.length,
+    attempted: messages.length,
+    tickets,
+    ...(errors.length ? { errors } : {}),
+  };
 }
 
 
