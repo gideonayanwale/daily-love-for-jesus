@@ -278,7 +278,7 @@ communityRestRouter.post("/tracking/sync", async (c) => {
         continue;
       }
 
-      await db.insert(readingLogs).values({
+      const inserted = await db.insert(readingLogs).values({
         userId: user.id,
         groupId: log.groupId ?? null,
         contentId: log.contentId,
@@ -292,9 +292,10 @@ communityRestRouter.post("/tracking/sync", async (c) => {
         completedAt: new Date(log.completedAt),
         clientLogId: log.clientLogId,
         syncedAt: new Date(),
-      });
+      }).onConflictDoNothing({ target: readingLogs.clientLogId }).returning({ id: readingLogs.id });
 
-      syncedIds.push(log.clientLogId);
+      if (inserted.length) syncedIds.push(log.clientLogId);
+      else skippedDuplicateIds.push(log.clientLogId);
     }
 
     return c.json({
