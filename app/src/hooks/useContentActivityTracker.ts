@@ -23,7 +23,7 @@ export function useContentActivityTracker({
   chapter,
   versesRead = 0,
   translation,
-  enabled = true;
+  enabled = true,
 }: ContentActivityOptions) {
   const { isAuthenticated, hasProfile } = useAuth();
   const mutation = trpc.activity.record.useMutation();
