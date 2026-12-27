@@ -105,6 +105,7 @@ export default function BibleReader() {
     | null
   >(null);
   const [yorubaDownloadProgress, setYorubaDownloadProgress] = useState(0);
+  const [showDaBibleAudioEmbed, setShowDaBibleAudioEmbed] = useState(false);
 
   // Highlights state: { [verseNum]: colorId }
   const [highlights, setHighlights] = useState<Record<number, string>>(() => {
@@ -343,35 +344,14 @@ export default function BibleReader() {
   };
 
   const handleToggleYorubaAudio = () => {
-    if (!yorubaAudio) return;
-    if (isPlayingAudio) {
-      handleStopAudio();
-    }
-    if (!yorubaAudioRef.current) {
-      yorubaAudioRef.current = new Audio(yorubaAudio.streamUrl);
-      yorubaAudioRef.current.onended = () => setIsYorubaPlaying(false);
-      yorubaAudioRef.current.onerror = () => {
-        setIsYorubaPlaying(false);
-        toast.error("Yoruba stream error. You can download it directly for offline playback.");
-      };
-    } else {
-      if (yorubaAudioRef.current.src !== yorubaAudio.streamUrl) {
-        yorubaAudioRef.current.src = yorubaAudio.streamUrl;
-      }
-    }
-
-    if (isYorubaPlaying) {
-      yorubaAudioRef.current.pause();
-      setIsYorubaPlaying(false);
-    } else {
-      yorubaAudioRef.current.play().then(() => {
-        setIsYorubaPlaying(true);
-      }).catch((e) => {
-        console.warn("Yoruba audio play error:", e);
-        toast.error("Audio playback error. Click download to save locally.");
-      });
-    }
+    // Use DaBible's official listen-online reader so the actual publisher-hosted
+    // Yoruba narration is played without copying its recordings into our databases.
     setShowYorubaBar(true);
+    setShowDaBibleAudioEmbed((current) => !current);
+    if (yorubaAudioRef.current) {
+      yorubaAudioRef.current.pause();
+    }
+    setIsYorubaPlaying((current) => !current);
   };
 
   const handleDownloadYorubaAudio = async () => {
@@ -635,6 +615,29 @@ export default function BibleReader() {
         {/* Yoruba DaBible Floating Audio Bar */}
         {showYorubaBar && (
           <div className="mt-2 pt-2 border-t border-amber-100 bg-amber-50/70 -mx-4 px-4 py-2 flex items-center justify-between text-xs animate-in fade-in">
+            {showDaBibleAudioEmbed && (
+              <div className="w-full basis-full mb-3 overflow-hidden rounded-xl border border-amber-200 bg-white">
+                <iframe
+                  src={`https://www.dabible.com/listen-online/${encodeURIComponent(book?.name || "Genesis")}/${chNum}`}
+                  title={`DaBible Yoruba audio — ${book?.name || "Genesis"} ${chNum}`}
+                  className="w-full h-[min(68vh,560px)] border-0 bg-white"
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="autoplay; clipboard-write; fullscreen; web-share"
+                />
+                <div className="px-3 py-2 border-t border-gray-100 flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-gray-500">Audio remains hosted by DaBible.</span>
+                  <a
+                    href={`https://www.dabible.com/listen-online/${encodeURIComponent(book?.name || "Genesis")}/${chNum}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[10px] font-semibold text-amber-700 whitespace-nowrap"
+                  >
+                    Open DaBible
+                  </a>
+                </div>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <span className={`w-2 h-2 rounded-full ${isYorubaPlaying ? "bg-emerald-500 animate-ping" : "bg-amber-400"}`} />
               <div className="flex flex-col">
@@ -642,7 +645,7 @@ export default function BibleReader() {
                   Bibeli Mímọ́ (Yorùbá) — Orí {chNum}
                 </span>
                 <span className="text-[10px] text-gray-500">
-                  {isDownloadingYoruba ? `Downloading from DaBible${yorubaDownloadProgress ? ` — ${yorubaDownloadProgress}%` : "…"}` : yorubaAudio?.isDownloaded ? `✓ Saved offline (${Math.max(1, Math.round((yorubaAudio.sizeBytes ?? 0) / 1024))} KB)` : "Streaming directly from DaBible"}
+                  {isDownloadingYoruba ? `Downloading from DaBible${yorubaDownloadProgress ? ` — ${yorubaDownloadProgress}%` : "…"}` : yorubaAudio?.isDownloaded ? `✓ Saved offline (${Math.max(1, Math.round((yorubaAudio.sizeBytes ?? 0) / 1024))} KB)` : "Official DaBible online audio reader"}
                 </span>
               </div>
             </div>
