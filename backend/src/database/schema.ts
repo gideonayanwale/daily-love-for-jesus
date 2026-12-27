@@ -359,8 +359,11 @@ export const readingLogs = pgTable(
     contentType: varchar("content_type", { length: 50 }).default("bible_chapter").notNull(), // 'bible_chapter' | 'devotional' | 'reading_assignment'
     bookNumber: integer("book_number"),
     chapter: integer("chapter"),
+    translation: varchar("translation", { length: 20 }), // selected Bible edition, e.g. KJV or OYCB
+    startVerse: integer("start_verse"),
+    endVerse: integer("end_verse"),
     timeSpent: integer("time_spent").default(0).notNull(), // seconds
-    versesRead: integer("verses_read").default(0).notNull(), // verse count for Bible chapter activity
+    versesRead: integer("verses_read").default(0).notNull(), // distinct verse count observed in this session
     scrollDepth: integer("scroll_depth").default(100), // percentage
     completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),
     clientLogId: varchar("client_log_id", { length: 100 }).unique(), // Idempotency key from mobile client
