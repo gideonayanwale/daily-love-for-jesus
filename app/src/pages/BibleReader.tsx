@@ -614,7 +614,7 @@ export default function BibleReader() {
 
         {/* Yoruba DaBible Floating Audio Bar */}
         {showYorubaBar && (
-          <div className="mt-2 pt-2 border-t border-amber-100 bg-amber-50/70 -mx-4 px-4 py-2 flex items-center justify-between text-xs animate-in fade-in">
+          <div className="mt-2 pt-2 border-t border-amber-100 bg-amber-50/70 -mx-4 px-4 py-2 flex flex-wrap items-center justify-between text-xs animate-in fade-in">
             {showDaBibleAudioEmbed && (
               <div className="w-full basis-full mb-3 overflow-hidden rounded-xl border border-amber-200 bg-white">
                 <iframe
