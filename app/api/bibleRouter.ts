@@ -15,15 +15,23 @@ export const bibleRouter = createRouter({
         .from(bibleTranslations)
         .where(eq(bibleTranslations.isActive, true))
         .orderBy(bibleTranslations.sortOrder);
-      const merged = new Map(list.map((item) => [item.shortName.toUpperCase(), item]));
+      const merged = new Map<string, (typeof list)[number]>();
+      const add = (item: (typeof list)[number]) => {
+        const aliases = [item.code, item.shortName]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.toUpperCase());
+        if (aliases.includes("NIV")) return;
+        for (const alias of aliases) merged.set(alias, item);
+      };
+      for (const item of list) add(item);
       for (const row of catalog) {
-        merged.set(row.code.toUpperCase(), {
+        add({
           code: row.code,
           shortName: row.shortName,
           fullName: row.fullName,
           language: row.language,
           isPopular: row.isPopular,
-          deliveryMode: row.deliveryMode,
+          deliveryMode: row.deliveryMode as "local" | "external" | "provider",
           externalUrl: row.externalUrl,
           license: row.license,
           publisher: row.publisher,
@@ -31,7 +39,7 @@ export const bibleRouter = createRouter({
           attribution: row.attribution,
         });
       }
-      return [...merged.values()];
+      return [...new Set(merged.values())];
     } catch {
       return POPULAR_TRANSLATIONS;
     }
@@ -45,22 +53,31 @@ export const bibleRouter = createRouter({
         .from(bibleTranslations)
         .where(and(eq(bibleTranslations.isActive, true), eq(bibleTranslations.isPopular, true)))
         .orderBy(bibleTranslations.sortOrder);
-      return [
-        ...catalog.map((row) => ({
+      const merged = new Map<string, (typeof POPULAR_TRANSLATIONS)[number]>();
+      const add = (item: (typeof POPULAR_TRANSLATIONS)[number]) => {
+        const aliases = [item.code, item.shortName]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.toUpperCase());
+        if (aliases.includes("NIV")) return;
+        for (const alias of aliases) merged.set(alias, item);
+      };
+      for (const row of catalog) {
+        add({
           code: row.code,
           shortName: row.shortName,
           fullName: row.fullName,
           language: row.language,
           isPopular: row.isPopular,
-          deliveryMode: row.deliveryMode,
+          deliveryMode: row.deliveryMode as "local" | "external" | "provider",
           externalUrl: row.externalUrl,
           license: row.license,
           publisher: row.publisher,
           publicationYear: row.publicationYear,
           attribution: row.attribution,
-        })),
-        ...POPULAR_TRANSLATIONS,
-      ];
+        });
+      }
+      for (const item of POPULAR_TRANSLATIONS) add(item);
+      return [...new Set(merged.values())];
     } catch {
       return POPULAR_TRANSLATIONS;
     }
@@ -211,7 +228,7 @@ export const bibleRouter = createRouter({
         input.bookNumber,
         input.chapter,
         input.verse,
-        input.translations ?? ["KJV", "WEB", "ESV", "NIV"]
+        input.translations ?? ["KJV", "WEB", "ESV"]
       );
     }),
 

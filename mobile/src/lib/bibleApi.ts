@@ -1,5 +1,6 @@
 // Mobile Bible API client powered by Bolls Life API (zero-cost, multilingual, 50+ languages)
 import { getOfflineChapter, saveOfflineChapter } from './mobileBibleStorage';
+import { getApiBaseUrl } from './api-client';
 import { getInbuiltChapter } from './inbuiltBible';
 
 export interface BibleBook {
@@ -32,7 +33,6 @@ export const POPULAR_TRANSLATIONS: MobileTranslation[] = [
   { shortName: 'KJV', fullName: 'King James Version', language: 'English' },
   { shortName: 'WEB', fullName: 'World English Bible', language: 'English' },
   { shortName: 'ESV', fullName: 'English Standard Version', language: 'English' },
-  { shortName: 'NIV', fullName: 'New International Version', language: 'English' },
   { shortName: 'NLT', fullName: 'New Living Translation', language: 'English' },
   { shortName: 'RV1960', fullName: 'Reina-Valera 1960', language: 'Spanish Español' },
   { shortName: 'FRLSG', fullName: 'Bible Segond 1910', language: 'French Français' },
@@ -137,6 +137,7 @@ export async function fetchChapterVerses(
   chapter: number
 ): Promise<MobileVerse[]> {
   const trans = (translation || 'KJV').toUpperCase();
+  if (trans === 'NIV') throw new Error('NIV is currently unavailable.');
 
   // 1. First check local storage (AsyncStorage)
   try {
@@ -158,7 +159,7 @@ export async function fetchChapterVerses(
 
   // 3. Try fetching from NestJS Backend
   try {
-    const backendUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000';
+    const backendUrl = getApiBaseUrl();
     const res = await fetch(
       `${backendUrl}/api/bible/verses?bookNumber=${bookId}&chapter=${chapter}&translation=${trans}`,
       { headers: { Accept: 'application/json' } }
