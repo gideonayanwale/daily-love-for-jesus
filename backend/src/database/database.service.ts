@@ -4,6 +4,7 @@ import * as schema from '@db/schema';
 import * as relations from '@db/relations';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { createClient } from '@supabase/supabase-js';
 
 const fullSchema = { ...schema, ...relations };
 
@@ -14,6 +15,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private neonDb: any = null;
   private supabaseClient: ReturnType<typeof postgres> | null = null;
   private supabaseDb: any = null;
+  private supabaseRestClient: any = null;
   private activeContentDb: any = null;
   private healthTimer: NodeJS.Timeout | null = null;
 
@@ -49,9 +51,17 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   private initSupabase() {
+    const supabaseUrl = this.configService.get<string>('supabase.url');
+    const serviceRoleKey = this.configService.get<string>('supabase.serviceRoleKey');
+    if (supabaseUrl && serviceRoleKey) {
+      this.supabaseRestClient = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+    }
+
     const url = this.configService.get<string>('database.databaseUrl');
     if (!url) {
-      this.logger.warn('DATABASE_URL not configured');
+      this.logger.warn('DATABASE_URL not configured; account reads can use the Supabase REST fallback when configured.');
       return;
     }
     try {
@@ -81,6 +91,14 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   getAccountDb(): any {
     if (!this.supabaseDb) throw new ServiceUnavailableException('The account database is unavailable.');
     return this.supabaseDb;
+  }
+
+  /** Supabase REST fallback for account reads when direct PostgreSQL connectivity fails. */
+  getAccountRestClient(): any {
+    if (!this.supabaseRestClient) {
+      throw new ServiceUnavailableException('The Supabase account REST client is unavailable.');
+    }
+    return this.supabaseRestClient;
   }
 
   /** @deprecated Use getContentDb() or getAccountDb() to make data ownership explicit. */
