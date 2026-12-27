@@ -56,10 +56,10 @@ export function useContentActivityTracker({
       maxScrollDepth = Math.max(maxScrollDepth, Math.min(100, Math.max(0, depth)));
     };
 
-    const flush = () => {
+    const flush = (force = false) => {
       if (!visible) return;
       const seconds = Math.floor((Date.now() - segmentStartedAt) / 1000);
-      if (seconds < 5) return;
+      if (seconds < 1 || (seconds < 5 && !force)) return;
       segmentStartedAt = Date.now();
       const isFirstCompletion = maxScrollDepth >= 90 && !completionRecorded;
       const clientLogId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -73,7 +73,7 @@ export function useContentActivityTracker({
         bookNumber,
         chapter,
         versesRead: isFirstCompletion ? versesRead : 0,
-        timeSpent: seconds,
+        timeSpent: Math.max(1, seconds),
         scrollDepth: maxScrollDepth,
         completedAt: new Date().toISOString(),
         clientLogId,
@@ -85,11 +85,11 @@ export function useContentActivityTracker({
       });
     };
 
-    const onForceComplete = () => { maxScrollDepth = 100; flush(); };
+    const onForceComplete = () => { maxScrollDepth = 100; flush(true); };
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        flush();
+        flush(true);
         visible = false;
       } else {
         visible = true;
@@ -105,7 +105,7 @@ export function useContentActivityTracker({
     const interval = window.setInterval(flush, 30_000);
 
     return () => {
-      flush();
+      flush(true);
       window.clearInterval(interval);
       window.removeEventListener('scroll', updateScrollDepth);
       document.removeEventListener('visibilitychange', onVisibilityChange);
