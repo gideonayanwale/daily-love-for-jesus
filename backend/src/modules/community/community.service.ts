@@ -26,6 +26,9 @@ export interface ReadingLogItemDto {
   contentType?: 'bible_chapter' | 'devotional' | 'hymn' | 'reading_assignment';
   bookNumber?: number;
   chapter?: number;
+  translation?: string;
+  startVerse?: number;
+  endVerse?: number;
   timeSpent?: number;
   versesRead?: number;
   scrollDepth?: number;
@@ -535,6 +538,9 @@ export class CommunityService {
         contentType: log.contentType ?? 'bible_chapter',
         bookNumber: log.bookNumber ?? null,
         chapter: log.chapter ?? null,
+        translation: log.translation ?? null,
+        startVerse: log.startVerse ?? null,
+        endVerse: log.endVerse ?? null,
         timeSpent: Math.min(Math.max(Number(log.timeSpent) || 0, 0), 86400),
         scrollDepth: Math.min(Math.max(Number(log.scrollDepth) || 0, 0), 100),
         completedAt,
