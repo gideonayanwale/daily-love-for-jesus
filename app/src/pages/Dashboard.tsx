@@ -376,10 +376,18 @@ export default function Dashboard() {
             <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Recent reading history</h3>
             <div className="mt-2 space-y-2">
               {(activity?.recent ?? []).slice(0, 5).map((item, index) => (
-                <div key={`${item.contentId}:${item.completedAt}:${index}`} className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2 text-xs last:border-0 dark:border-zinc-800">
+                <div key={`${item.contentId}:${item.completedAt}:${index}`} className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2 text-xs last:border-0 transition-all duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 dark:border-zinc-800">
                   <div className="min-w-0">
-                    <p className="truncate font-medium capitalize text-zinc-800 dark:text-zinc-200">{item.contentType.replace(/_/g, ' ')} · {item.contentId}</p>
-                    <p className="text-zinc-500">{item.versesRead ? `${item.versesRead} verses` : `${item.scrollDepth ?? 0}% read`}</p>
+                    <p className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
+                      {item.contentType === 'bible_chapter' && item.bookName
+                        ? `${item.bookName} · Chapter ${item.chapter ?? '—'}`
+                        : item.contentType === 'devotional' ? 'Devotional reading' : item.contentType === 'hymn' ? 'Hymn reading' : 'Reading assignment'}
+                    </p>
+                    <p className="mt-0.5 text-zinc-500">
+                      {item.contentType === 'bible_chapter'
+                        ? [item.translation || 'Version not recorded', item.startVerse && item.endVerse ? `Verses ${item.startVerse}–${item.endVerse}` : item.versesRead ? `${item.versesRead} verses viewed` : 'Verse range not recorded'].join(' · ')
+                        : item.versesRead ? `${item.versesRead} verses` : `${item.scrollDepth ?? 0}% read`}
+                    </p>
                   </div>
                   <time className="shrink-0 text-zinc-500">{format(new Date(item.completedAt), 'MMM d, p')}</time>
                 </div>
