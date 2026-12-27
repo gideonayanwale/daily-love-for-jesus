@@ -10,6 +10,7 @@ interface ContentActivityOptions {
   bookNumber?: number;
   chapter?: number;
   versesRead?: number;
+  translation?: string;
   enabled?: boolean;
 }
 
@@ -21,7 +22,8 @@ export function useContentActivityTracker({
   bookNumber,
   chapter,
   versesRead = 0,
-  enabled = true,
+  translation,
+  enabled = true;
 }: ContentActivityOptions) {
   const { isAuthenticated, hasProfile } = useAuth();
   const mutation = trpc.activity.record.useMutation();
@@ -45,6 +47,8 @@ export function useContentActivityTracker({
     let completionRecorded = false;
     let visible = document.visibilityState === 'visible';
     let maxScrollDepth = 0;
+    let firstVerseRead: number | null = null;
+    let lastVerseRead: number | null = null;
 
     const updateScrollDepth = () => {
       const root = document.documentElement;
@@ -54,6 +58,14 @@ export function useContentActivityTracker({
         ? 100
         : Math.round(((window.scrollY + window.innerHeight) / fullHeight) * 100);
       maxScrollDepth = Math.max(maxScrollDepth, Math.min(100, Math.max(0, depth)));
+      document.querySelectorAll<HTMLElement>('[id^="verse-"]').forEach((element) => {
+        const bounds = element.getBoundingClientRect();
+        if (bounds.bottom <= 0 || bounds.top >= window.innerHeight) return;
+        const verseNumber = Number(element.id.slice("verse-".length));
+        if (!Number.isInteger(verseNumber) || verseNumber < 1) return;
+        firstVerseRead = firstVerseRead === null ? verseNumber : Math.min(firstVerseRead, verseNumber);
+        lastVerseRead = lastVerseRead === null ? verseNumber : Math.max(lastVerseRead, verseNumber);
+      });
     };
 
     const flush = (force = false) => {
@@ -72,7 +84,10 @@ export function useContentActivityTracker({
         sessionId,
         bookNumber,
         chapter,
-        versesRead: isFirstCompletion ? versesRead : 0,
+        versesRead: isFirstCompletion ? versesRead : (firstVerseRead !== null && lastVerseRead !== null ? lastVerseRead - firstVerseRead + 1 : 0),
+        translation,
+        startVerse: firstVerseRead ?? undefined,
+        endVerse: lastVerseRead ?? undefined,
         timeSpent: Math.max(1, seconds),
         scrollDepth: maxScrollDepth,
         completedAt: new Date().toISOString(),
@@ -111,5 +126,5 @@ export function useContentActivityTracker({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('dlfj:activity-complete', onForceComplete);
     };
-  }, [contentId, contentType, bookNumber, chapter, versesRead, enabled, isAuthenticated, hasProfile]);
+  }, [contentId, contentType, bookNumber, chapter, versesRead, translation, enabled, isAuthenticated, hasProfile]);
 }
