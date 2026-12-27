@@ -75,6 +75,7 @@ export function BibleScreen() {
     bookNumber: selectedBook.id,
     chapter: selectedChapter,
     versesRead: verses.length,
+    translation,
   });
 
   // Modals
