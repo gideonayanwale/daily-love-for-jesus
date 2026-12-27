@@ -655,8 +655,8 @@ export default function BibleReader() {
                 onClick={handleToggleYorubaAudio}
                 className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium text-[11px] flex items-center gap-1"
               >
-                {isYorubaPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                <span>{isYorubaPlaying ? "Pause" : "Play"}</span>
+                {showDaBibleAudioEmbed ? <VolumeX className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                <span>{showDaBibleAudioEmbed ? "Hide player" : "Open player"}</span>
               </button>
 
               <button
