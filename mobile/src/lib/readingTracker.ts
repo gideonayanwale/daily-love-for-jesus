@@ -196,11 +196,13 @@ export class ReadingTrackerService {
 
     this.isSyncing = true;
     const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
-    const token = options?.authToken ?? (await getMobileAuthToken()) ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
     const processedIds = new Set<string>();
     let processedCount = 0;
 
     try {
+      // Token lookup belongs inside the guarded section so a session-store
+      // failure cannot leave the global sync lock permanently enabled.
+      const token = options?.authToken ?? (await getMobileAuthToken()) ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         Accept: "application/json",
