@@ -27,11 +27,14 @@ export function useContentActivityTracker({
 }: ContentActivityOptions) {
   const { isAuthenticated, hasProfile } = useAuth();
   const mutation = trpc.activity.record.useMutation();
+  const trpcUtils = trpc.useUtils();
   const mutateRef = useRef(mutation.mutate);
+  const utilsRef = useRef(trpcUtils);
 
   useEffect(() => {
     mutateRef.current = mutation.mutate;
-  }, [mutation.mutate]);
+    utilsRef.current = trpcUtils;
+  }, [mutation.mutate, trpcUtils]);
 
   useEffect(() => {
     if (!enabled || !contentId || !isAuthenticated || !hasProfile) return;
@@ -93,6 +96,7 @@ export function useContentActivityTracker({
         completedAt: new Date().toISOString(),
         clientLogId,
       }, {
+        onSuccess: () => { void utilsRef.current.activity.summary.invalidate(); },
         onError: (error) => {
           if (isFirstCompletion) completionRecorded = false;
           console.warn('[activity] Could not record reading activity:', error.message);
