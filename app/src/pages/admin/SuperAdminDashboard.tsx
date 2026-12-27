@@ -211,8 +211,8 @@ export default function SuperAdminDashboard() {
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <SectionHeading
                   eyebrow="Engagement"
-                  title="Individual account activity"
-                  description="Reading history and engagement totals. Private study notes and plans are excluded."
+                  title="Account directory"
+                  description="Account identity and sign-in details only. Personal reading history remains private to each member."
                 />
                 <label className="relative block w-full sm:max-w-xs">
                   <span className="sr-only">Search accounts by name or email</span>
@@ -250,24 +250,12 @@ export default function SuperAdminDashboard() {
                           <p className="break-words text-sm font-semibold text-zinc-900 dark:text-zinc-100">{account.name || 'Unnamed account'}</p>
                           <p className="mt-0.5 break-all text-xs text-zinc-500">{account.email || account.id}</p>
                           <p className="mt-2 text-xs capitalize text-zinc-500">
-                            {account.role.replace(/_/g, ' ')} <span aria-hidden="true">·</span> {account.lastActivityAt ? `Last active ${formatTimestamp(account.lastActivityAt)}` : 'No reading activity yet'}
+                            {account.role.replace(/_/g, ' ')}
                           </p>
                         </div>
-                        <div className="grid grid-cols-3 gap-3 rounded-xl bg-zinc-50 px-3 py-2.5 dark:bg-zinc-900 lg:min-w-[250px]">
-                          <div><p className="text-lg font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{account.totalSessions.toLocaleString()}</p><p className="text-[11px] text-zinc-500">Sessions</p></div>
-                          <div><p className="text-lg font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{account.completionPercent}%</p><p className="text-[11px] text-zinc-500">Completed</p></div>
-                          <div><p className="text-lg font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{account.weekSessions.toLocaleString()}</p><p className="text-[11px] text-zinc-500">7 days</p></div>
-                        </div>
+                        <div className="rounded-xl bg-zinc-50 px-3 py-2.5 text-xs text-zinc-500 dark:bg-zinc-900">Joined {formatTimestamp(account.createdAt)} · {account.lastSignInAt ? `Last sign-in ${formatTimestamp(account.lastSignInAt)}` : "No sign-in recorded"}</div>
                       </div>
-                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 border-t border-zinc-100 pt-3 text-xs text-zinc-500 dark:border-zinc-800">
-                        <span>Bible: {account.uniqueBooks} books / {account.uniqueChapters} chapters / {account.totalVersesRead} verses</span>
-                        <span>Streak: {account.streakDays} days</span>
-                        <span>Devotionals: {account.devotionalSessions}</span>
-                        <span>Hymns: {account.hymnSessions}</span>
-                        <span>30 days: {account.monthSessions}</span>
-                        <span>Reading time: {Math.floor(account.totalSeconds / 60)} min</span>
-                        <span>Completed: {account.completedBibleSessions} Bible · {account.completedDevotionalSessions} devotional · {account.completedHymnSessions} hymns</span>
-                      </div>
+                      
                     </article>
                   ))}
                 </div>
