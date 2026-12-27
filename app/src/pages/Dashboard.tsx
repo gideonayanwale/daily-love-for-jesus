@@ -379,8 +379,8 @@ export default function Dashboard() {
                 <div key={`${item.contentId}:${item.completedAt}:${index}`} className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2 text-xs last:border-0 transition-all duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 dark:border-zinc-800">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
-                      {item.contentType === 'bible_chapter' && item.bookName
-                        ? `${item.bookName} · Chapter ${item.chapter ?? '—'}`
+                      {item.contentType === 'bible_chapter'
+                        ? `${item.bookName || (item.bookNumber ? `Book ${item.bookNumber}` : 'Bible reading')} · Chapter ${item.chapter ?? '—'}`
                         : item.contentType === 'devotional' ? 'Devotional reading' : item.contentType === 'hymn' ? 'Hymn reading' : 'Reading assignment'}
                     </p>
                     <p className="mt-0.5 text-zinc-500">
