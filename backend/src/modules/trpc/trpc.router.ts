@@ -476,8 +476,8 @@ export function buildAppRouter(
             name: string | null;
             email: string | null;
             role: string;
-            createdAt: Date | string;
-            lastSignInAt: Date | string;
+            createdAt: Date | string | null;
+            lastSignInAt: Date | string | null;
           }> = [];
           let total = 0;
           try {
