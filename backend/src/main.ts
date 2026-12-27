@@ -86,8 +86,14 @@ export async function createApp(): Promise<{ app: NestExpressApplication; expres
 
       const normalizedOrigin = origin.replace(/\/$/, '');
 
-      // 1. Direct match with configured origins
-      if (allowedOrigins.has(normalizedOrigin)) {
+      // 1. Direct match with configured origins.
+      // 2. Permit only deployment URLs belonging to this Vercel project and
+      // its known team-scoped preview alias. Never allow arbitrary Vercel apps.
+      const trustedProjectPreview = isProduction && (
+        /^https:\/\/daily-love-for-jesus(?:-c9oyu)?-[a-z0-9-]+\.vercel\.app$/i.test(normalizedOrigin) ||
+        /^https:\/\/daily-love-for-je-git-[a-z0-9-]+-gideon-inioluwa-ayanwales-projects\.vercel\.app$/i.test(normalizedOrigin)
+      );
+      if (allowedOrigins.has(normalizedOrigin) || trustedProjectPreview) {
         callback(null, true);
         return;
       }
