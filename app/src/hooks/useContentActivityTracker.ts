@@ -96,6 +96,7 @@ export function useContentActivityTracker({
         completedAt: new Date().toISOString(),
         clientLogId,
       }, {
+        // Refresh only the authenticated member's own history after a segment is accepted.
         onSuccess: () => { void utilsRef.current.activity.summary.invalidate(); },
         onError: (error) => {
           if (isFirstCompletion) completionRecorded = false;
