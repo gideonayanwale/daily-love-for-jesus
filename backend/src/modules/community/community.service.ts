@@ -4,6 +4,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { ConfigService } from '@nestjs/config';
@@ -1331,15 +1332,33 @@ export class CommunityService {
 
   // ─── User Roles & Admin Hierarchy ──────────────────────────────────────────
   async getUserRole(userId: string): Promise<string> {
-    const db = this.dbService.getAccountDb();
-    const user = await db
-      .select({ role: schema.users.role, email: schema.users.email })
-      .from(schema.users)
-      .where(eq(schema.users.id, userId))
-      .limit(1);
+    let user: { role?: string | null; email?: string | null } | undefined;
+    try {
+      const db = this.dbService.getAccountDb();
+      const rows = await db
+        .select({ role: schema.users.role, email: schema.users.email })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .limit(1);
+      user = rows[0];
+    } catch (databaseError) {
+      this.logger.warn(
+        `Direct Supabase account lookup failed; retrying role read through Supabase REST: ${databaseError instanceof Error ? databaseError.message : 'unknown database error'}`,
+      );
+      const { data, error } = await this.dbService.getAccountRestClient()
+        .from('users')
+        .select('role,email')
+        .eq('id', userId)
+        .maybeSingle();
+      if (error) {
+        this.logger.error(`Supabase REST role lookup failed: ${error.message}`);
+        throw new ServiceUnavailableException('The account role could not be verified.');
+      }
+      user = data ?? undefined;
+    }
 
     const configuredSuperAdmin = isConfiguredSuperAdmin(
-      { id: userId, email: user[0]?.email },
+      { id: userId, email: user?.email },
       {
         userId: this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
         email: this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
@@ -1347,7 +1366,7 @@ export class CommunityService {
     );
     if (configuredSuperAdmin) return 'superadmin';
 
-    const storedRole = user[0]?.role || 'user';
+    const storedRole = user?.role || 'user';
     return storedRole === 'admin' || storedRole === 'superadmin' ? 'user' : storedRole;
   }
 
