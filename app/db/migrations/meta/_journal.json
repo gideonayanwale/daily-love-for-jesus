@@ -29,6 +29,20 @@
       "when": 1797275000000,
       "tag": "0005_yoruba_translation_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798366200000,
+      "tag": "0006_community_chat_e2ee_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798366300000,
+      "tag": "0007_reading_activity_verses",
+      "breakpoints": true
     }
   ]
 }
