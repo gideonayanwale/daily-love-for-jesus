@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 export interface SyncResult {
@@ -132,23 +132,28 @@ export class SyncService {
       return { tableName: 'users', direction: 'supabase→neon', rowsSynced, durationMs: Date.now() - started, errors: ['Both account databases must be configured.'] };
     }
     try {
-      const rows = await source.select({
-        id: schema.users.id, email: schema.users.email, name: schema.users.name,
-        avatar: schema.users.avatar, phone: schema.users.phone,
-        whatsappNumber: schema.users.whatsappNumber, role: schema.users.role,
-        createdAt: schema.users.createdAt, updatedAt: schema.users.updatedAt,
-        lastSignInAt: schema.users.lastSignInAt,
-      }).from(schema.users).limit(5000);
-      for (const row of rows) {
-        await target.insert(schema.users).values(row).onConflictDoUpdate({
+      const pageSize = 500;
+      let offset = 0;
+      while (true) {
+        const rows = await source.select({
+          id: schema.users.id, email: schema.users.email, name: schema.users.name,
+          avatar: schema.users.avatar, phone: schema.users.phone,
+          whatsappNumber: schema.users.whatsappNumber, role: schema.users.role,
+          createdAt: schema.users.createdAt, updatedAt: schema.users.updatedAt,
+          lastSignInAt: schema.users.lastSignInAt,
+        }).from(schema.users).orderBy(asc(schema.users.id)).limit(pageSize).offset(offset);
+        if (!rows.length) break;
+        await target.insert(schema.users).values(rows).onConflictDoUpdate({
           target: schema.users.id,
           set: {
-            email: row.email, name: row.name, avatar: row.avatar,
-            phone: row.phone, whatsappNumber: row.whatsappNumber, role: row.role,
-            updatedAt: row.updatedAt, lastSignInAt: row.lastSignInAt,
+            email: sql`excluded.email`, name: sql`excluded.name`, avatar: sql`excluded.avatar`,
+            phone: sql`excluded.phone`, whatsappNumber: sql`excluded.whatsapp_number`, role: sql`excluded.role`,
+            updatedAt: sql`excluded.updated_at`, lastSignInAt: sql`excluded.last_sign_in_at`,
           },
         });
-        rowsSynced += 1;
+        rowsSynced += rows.length;
+        if (rows.length < pageSize) break;
+        offset += rows.length;
       }
     } catch (error) {
       errors.push(error instanceof Error ? error.message : 'Unknown user synchronization error');
@@ -168,16 +173,20 @@ export class SyncService {
     }
 
     const results: SyncResult[] = [];
-    const replicate = async (tableName: string, load: () => Promise<any[]>, write: (batch: any[]) => Promise<void>) => {
+    const replicate = async (tableName: string, loadPage: (offset: number, limit: number) => Promise<any[]>, write: (batch: any[]) => Promise<void>) => {
       const started = Date.now();
       let rowsSynced = 0;
       const errors: string[] = [];
       try {
-        const rows = await load();
-        for (let offset = 0; offset < rows.length; offset += 500) {
-          const batch = rows.slice(offset, offset + 500);
+        const pageSize = 500;
+        let offset = 0;
+        while (true) {
+          const batch = await loadPage(offset, pageSize);
+          if (!batch.length) break;
           await write(batch);
           rowsSynced += batch.length;
+          if (batch.length < pageSize) break;
+          offset += batch.length;
         }
         const sequenceName = ({ bible_books: 'bible_books', bible_verses: 'bible_verses', hymns: 'hymns', devotionals: 'devotionals' } as Record<string, string>)[tableName];
         if (sequenceName) {
@@ -191,7 +200,7 @@ export class SyncService {
     };
 
     await replicate('bible_books',
-      () => source.select().from(schema.bibleBooks).limit(100),
+      (offset, limit) => source.select().from(schema.bibleBooks).orderBy(asc(schema.bibleBooks.id)).limit(limit).offset(offset),
       (batch) => target.insert(schema.bibleBooks).values(batch).onConflictDoUpdate({
         target: schema.bibleBooks.id,
         set: {
@@ -201,7 +210,7 @@ export class SyncService {
         },
       }));
     await replicate('bible_verses',
-      () => source.select().from(schema.bibleVerses).limit(50000),
+      (offset, limit) => source.select().from(schema.bibleVerses).orderBy(asc(schema.bibleVerses.id)).limit(limit).offset(offset),
       (batch) => target.insert(schema.bibleVerses).values(batch).onConflictDoUpdate({
         target: schema.bibleVerses.id,
         set: {
@@ -210,7 +219,7 @@ export class SyncService {
         },
       }));
     await replicate('hymns',
-      () => source.select().from(schema.hymns).limit(10000),
+      (offset, limit) => source.select().from(schema.hymns).orderBy(asc(schema.hymns.id)).limit(limit).offset(offset),
       (batch) => target.insert(schema.hymns).values(batch).onConflictDoUpdate({
         target: schema.hymns.id,
         set: {
@@ -222,7 +231,7 @@ export class SyncService {
         },
       }));
     await replicate('devotionals',
-      () => source.select().from(schema.devotionals).limit(5000),
+      (offset, limit) => source.select().from(schema.devotionals).orderBy(asc(schema.devotionals.id)).limit(limit).offset(offset),
       (batch) => target.insert(schema.devotionals).values(batch).onConflictDoUpdate({
         target: schema.devotionals.id,
         set: {
