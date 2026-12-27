@@ -23,13 +23,15 @@ export interface SendPushOptions {
 
 export interface ReadingLogItemDto {
   contentId: string;
-  contentType?: 'bible_chapter' | 'devotional' | 'reading_assignment';
+  contentType?: 'bible_chapter' | 'devotional' | 'hymn' | 'reading_assignment';
   bookNumber?: number;
   chapter?: number;
   timeSpent?: number;
+  versesRead?: number;
   scrollDepth?: number;
   completedAt: string;
   clientLogId: string;
+  sessionId?: string;
   groupId?: number;
 }
 
