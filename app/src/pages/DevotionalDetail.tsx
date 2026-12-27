@@ -15,6 +15,7 @@ import {
 import { format } from 'date-fns';
 import { useState } from 'react';
 import useDevotionalRealtime from '@/hooks/useDevotionalRealtime';
+import { useContentActivityTracker } from '@/hooks/useContentActivityTracker';
 
 export default function DevotionalDetail() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +28,7 @@ export default function DevotionalDetail() {
     trpc.devotional.byId.useQuery({
       id: parseInt(id ?? '1'),
     });
+  useContentActivityTracker({ contentId: devotional ? `devotional:${devotional.id}` : "", contentType: "devotional", enabled: Boolean(devotional) });
 
   const handleShare = () => {
     if (!devotional) return;

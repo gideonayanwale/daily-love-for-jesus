@@ -33,8 +33,15 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1797770400000,
+      "when": 1798366200000,
       "tag": "0006_community_chat_e2ee_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798366300000,
+      "tag": "0007_reading_activity_verses",
       "breakpoints": true
     }
   ]

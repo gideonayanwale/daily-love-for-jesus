@@ -23,13 +23,15 @@ export interface SendPushOptions {
 
 export interface ReadingLogItemDto {
   contentId: string;
-  contentType?: 'bible_chapter' | 'devotional' | 'reading_assignment';
+  contentType?: 'bible_chapter' | 'devotional' | 'hymn' | 'reading_assignment';
   bookNumber?: number;
   chapter?: number;
   timeSpent?: number;
+  versesRead?: number;
   scrollDepth?: number;
   completedAt: string;
   clientLogId: string;
+  sessionId?: string;
   groupId?: number;
 }
 
@@ -60,6 +62,7 @@ export class CommunityService {
       recipientIds = members.map((m: any) => m.userId);
     }
 
+    recipientIds = [...new Set(recipientIds)];
     if (recipientIds.length === 0) {
       return { sent: 0, recipientCount: 0 };
     }
@@ -76,25 +79,56 @@ export class CommunityService {
       isRead: false,
     }));
 
+    let notificationsStored = false;
     try {
-      await db.insert(schema.notifications).values(rows);
+      for (let offset = 0; offset < rows.length; offset += 500) {
+        await db.insert(schema.notifications).values(rows.slice(offset, offset + 500));
+      }
+      notificationsStored = true;
     } catch (err: any) {
       this.logger.error(`Failed to record in-app notifications: ${err.message}`);
+    }
+
+    const supabaseUrl = (this.configService.get<string>('SUPABASE_URL') || process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+    const serviceRoleKey = this.configService.get<string>('SUPABASE_SERVICE_ROLE_KEY') || process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (notificationsStored && supabaseUrl && serviceRoleKey) {
+      for (let offset = 0; offset < recipientIds.length; offset += 100) {
+        const messages = recipientIds.slice(offset, offset + 100).map((userId) => ({
+          topic: `user-notifications:${userId}`,
+          event: 'notification_created',
+          payload: { category: options.category ?? 'announcement' },
+        }));
+        try {
+          const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+            },
+            body: JSON.stringify({ messages }),
+          });
+          if (!response.ok) this.logger.warn(`Realtime notification broadcast failed: ${response.status}`);
+        } catch (error: any) {
+          this.logger.warn(`Realtime notification broadcast error: ${error.message}`);
+        }
+      }
     }
 
     // 2. Fetch tokens
     const tokens = await db
       .select({ token: schema.pushTokens.token, platform: schema.pushTokens.platform })
       .from(schema.pushTokens)
-      .where(inArray(schema.pushTokens.userId, recipientIds));
+      .where(and(inArray(schema.pushTokens.userId, recipientIds), eq(schema.pushTokens.platform, 'expo')));
 
     if (tokens.length === 0) {
       return { sent: 0, recipientCount: recipientIds.length };
     }
 
     // 3. Dispatch to Expo
-    const messages = tokens.map((t: any) => ({
-      to: t.token,
+    const uniqueTokens = [...new Set(tokens.map((token: { token: string }) => token.token))];
+    const messages = uniqueTokens.map((token) => ({
+      to: token,
       sound: 'default',
       title: options.title,
       body: options.body,
@@ -102,22 +136,41 @@ export class CommunityService {
       badge: 1,
     }));
 
-    try {
-      const response = await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Accept-Encoding': 'gzip, deflate',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(messages),
-      });
-      const result = await response.json();
-      return { sent: messages.length, recipientCount: recipientIds.length, result };
-    } catch (err: any) {
-      this.logger.warn(`Expo push dispatch warning: ${err.message}`);
-      return { sent: 0, recipientCount: recipientIds.length, error: String(err) };
+    // Expo accepts at most 100 messages per request. Report partial success
+    // without hiding tickets already accepted when a later batch fails.
+    const tickets: unknown[] = [];
+    const errors: string[] = [];
+    let sent = 0;
+    for (let offset = 0; offset < messages.length; offset += 100) {
+      try {
+        const response = await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Accept-Encoding': 'gzip, deflate',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(messages.slice(offset, offset + 100)),
+        });
+        if (!response.ok) throw new Error(`Expo HTTP ${response.status}`);
+        const result = await response.json() as { data?: unknown[] };
+        const batchTickets = Array.isArray(result.data) ? result.data : [];
+        tickets.push(...batchTickets);
+        sent += batchTickets.filter((ticket) =>
+          typeof ticket === 'object' && ticket !== null && 'status' in ticket && ticket.status === 'ok'
+        ).length;
+      } catch (err: any) {
+        errors.push(err instanceof Error ? err.message : String(err));
+        this.logger.warn(`Expo push batch failed: ${err.message}`);
+      }
     }
+    return {
+      sent,
+      recipientCount: recipientIds.length,
+      attempted: messages.length,
+      tickets,
+      ...(errors.length ? { errors } : {}),
+    };
   }
 
   // ─── Helpers: Role checks ──────────────────────────────────────────────────
