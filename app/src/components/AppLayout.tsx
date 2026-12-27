@@ -22,6 +22,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { canSeeAdminNavigation } from './adminRouteAccess';
 import ExplorePanel from './ExplorePanel';
 import AnalyticsConsentBanner from './AnalyticsConsentBanner';
+import EmbeddedExternalBibleReader from './EmbeddedExternalBibleReader';
 import { trpc } from '@/providers/trpc';
 
 const navItems = [
@@ -239,6 +240,8 @@ export default function AppLayout() {
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 pb-24 md:pb-12">
         <Outlet />
       </main>
+
+      <EmbeddedExternalBibleReader />
 
       {/* Mobile Bottom Navigation Bar (md:hidden) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 overflow-x-auto bg-white/95 dark:bg-[#0c0c0f]/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 z-40 safe-area-bottom">
