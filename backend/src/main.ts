@@ -61,8 +61,18 @@ export async function createApp(): Promise<{ app: NestExpressApplication; expres
     'ionic://localhost',
   ];
 
+  // These are the two public Vercel app domains currently attached to this
+  // repository's production projects. Keep this list exact: do not allow an
+  // arbitrary *.vercel.app origin in production.
+  const knownProductionOrigins = [
+    'https://daily-love-for-jesus-beryl.vercel.app',
+    'https://daily-love-for-jesus.vercel.app',
+    'https://daily-love-for-jesus-c9oyu.vercel.app',
+  ];
+
   const allowedOrigins = new Set<string>([
     ...configuredOrigins,
+    ...knownProductionOrigins,
     ...(!isProduction ? defaultLocalOrigins : []),
   ]);
 
@@ -88,7 +98,9 @@ export async function createApp(): Promise<{ app: NestExpressApplication; expres
         return;
       }
 
-      callback(new Error(`CORS: origin '${origin}' is not allowed`), false);
+      // Do not turn a browser-origin mismatch into an HTTP 500. The
+      // browser will still reject the response because no CORS headers are set.
+      callback(null, false);
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
