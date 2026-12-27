@@ -180,9 +180,9 @@ export default function SuperAdminDashboard() {
         </section>
       ) : (
         <>
-          <section className="space-y-3" aria-labelledby="people-heading">
+          <section className="space-y-3" aria-label="People and participation">
             <SectionHeading eyebrow="People & participation" title="Your community at a glance" description="Account and community totals across the platform." />
-            <div id="people-heading" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
               <MetricCard label="Registered users" value={metrics?.users ?? 0} icon={Users} tone="blue" />
               <MetricCard label="Elevated admins" value={metrics?.elevatedAdmins ?? 0} icon={ShieldCheck} tone="violet" />
               <MetricCard label="Communities" value={metrics?.communities ?? 0} icon={Building2} tone="amber" />
@@ -192,9 +192,9 @@ export default function SuperAdminDashboard() {
             </div>
           </section>
 
-          <section className="space-y-3" aria-labelledby="content-heading">
+          <section className="space-y-3" aria-label="Content and engagement">
             <SectionHeading eyebrow="Library & engagement" title="Content across the platform" description="Published resources and activity records available to your users." />
-            <div id="content-heading" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
               <MetricCard label="Reading records" value={metrics?.readingLogs ?? 0} icon={BookOpenCheck} tone="green" />
               <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? 0} icon={BookOpen} tone="blue" />
               <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? 0} icon={BookOpen} tone="blue" />
@@ -233,7 +233,7 @@ export default function SuperAdminDashboard() {
               ) : userActivity.error ? (
                 <div role="alert" className="mt-5 rounded-xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">
                   <p>{userActivity.error.message}</p>
-                  <Button className="mt-3 min-h-10" size="sm" variant="outline" onClick={() => void userActivity.refetch()}>Retry activity</Button>
+                  <Button className="mt-3 min-h-11" size="sm" variant="outline" onClick={() => void userActivity.refetch()}>Retry activity</Button>
                 </div>
               ) : (userActivity.data?.items.length ?? 0) === 0 ? (
                 <div className="mt-5 rounded-xl border border-dashed border-zinc-200 px-4 py-10 text-center dark:border-zinc-800">
