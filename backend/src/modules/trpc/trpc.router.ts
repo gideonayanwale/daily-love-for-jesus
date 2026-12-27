@@ -515,36 +515,7 @@ export function buildAppRouter(
               { count: 'exact' },
             );
             if (search) {
-              const safeSearch = search.replace(/[\\%_(),"]/g, '\\\\          const accountDb = databaseService.getAccountDb();
-          const contentDb = databaseService.getContentDb();
-          const limit = input?.limit ?? 25;
-          const offset = input?.offset ?? 0;
-          const search = input?.search?.trim();
-          const filter = search
-            ? or(ilike(schema.users.name, `%${search}%`), ilike(schema.users.email, `%${search}%`))
-            : undefined;
-          const [users, countRows] = await Promise.all([
-            filter
-              ? accountDb.select({
-                  id: schema.users.id,
-                  name: schema.users.name,
-                  email: schema.users.email,
-                  role: schema.users.role,
-                  createdAt: schema.users.createdAt,
-                  lastSignInAt: schema.users.lastSignInAt,
-                }).from(schema.users).where(filter).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset)
-              : accountDb.select({
-                  id: schema.users.id,
-                  name: schema.users.name,
-                  email: schema.users.email,
-                  role: schema.users.role,
-                  createdAt: schema.users.createdAt,
-                  lastSignInAt: schema.users.lastSignInAt,
-                }).from(schema.users).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset),
-            filter
-              ? accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users).where(filter)
-              : accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users),
-          ]);');
+              const safeSearch = search.replace(/[\\%_(),"]/g, (character: string) => '\\\\' + character);
               query = query.or(`name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%`);
             }
             const { data, error, count } = await query
