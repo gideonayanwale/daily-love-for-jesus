@@ -346,6 +346,8 @@ export function buildAppRouter(
           completedAt: z.string().datetime(),
           clientLogId: z.string().trim().min(8).max(100),
           sessionId: z.string().uuid().optional(),
+        }).refine((input) => input.startVerse === undefined || input.endVerse === undefined || input.endVerse >= input.startVerse, {
+          message: 'The ending verse must not be before the starting verse.',
         }))
         .mutation(async ({ ctx, input }) => {
           const db = databaseService.getContentDb();
