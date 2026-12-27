@@ -1463,19 +1463,42 @@ export class CommunityService {
     }
 
     // The account directory and platform roles are authoritative in Supabase.
-    const db = this.dbService.getAccountDb();
-    return db
-      .select({
-        id: schema.users.id,
-        name: schema.users.name,
-        email: schema.users.email,
-        avatar: schema.users.avatar,
-        role: schema.users.role,
-        createdAt: schema.users.createdAt,
-        lastSignInAt: schema.users.lastSignInAt,
-      })
-      .from(schema.users)
-      .orderBy(asc(schema.users.name));
+    try {
+      const db = this.dbService.getAccountDb();
+      return await db
+        .select({
+          id: schema.users.id,
+          name: schema.users.name,
+          email: schema.users.email,
+          avatar: schema.users.avatar,
+          role: schema.users.role,
+          createdAt: schema.users.createdAt,
+          lastSignInAt: schema.users.lastSignInAt,
+        })
+        .from(schema.users)
+        .orderBy(asc(schema.users.name));
+    } catch (databaseError) {
+      this.logger.warn(
+        `Direct Supabase directory query failed; retrying through Supabase REST: ${databaseError instanceof Error ? databaseError.message : 'unknown database error'}`,
+      );
+      const { data, error } = await this.dbService.getAccountRestClient()
+        .from('users')
+        .select('id,name,email,avatar,role,created_at,last_sign_in_at')
+        .order('name', { ascending: true });
+      if (error) {
+        this.logger.error(`Supabase REST directory query failed: ${error.message}`);
+        throw new ServiceUnavailableException('The account directory is temporarily unavailable.');
+      }
+      return (data ?? []).map((user: any) => ({
+        id: user.id,
+        name: user.name ?? null,
+        email: user.email ?? null,
+        avatar: user.avatar ?? null,
+        role: user.role ?? 'user',
+        createdAt: user.created_at,
+        lastSignInAt: user.last_sign_in_at,
+      }));
+    }
   }
 
   // ─── Custom Fellowships / Communities ──────────────────────────────────────
