@@ -26,9 +26,12 @@ export function useReadingTracker({
   const hasTriggeredRef = useRef<boolean>(false);
   // Use a ref for scroll depth inside callbacks to avoid re-creating them on every scroll frame
   const scrollDepthRef = useRef<number>(0);
+  const shortChapterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Reset timer and state when book or chapter changes
   useEffect(() => {
+    if (shortChapterTimerRef.current) clearTimeout(shortChapterTimerRef.current);
+    shortChapterTimerRef.current = null;
     startTimeRef.current = Date.now();
     hasTriggeredRef.current = false;
     scrollDepthRef.current = 0;
@@ -44,6 +47,10 @@ export function useReadingTracker({
         hasTriggeredRef.current = true;
       }
     });
+    return () => {
+      if (shortChapterTimerRef.current) clearTimeout(shortChapterTimerRef.current);
+      shortChapterTimerRef.current = null;
+    };
   }, [contentId]);
 
   /**
@@ -52,6 +59,8 @@ export function useReadingTracker({
   const markAsRead = useCallback(async () => {
     if (hasTriggeredRef.current) return;
     hasTriggeredRef.current = true;
+    if (shortChapterTimerRef.current) clearTimeout(shortChapterTimerRef.current);
+    shortChapterTimerRef.current = null;
     setIsCompleted(true);
 
     const timeSpentSeconds = Math.round((Date.now() - startTimeRef.current) / 1000);
@@ -90,8 +99,22 @@ export function useReadingTracker({
       const totalHeight = contentSize.height - layoutMeasurement.height;
 
       if (totalHeight <= 0) {
-        // Short chapter — full content fits in viewport, auto-mark after 2s if needed
+        // Short chapter — full content fits in the viewport. Give the reader
+        // two seconds to view it, then record completion if they do not scroll.
+        if (!hasTriggeredRef.current && !shortChapterTimerRef.current) {
+          shortChapterTimerRef.current = setTimeout(() => {
+            shortChapterTimerRef.current = null;
+            if (hasTriggeredRef.current) return;
+            scrollDepthRef.current = 100;
+            setScrollDepth(100);
+            void markAsRead();
+          }, 2000);
+        }
         return;
+      }
+      if (shortChapterTimerRef.current) {
+        clearTimeout(shortChapterTimerRef.current);
+        shortChapterTimerRef.current = null;
       }
 
       const currentScrollRatio = (contentOffset.y + layoutMeasurement.height) / contentSize.height;
