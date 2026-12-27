@@ -11,6 +11,9 @@ function createService(options: {
   accountEmail?: string;
   adminUserId?: string;
   adminEmail?: string;
+  accountDbUnavailable?: boolean;
+  restProfile?: { role?: string; email?: string | null } | null;
+  restUsers?: Array<{ id: string; name?: string | null; email?: string | null; role?: string }>;
 } = {}) {
   const groupRows = options.groupMembership ?? [];
   const accountRows = options.accountRole || options.accountEmail
@@ -32,11 +35,30 @@ function createService(options: {
     select: () => query(groupRows),
   };
   const accountDb = {
-    select: () => query(accountRows),
+    select: () => {
+      if (options.accountDbUnavailable) throw new Error('direct database unavailable');
+      return query(accountRows);
+    },
   };
   const databaseService = {
     getDb: () => db,
     getAccountDb: () => accountDb,
+    getAccountRestClient: () => ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: options.restProfile ?? null, error: null }) }),
+          order: async () => ({
+            data: (options.restUsers ?? []).map((user) => ({
+              ...user,
+              avatar: null,
+              created_at: '2026-12-01T00:00:00.000Z',
+              last_sign_in_at: '2026-12-02T00:00:00.000Z',
+            })),
+            error: null,
+          }),
+        }),
+      }),
+    }),
   } as unknown as DatabaseService;
   const configService = {
     get: (key: string) => key === 'security.adminUserId'
@@ -66,6 +88,38 @@ test('a matching Super Admin UUID with a different profile email is denied', asy
 test('legacy admin profile values never grant platform authority', async () => {
   const service = createService({ accountRole: 'admin' });
   assert.equal(await service.getUserRole('legacy-admin'), 'user');
+});
+
+test('configured Super Admin identity survives a direct account database outage', async () => {
+  const service = createService({
+    accountDbUnavailable: true,
+    restProfile: { role: 'user', email: 'owner@example.test' },
+    adminUserId: 'verified-super-admin',
+    adminEmail: 'owner@example.test',
+  });
+  assert.equal(await service.getUserRole('verified-super-admin'), 'superadmin');
+});
+
+test('elevated administrator role is read from Supabase REST when PostgreSQL is unavailable', async () => {
+  const service = createService({
+    accountDbUnavailable: true,
+    restProfile: { role: 'elevated_admin', email: 'admin@example.test' },
+  });
+  assert.equal(await service.getUserRole('elevated-admin-id'), 'elevated_admin');
+});
+
+test('Super Admin directory falls back to Supabase REST when direct PostgreSQL reads fail', async () => {
+  const service = createService({
+    accountDbUnavailable: true,
+    restProfile: { role: 'user', email: 'owner@example.test' },
+    restUsers: [{ id: 'member-id', name: 'Member', email: 'member@example.test', role: 'user' }],
+    adminUserId: 'verified-super-admin',
+    adminEmail: 'owner@example.test',
+  });
+  const users = await service.getAllUsersAndAdmins('verified-super-admin');
+  assert.equal(users.length, 1);
+  assert.equal(users[0].id, 'member-id');
+  assert.equal(users[0].role, 'user');
 });
 
 test('Elevated Admin cannot impersonate a teacher in an unassigned group', async () => {

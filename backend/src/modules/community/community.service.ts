@@ -4,6 +4,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { ConfigService } from '@nestjs/config';
@@ -1331,15 +1332,33 @@ export class CommunityService {
 
   // ─── User Roles & Admin Hierarchy ──────────────────────────────────────────
   async getUserRole(userId: string): Promise<string> {
-    const db = this.dbService.getAccountDb();
-    const user = await db
-      .select({ role: schema.users.role, email: schema.users.email })
-      .from(schema.users)
-      .where(eq(schema.users.id, userId))
-      .limit(1);
+    let user: { role?: string | null; email?: string | null } | undefined;
+    try {
+      const db = this.dbService.getAccountDb();
+      const rows = await db
+        .select({ role: schema.users.role, email: schema.users.email })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .limit(1);
+      user = rows[0];
+    } catch (databaseError) {
+      this.logger.warn(
+        `Direct Supabase account lookup failed; retrying role read through Supabase REST: ${databaseError instanceof Error ? databaseError.message : 'unknown database error'}`,
+      );
+      const { data, error } = await this.dbService.getAccountRestClient()
+        .from('users')
+        .select('role,email')
+        .eq('id', userId)
+        .maybeSingle();
+      if (error) {
+        this.logger.error(`Supabase REST role lookup failed: ${error.message}`);
+        throw new ServiceUnavailableException('The account role could not be verified.');
+      }
+      user = data ?? undefined;
+    }
 
     const configuredSuperAdmin = isConfiguredSuperAdmin(
-      { id: userId, email: user[0]?.email },
+      { id: userId, email: user?.email },
       {
         userId: this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
         email: this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
@@ -1347,7 +1366,7 @@ export class CommunityService {
     );
     if (configuredSuperAdmin) return 'superadmin';
 
-    const storedRole = user[0]?.role || 'user';
+    const storedRole = user?.role || 'user';
     return storedRole === 'admin' || storedRole === 'superadmin' ? 'user' : storedRole;
   }
 
@@ -1444,19 +1463,42 @@ export class CommunityService {
     }
 
     // The account directory and platform roles are authoritative in Supabase.
-    const db = this.dbService.getAccountDb();
-    return db
-      .select({
-        id: schema.users.id,
-        name: schema.users.name,
-        email: schema.users.email,
-        avatar: schema.users.avatar,
-        role: schema.users.role,
-        createdAt: schema.users.createdAt,
-        lastSignInAt: schema.users.lastSignInAt,
-      })
-      .from(schema.users)
-      .orderBy(asc(schema.users.name));
+    try {
+      const db = this.dbService.getAccountDb();
+      return await db
+        .select({
+          id: schema.users.id,
+          name: schema.users.name,
+          email: schema.users.email,
+          avatar: schema.users.avatar,
+          role: schema.users.role,
+          createdAt: schema.users.createdAt,
+          lastSignInAt: schema.users.lastSignInAt,
+        })
+        .from(schema.users)
+        .orderBy(asc(schema.users.name));
+    } catch (databaseError) {
+      this.logger.warn(
+        `Direct Supabase directory query failed; retrying through Supabase REST: ${databaseError instanceof Error ? databaseError.message : 'unknown database error'}`,
+      );
+      const { data, error } = await this.dbService.getAccountRestClient()
+        .from('users')
+        .select('id,name,email,avatar,role,created_at,last_sign_in_at')
+        .order('name', { ascending: true });
+      if (error) {
+        this.logger.error(`Supabase REST directory query failed: ${error.message}`);
+        throw new ServiceUnavailableException('The account directory is temporarily unavailable.');
+      }
+      return (data ?? []).map((user: any) => ({
+        id: user.id,
+        name: user.name ?? null,
+        email: user.email ?? null,
+        avatar: user.avatar ?? null,
+        role: user.role ?? 'user',
+        createdAt: user.created_at,
+        lastSignInAt: user.last_sign_in_at,
+      }));
+    }
   }
 
   // ─── Custom Fellowships / Communities ──────────────────────────────────────

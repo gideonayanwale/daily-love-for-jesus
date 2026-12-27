@@ -464,7 +464,6 @@ export function buildAppRouter(
           search: z.string().trim().max(160).optional(),
         }).optional())
         .query(async ({ input }) => {
-          const accountDb = databaseService.getAccountDb();
           const contentDb = databaseService.getContentDb();
           const limit = input?.limit ?? 25;
           const offset = input?.offset ?? 0;
@@ -472,28 +471,73 @@ export function buildAppRouter(
           const filter = search
             ? or(ilike(schema.users.name, `%${search}%`), ilike(schema.users.email, `%${search}%`))
             : undefined;
-          const [users, countRows] = await Promise.all([
-            filter
-              ? accountDb.select({
-                  id: schema.users.id,
-                  name: schema.users.name,
-                  email: schema.users.email,
-                  role: schema.users.role,
-                  createdAt: schema.users.createdAt,
-                  lastSignInAt: schema.users.lastSignInAt,
-                }).from(schema.users).where(filter).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset)
-              : accountDb.select({
-                  id: schema.users.id,
-                  name: schema.users.name,
-                  email: schema.users.email,
-                  role: schema.users.role,
-                  createdAt: schema.users.createdAt,
-                  lastSignInAt: schema.users.lastSignInAt,
-                }).from(schema.users).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset),
-            filter
-              ? accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users).where(filter)
-              : accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users),
-          ]);
+          let users: Array<{
+            id: string;
+            name: string | null;
+            email: string | null;
+            role: string;
+            createdAt: Date | string | null;
+            lastSignInAt: Date | string | null;
+          }> = [];
+          let total = 0;
+          try {
+            const accountDb = databaseService.getAccountDb();
+            const [accountUsers, countRows] = await Promise.all([
+              filter
+                ? accountDb.select({
+                    id: schema.users.id,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    role: schema.users.role,
+                    createdAt: schema.users.createdAt,
+                    lastSignInAt: schema.users.lastSignInAt,
+                  }).from(schema.users).where(filter).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset)
+                : accountDb.select({
+                    id: schema.users.id,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    role: schema.users.role,
+                    createdAt: schema.users.createdAt,
+                    lastSignInAt: schema.users.lastSignInAt,
+                  }).from(schema.users).orderBy(desc(schema.users.createdAt)).limit(limit).offset(offset),
+              filter
+                ? accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users).where(filter)
+                : accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users),
+            ]);
+            users = accountUsers;
+            total = countRows[0]?.count ?? 0;
+          } catch (accountDbError) {
+            // Keep Super Admin reporting available when direct PostgreSQL
+            // connectivity is unavailable; Supabase remains the account source.
+            const rest = databaseService.getAccountRestClient();
+            let query = rest.from('users').select(
+              'id,name,email,role,created_at,last_sign_in_at',
+              { count: 'exact' },
+            );
+            if (search) {
+              const safeSearch = search.replace(/[\\%_(),"]/g, (character: string) => String.fromCharCode(92) + character);
+              query = query.or(`name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%`);
+            }
+            const { data, error, count } = await query
+              .order('created_at', { ascending: false })
+              .range(offset, offset + limit - 1);
+            if (error) {
+              throw new TRPCError({
+                code: 'INTERNAL_SERVER_ERROR',
+                message: 'The account database could not load the user activity report.',
+                cause: accountDbError,
+              });
+            }
+            users = (data ?? []).map((user: any) => ({
+              id: user.id,
+              name: user.name ?? null,
+              email: user.email ?? null,
+              role: user.role ?? 'user',
+              createdAt: user.created_at,
+              lastSignInAt: user.last_sign_in_at,
+            }));
+            total = count ?? 0;
+          }
           const userIds = users.map((user: { id: string }) => user.id);
           const activityRows = userIds.length ? await contentDb.select({
             userId: schema.readingLogs.userId,
@@ -569,13 +613,12 @@ export function buildAppRouter(
                 lastActivityAt: activity.lastActivityAt ?? null,
               };
             }),
-            total: countRows[0]?.count ?? 0,
+            total,
           };
         }),
     }),
 
     superAdminOverview: strictAdminProcedure.query(async () => {
-      const accountDb = databaseService.getAccountDb();
       const contentDb = databaseService.getContentDb();
       const countRows = async (db: any, table: any, where?: any) => {
         const query = db.select({ count: sql<number>`cast(count(*) as int)` }).from(table);
@@ -583,27 +626,57 @@ export function buildAppRouter(
         return rows[0]?.count ?? 0;
       };
 
-      const metricTasks = [
-        countRows(accountDb, schema.users),
-        countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
-        countRows(contentDb, schema.communities),
-        countRows(contentDb, schema.communities, eq(schema.communities.status, 'active')),
-        countRows(contentDb, schema.groups),
-        countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
-        countRows(contentDb, schema.readingLogs),
-        countRows(contentDb, schema.bibleTranslations),
-        countRows(contentDb, schema.bibleVerses),
-        countRows(contentDb, schema.hymns),
-        countRows(contentDb, schema.devotionals),
-        countRows(contentDb, schema.chatMessages),
-        countRows(contentDb, schema.notifications),
-        countRows(contentDb, schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
-      ];
+      const accountCounts = async () => {
+        try {
+          const accountDb = databaseService.getAccountDb();
+          const [users, elevatedAdmins] = await Promise.all([
+            countRows(accountDb, schema.users),
+            countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
+          ]);
+          return { users, elevatedAdmins };
+        } catch (accountDbError) {
+          const rest = databaseService.getAccountRestClient();
+          const [userCount, elevatedAdminCount] = await Promise.all([
+            rest.from('users').select('id', { count: 'exact', head: true }),
+            rest.from('users').select('id', { count: 'exact', head: true }).eq('role', 'elevated_admin'),
+          ]);
+          if (userCount.error || elevatedAdminCount.error) {
+            throw new TRPCError({
+              code: 'INTERNAL_SERVER_ERROR',
+              message: 'The account database could not load Super Admin metrics.',
+              cause: accountDbError,
+            });
+          }
+          return {
+            users: userCount.count ?? 0,
+            elevatedAdmins: elevatedAdminCount.count ?? 0,
+          };
+        }
+      };
+
+      const [accountMetrics, contentMetrics] = await Promise.all([
+        accountCounts(),
+        Promise.all([
+          countRows(contentDb, schema.communities),
+          countRows(contentDb, schema.communities, eq(schema.communities.status, 'active')),
+          countRows(contentDb, schema.groups),
+          countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
+          countRows(contentDb, schema.readingLogs),
+          countRows(contentDb, schema.bibleTranslations),
+          countRows(contentDb, schema.bibleVerses),
+          countRows(contentDb, schema.hymns),
+          countRows(contentDb, schema.devotionals),
+          countRows(contentDb, schema.chatMessages),
+          countRows(contentDb, schema.notifications),
+          countRows(contentDb, schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
+        ]),
+      ]);
+      const { users, elevatedAdmins } = accountMetrics;
       const [
-        users, elevatedAdmins, communities, activeCommunities, groups, activeGroupMemberships,
+        communities, activeCommunities, groups, activeGroupMemberships,
         readingLogs, bibleTranslations, bibleVerses, hymns, devotionals, chatMessages,
         notifications, anonymousVisits,
-      ] = await Promise.all(metricTasks);
+      ] = contentMetrics;
       const [databaseHealth, recentAuditEvents] = await Promise.all([
         databaseService.checkHealth(),
         contentDb.select({
