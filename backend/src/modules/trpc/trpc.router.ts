@@ -421,6 +421,7 @@ export function buildAppRouter(
           chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
           bookName: sql<string | null>`max(${schema.bibleBooks.name})`,
           translation: sql<string | null>`max(${schema.readingLogs.translation})`,
+          versionName: sql<string | null>`max(${schema.bibleTranslations.fullName})`,
           startVerse: sql<number | null>`min(${schema.readingLogs.startVerse})`,
           endVerse: sql<number | null>`max(${schema.readingLogs.endVerse})`,
           timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
@@ -429,6 +430,7 @@ export function buildAppRouter(
           completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
         }).from(schema.readingLogs)
           .leftJoin(schema.bibleBooks, eq(schema.bibleBooks.bookNumber, schema.readingLogs.bookNumber))
+          .leftJoin(schema.bibleTranslations, eq(schema.bibleTranslations.code, schema.readingLogs.translation))
           .where(eq(schema.readingLogs.userId, ctx.user.id))
           .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
           .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
