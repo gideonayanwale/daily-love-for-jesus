@@ -385,7 +385,7 @@ export default function Dashboard() {
                     </p>
                     <p className="mt-0.5 text-zinc-500">
                       {item.contentType === 'bible_chapter'
-                        ? [item.translation || 'Version not recorded', item.startVerse && item.endVerse ? `Verses ${item.startVerse}–${item.endVerse}` : item.versesRead ? `${item.versesRead} verses viewed` : 'Verse range not recorded'].join(' · ')
+                        ? [item.versionName || item.translation || 'Version not recorded', item.startVerse && item.endVerse ? `Verses ${item.startVerse}–${item.endVerse}` : item.versesRead ? `${item.versesRead} verses viewed` : 'Verse range not recorded'].join(' · ')
                         : item.versesRead ? `${item.versesRead} verses` : `${item.scrollDepth ?? 0}% read`}
                     </p>
                   </div>
