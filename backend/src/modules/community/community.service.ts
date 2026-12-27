@@ -502,6 +502,9 @@ export class CommunityService {
       if (Number.isNaN(completedAt.getTime()) || completedAt.getTime() > Date.now() + 5 * 60 * 1000) {
         throw new BadRequestException('Reading log completion time is invalid.');
       }
+      if (log.startVerse !== undefined && log.endVerse !== undefined && log.endVerse < log.startVerse) {
+        throw new BadRequestException('A reading record has an invalid verse range.');
+      }
       if (log.groupId !== undefined && log.groupId !== null) {
         const membership = await db
           .select({ id: schema.groupMembers.id })
