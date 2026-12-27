@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,8 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Image,
+  Linking,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NavBar } from '../components/NavBar';
@@ -17,7 +19,10 @@ import {
   MobileAnnouncement,
   MobileStudent,
 } from '../lib/api-client';
-import { encryptMessage, decryptMessage, isEncryptedMessage } from '../lib/e2ee';
+
+import * as DocumentPicker from 'expo-document-picker';
+import { Audio } from 'expo-av';
+import { getSecureChannelKey, encryptSecureText, listSecureChatMessages, postSecureChatMessage, uploadSecureChatMedia, downloadSecureChatMedia, listSecureChatDevices, revokeSecureChatDevice, getCurrentSecureDeviceId, reEncryptQueuedSecureChatMessage, decryptSecureChatArchiveMessages } from '../lib/communityEncryption';
 import {
   getMobileLocalChatMessages,
   saveMobileLocalChatMessages,
@@ -50,6 +55,13 @@ export function CommunityScreen() {
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatChannel, setChatChannel] = useState<'general' | 'leadership' | 'group'>('group');
   const [chatInputText, setChatInputText] = useState('');
+  const [chatAttachment, setChatAttachment] = useState<{ uri: string; name: string; mimeType: string; size: number } | null>(null);
+  const [isVoiceRecording, setIsVoiceRecording] = useState(false);
+  const [decryptedMedia, setDecryptedMedia] = useState<Record<string, { uri: string; name: string; mimeType: string }>>({});
+  const [secureDevices, setSecureDevices] = useState<Array<{deviceId:string;createdAt:string;revokedAt:string|null}>>([]);
+  const [currentSecureDeviceId, setCurrentSecureDeviceId] = useState('');
+  const [showSecureDeviceManager, setShowSecureDeviceManager] = useState(false);
+  const recordingRef = useRef<Audio.Recording | null>(null);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [isRestoringCloudArchive, setIsRestoringCloudArchive] = useState(false);
 
@@ -83,24 +95,27 @@ export function CommunityScreen() {
     try {
       // Sync any offline queued messages first
       await syncMobileOfflineMessages(async (payload) => {
-        return mobileCommunityApi.sendChatMessage(payload);
+        if (payload.channelType !== 'group' || !payload.isEncrypted || !payload.groupId) {
+          return mobileCommunityApi.sendChatMessage(payload);
+        }
+        try {
+          return await postSecureChatMessage(payload.groupId, payload.content, payload.mediaUrl);
+        } catch (error) {
+          const staleEpoch = error instanceof Error && /channel key|key rotation|refresh the channel/i.test(error.message);
+          if (!staleEpoch) throw error;
+          const refreshed = await reEncryptQueuedSecureChatMessage(payload);
+          return postSecureChatMessage(payload.groupId, refreshed.content, refreshed.mediaUrl);
+        }
       });
 
-      const msgs = await mobileCommunityApi.listChatMessages(chatChannel, {
-        groupId: chatChannel === 'group' ? selectedGroup?.id : undefined,
-      });
-
-      // Decrypt any encrypted messages
-      const decrypted = await Promise.all(
-        (msgs || []).map(async (m) => {
-          if (m.isEncrypted || isEncryptedMessage(m.content)) {
-            const encKey = selectedGroup ? String(selectedGroup.id) : 'community-default-key';
-            const plain = await decryptMessage(m.content, encKey);
-            return { ...m, decryptedContent: plain };
-          }
-          return { ...m, decryptedContent: m.content };
-        })
-      );
+      let decrypted: any[];
+      if (chatChannel === 'group') {
+        if (!selectedGroup?.id) throw new Error('Select a class group before opening encrypted chat.');
+        decrypted = await listSecureChatMessages('group', selectedGroup.id);
+      } else {
+        const msgs = await mobileCommunityApi.listChatMessages(chatChannel, { groupId: undefined });
+        decrypted = (msgs || []).map((message) => ({ ...message, decryptedContent: message.content }));
+      }
 
       await saveMobileLocalChatMessages(key, decrypted as any);
       setChatMessages(decrypted);
@@ -117,66 +132,102 @@ export function CommunityScreen() {
     }
   }, [activeTab, chatChannel, selectedGroup?.id]);
 
-  const handleSendChatMessage = async () => {
-    if (!chatInputText.trim()) return;
-    setIsSendingMessage(true);
-    const key = getMobileChannelKey();
-    const shouldEncrypt = chatChannel === 'group';
-    const encKey = selectedGroup ? String(selectedGroup.id) : 'community-default-key';
-    const textToSend = chatInputText.trim();
-
+  const handleManageSecureDevices = async () => {
     try {
-      const finalContent = shouldEncrypt
-        ? await encryptMessage(textToSend, encKey)
-        : textToSend;
+      const [devices, current] = await Promise.all([listSecureChatDevices(), getCurrentSecureDeviceId()]);
+      setSecureDevices(devices); setCurrentSecureDeviceId(current); setShowSecureDeviceManager((open) => !open);
+    } catch (error) { Alert.alert('Device list unavailable', error instanceof Error ? error.message : 'Unable to load your encrypted devices.'); }
+  };
 
-      await mobileCommunityApi.sendChatMessage({
-        channelType: chatChannel,
-        groupId: chatChannel === 'group' ? selectedGroup?.id : undefined,
-        content: finalContent,
-        isEncrypted: shouldEncrypt,
-      });
-      setChatInputText('');
-      loadChatMessages();
-    } catch (err: any) {
-      // Fallback: Queue offline and save to local storage
-      try {
-        await queueMobileOfflineMessage({
-          channelType: chatChannel,
-          groupId: chatChannel === 'group' ? selectedGroup?.id : undefined,
-          content: textToSend,
-          isEncrypted: shouldEncrypt,
-        });
+  const handleRevokeSecureDevice = async (deviceId: string) => {
+    if (deviceId === currentSecureDeviceId) { Alert.alert('Current device', 'You cannot revoke the device currently in use. Use another signed-in device to revoke it.'); return; }
+    try {
+      await revokeSecureChatDevice(deviceId);
+      setSecureDevices((items) => items.map((item) => item.deviceId === deviceId ? { ...item, revokedAt: new Date().toISOString() } : item));
+      Alert.alert('Device revoked', 'This device will no longer receive channel keys or encrypted media. The next message will rotate affected channel keys.');
+    } catch (error) { Alert.alert('Could not revoke device', error instanceof Error ? error.message : 'Try again.'); }
+  };
 
-        const offlineItem = {
-          id: Date.now(),
-          channelType: chatChannel,
-          groupId: chatChannel === 'group' ? selectedGroup?.id : undefined,
-          senderId: 'me',
-          content: textToSend,
-          decryptedContent: textToSend,
-          isEncrypted: shouldEncrypt,
-          isPinned: false,
-          isKept: false,
-          isAnnouncement: false,
-          createdAt: new Date().toISOString(),
-          senderName: 'You',
-          senderAvatar: null,
-          senderRole: isTeacher ? 'admin' : 'user',
-          isOfflineQueued: true,
-        };
+  const handlePickChatAttachment = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'audio/*', 'video/*', 'application/pdf'], copyToCacheDirectory: true, multiple: false });
+      if (result.canceled || !result.assets?.[0]) return;
+      const file = result.assets[0];
+      if ((file.size || 0) > 20 * 1024 * 1024) { Alert.alert('File too large', 'Choose a file smaller than 20 MB.'); return; }
+      setChatAttachment({ uri: file.uri, name: file.name || 'attachment', mimeType: file.mimeType || 'application/octet-stream', size: file.size || 0 });
+    } catch (error) { Alert.alert('Attachment unavailable', error instanceof Error ? error.message : 'Unable to select this file.'); }
+  };
 
-        const updated = [...chatMessages, offlineItem];
-        setChatMessages(updated);
-        await saveMobileLocalChatMessages(key, updated as any);
-        setChatInputText('');
-        Alert.alert('Offline Mode', 'Message saved locally and will send when connection is restored.');
-      } catch {
-        Alert.alert('Error', err.message || 'Could not send message');
+  const toggleVoiceRecording = async () => {
+    try {
+      if (recordingRef.current) {
+        const recorder = recordingRef.current; recordingRef.current = null;
+        await recorder.stopAndUnloadAsync();
+        const uri = recorder.getURI(); setIsVoiceRecording(false);
+        if (uri) setChatAttachment({ uri, name: `voice-note-${Date.now()}.m4a`, mimeType: 'audio/mp4', size: 0 });
+        return;
       }
-    } finally {
-      setIsSendingMessage(false);
-    }
+      const permission = await Audio.requestPermissionsAsync();
+      if (!permission.granted) throw new Error('Microphone permission is required to record a voice note.');
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
+      const recorder = new Audio.Recording();
+      await recorder.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
+      await recorder.startAsync(); recordingRef.current = recorder; setIsVoiceRecording(true);
+    } catch (error) { setIsVoiceRecording(false); Alert.alert('Voice note unavailable', error instanceof Error ? error.message : 'Unable to record.'); }
+  };
+
+  const openSecureMedia = async (mediaId: string) => {
+    try {
+      if (!selectedGroup?.id) throw new Error('Group information is missing.');
+      const media = await downloadSecureChatMedia(mediaId, selectedGroup.id);
+      setDecryptedMedia((current) => ({ ...current, [mediaId]: { uri: media.uri, name: media.fileName, mimeType: media.mimeType } }));
+      if (!media.mimeType.startsWith('image/')) await Linking.openURL(media.uri);
+    } catch (error) { Alert.alert('Attachment could not be decrypted', error instanceof Error ? error.message : 'Unable to open this attachment.'); }
+  };
+
+  const handleSendChatMessage = async () => {
+    if (!chatInputText.trim() && !chatAttachment) return;
+    setIsSendingMessage(true);
+    const storageKey = getMobileChannelKey();
+    const shouldEncrypt = chatChannel === 'group';
+    const textToSend = chatInputText.trim();
+    let finalContent: string | null = null;
+    let mediaId: string | undefined;
+    let securePrepared = !shouldEncrypt;
+    try {
+      if (shouldEncrypt) {
+        if (!selectedGroup?.id) throw new Error('Select a class group before sending an encrypted message.');
+        const channel = await getSecureChannelKey('group', String(selectedGroup.id));
+        if (chatAttachment) mediaId = await uploadSecureChatMedia(selectedGroup.id, chatAttachment.uri, chatAttachment.name, chatAttachment.mimeType, channel.key, channel.epoch);
+        finalContent = encryptSecureText(textToSend, channel.key, channel.epoch);
+        securePrepared = true;
+        await postSecureChatMessage(selectedGroup.id, finalContent, mediaId);
+      } else {
+        if (chatAttachment) throw new Error('Attachments and voice notes are available only in encrypted class groups.');
+        finalContent = textToSend;
+        await mobileCommunityApi.sendChatMessage({ channelType: chatChannel, content: finalContent, isEncrypted: false });
+      }
+      setChatInputText(''); setChatAttachment(null); setIsVoiceRecording(false); loadChatMessages();
+    } catch (err: any) {
+      if (shouldEncrypt && !securePrepared) {
+        Alert.alert('Secure messaging unavailable', err.message || 'This device could not prepare an encrypted message.');
+        return;
+      }
+      try {
+        await queueMobileOfflineMessage({ channelType: chatChannel, groupId: chatChannel === 'group' ? selectedGroup?.id : undefined, content: finalContent ?? textToSend, mediaUrl: mediaId, isEncrypted: shouldEncrypt });
+        const offlineItem = {
+          id: Date.now(), channelType: chatChannel, groupId: chatChannel === 'group' ? selectedGroup?.id : undefined,
+          senderId: 'me', content: finalContent ?? textToSend, mediaUrl: mediaId, decryptedContent: textToSend,
+          isEncrypted: shouldEncrypt, isPinned: false, isKept: false, isAnnouncement: false,
+          createdAt: new Date().toISOString(), senderName: 'You', senderAvatar: null,
+          senderRole: isTeacher ? 'admin' : 'user', isOfflineQueued: true,
+        };
+        const updated = [...chatMessages, offlineItem]; setChatMessages(updated);
+        await saveMobileLocalChatMessages(storageKey, updated as any);
+        setChatInputText(''); setChatAttachment(null);
+        Alert.alert('Offline Mode', 'Encrypted message saved locally and queued for synchronization.');
+      } catch { Alert.alert('Message not saved', 'The encrypted message could not be queued locally.'); }
+    } finally { setIsSendingMessage(false); }
   };
 
   const handleModerateChatMessage = async (
@@ -214,16 +265,13 @@ export function CommunityScreen() {
       const latest = archives[0];
       const data = await mobileCommunityApi.downloadChatArchive(latest.id);
 
-      const decrypted = await Promise.all(
-        (data.messages || []).map(async (m: any) => {
-          if (m.isEncrypted || isEncryptedMessage(m.content)) {
-            const encKey = selectedGroup ? String(selectedGroup.id) : 'community-default-key';
-            const plain = await decryptMessage(m.content, encKey);
-            return { ...m, decryptedContent: plain };
-          }
-          return { ...m, decryptedContent: m.content };
-        })
-      );
+      const archiveChannelId = selectedGroup?.id;
+      if (chatChannel === 'group' && !archiveChannelId) {
+        throw new Error('Select a class group before restoring its encrypted archive.');
+      }
+      const decrypted = chatChannel === 'group'
+        ? await decryptSecureChatArchiveMessages(data.messages || [], 'group', archiveChannelId!)
+        : (data.messages || []).map((message: any) => ({ ...message, decryptedContent: message.content }));
 
       const key = getMobileChannelKey();
       await saveMobileLocalChatMessages(key, decrypted as any);
@@ -759,6 +807,16 @@ export function CommunityScreen() {
                           <Text className="text-white text-xs mt-1">
                             {m.decryptedContent || m.content}
                           </Text>
+                          {m.mediaUrl && (
+                            <View className="mt-2">
+                              {decryptedMedia[m.mediaUrl] ? (
+                                decryptedMedia[m.mediaUrl].mimeType.startsWith('image/') ? <Image source={{ uri: decryptedMedia[m.mediaUrl].uri }} resizeMode="contain" style={{ width: 220, height: 160, borderRadius: 10 }} /> : null
+                              ) : null}
+                              <TouchableOpacity onPress={() => openSecureMedia(m.mediaUrl!)} className="px-3 py-2 rounded-lg bg-white/10 self-start">
+                                <Text className="text-amber-300 text-[11px]">{decryptedMedia[m.mediaUrl] ? `Open ${decryptedMedia[m.mediaUrl].name}` : 'Decrypt and open attachment'}</Text>
+                              </TouchableOpacity>
+                            </View>
+                          )}
 
                           {/* Message Actions */}
                           <View className="flex-row items-center justify-end gap-2 mt-2 pt-1 border-t border-white/5">
@@ -797,7 +855,32 @@ export function CommunityScreen() {
                 </View>
 
                 {/* Message Input */}
+                {chatChannel === 'group' && (
+                  <View className="mb-2">
+                    <TouchableOpacity onPress={handleManageSecureDevices} className="self-end px-2 py-1 rounded-lg bg-white/10">
+                      <Text className="text-amber-300 text-[10px]">{showSecureDeviceManager ? 'Hide devices' : 'Manage encrypted devices'}</Text>
+                    </TouchableOpacity>
+                    {showSecureDeviceManager && secureDevices.map((device) => (
+                      <View key={device.deviceId} className="flex-row items-center justify-between py-1 border-b border-white/10">
+                        <Text className="text-white/70 text-[10px]">{device.deviceId.slice(0, 8)}… {device.revokedAt ? '· Revoked' : device.deviceId === currentSecureDeviceId ? '· This device' : '· Active'}</Text>
+                        {!device.revokedAt && device.deviceId !== currentSecureDeviceId && (
+                          <TouchableOpacity onPress={() => handleRevokeSecureDevice(device.deviceId)}><Text className="text-rose-300 text-[10px]">Revoke</Text></TouchableOpacity>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                )}
                 <View className="flex-row items-center gap-2">
+                  {chatChannel === 'group' && (
+                    <>
+                      <TouchableOpacity onPress={handlePickChatAttachment} className="bg-white/10 px-3 py-2 rounded-xl">
+                        <Text className="text-amber-300 text-xs">Attach</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={toggleVoiceRecording} className={`px-3 py-2 rounded-xl ${isVoiceRecording ? 'bg-rose-600' : 'bg-white/10'}`}>
+                        <Text className="text-white text-xs">{isVoiceRecording ? 'Stop' : 'Voice'}</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
                   <TextInput
                     placeholder={
                       chatChannel === 'leadership'
@@ -811,12 +894,14 @@ export function CommunityScreen() {
                   />
                   <TouchableOpacity
                     onPress={handleSendChatMessage}
-                    disabled={isSendingMessage || !chatInputText.trim()}
+                    disabled={isSendingMessage || (!chatInputText.trim() && !chatAttachment)}
                     className="bg-amber-500 active:bg-amber-600 px-4 py-2 rounded-xl justify-center items-center"
                   >
                     <Text className="text-slate-950 font-bold text-xs">Send</Text>
                   </TouchableOpacity>
                 </View>
+                {chatAttachment && <View className="flex-row items-center justify-between mt-2"><Text className="text-amber-200 text-[10px] flex-1" numberOfLines={1}>{chatAttachment.name} · encrypted before upload</Text><TouchableOpacity onPress={() => setChatAttachment(null)}><Text className="text-rose-300 text-xs">Remove</Text></TouchableOpacity></View>}
+                {isVoiceRecording && <Text className="text-rose-300 text-[10px] mt-1">Recording voice note — press Stop when finished.</Text>}
               </View>
             )}
 

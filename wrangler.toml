@@ -17,3 +17,8 @@ not_found_handling = "single-page-application"
 [vars]
 NODE_ENV = "production"
 APP_ID = "daily-love-app"
+
+# Preview builds use non-production identifiers and explicit variables.
+[previews.vars]
+NODE_ENV = "production"
+APP_ID = "daily-love-app-preview"

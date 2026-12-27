@@ -77,7 +77,9 @@ export function saveLocalChatMessages(
       (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
     );
 
-    localStorage.setItem(`${STORAGE_PREFIX}${channelKey}`, JSON.stringify(merged));
+    // Persist ciphertext only. Decrypted message text stays in React memory.
+    const encryptedOnly = merged.map(({ decryptedContent: _plain, ...message }) => message);
+    localStorage.setItem(`${STORAGE_PREFIX}${channelKey}`, JSON.stringify(encryptedOnly));
   } catch (err) {
     console.warn('[chatStorage] Failed to persist messages:', err);
   }

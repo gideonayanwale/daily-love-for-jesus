@@ -1,3 +1,4 @@
+import { AppState } from "react-native";
 /**
  * Offline-first Reading Activity Tracker for React Native / Expo
  *
@@ -92,6 +93,28 @@ function generateClientUuid(): string {
 
 export class ReadingTrackerService {
   private static isSyncing = false;
+  private static autoSyncTimer: ReturnType<typeof setInterval> | null = null;
+  private static appStateSubscription: { remove: () => void } | null = null;
+
+  /** Retry queued reading activity while the app is active; failures remain queued. */
+  static startAutoSync(): void {
+    if (this.autoSyncTimer) return;
+    const syncWhenActive = () => {
+      if (AppState.currentState === 'active') void this.syncQueue();
+    };
+    this.appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncWhenActive();
+    });
+    this.autoSyncTimer = setInterval(syncWhenActive, 30_000);
+    syncWhenActive();
+  }
+
+  static stopAutoSync(): void {
+    if (this.autoSyncTimer) clearInterval(this.autoSyncTimer);
+    this.autoSyncTimer = null;
+    this.appStateSubscription?.remove();
+    this.appStateSubscription = null;
+  }
 
   /**
    * Retrieves the current offline queue of un-synced reading logs.
@@ -173,7 +196,7 @@ export class ReadingTrackerService {
 
     this.isSyncing = true;
     const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
-    const token = options?.authToken ?? await getMobileAuthToken();
+    const token = options?.authToken ?? (await getMobileAuthToken()) ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
     const processedIds = new Set<string>();
     let processedCount = 0;
 

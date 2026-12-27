@@ -9,7 +9,7 @@ We integrated the **Bolls Life API Engine** as our primary provider along with a
 - **No API Key Required**: Works instantly out of the box.
 - **Multilingual (50+ Languages)**: English, Spanish, French, Portuguese, German, Swahili, Russian, Chinese, Hindi, Arabic, and more.
 - **Dozens of Popular Translations**:
-  - **English**: KJV, NKJV, NIV, ESV, NLT, WEB, AMP, ASV, BBE, YLT
+  - **English**: KJV, NKJV, ESV, NLT, WEB, AMP, ASV, BBE, YLT
   - **Spanish**: Reina-Valera 1960 (RV1960), NVI, LBLA
   - **French**: Louis Segond 1910 (FRLSG), Bible du Semeur (BDS)
   - **Portuguese**: Almeida Revista e Corrigida (ARC09), NVIPT
@@ -42,7 +42,7 @@ We integrated the **Bolls Life API Engine** as our primary provider along with a
 
 ## 🔀 4. Verse Comparison Mode
 - Tap any verse in the reader and select **Compare**.
-- Opens a side-by-side comparison modal displaying that exact verse across KJV, WEB, ESV, and NIV simultaneously with 1-tap clipboard copying.
+- Opens a side-by-side comparison modal displaying that exact verse across KJV, WEB, and ESV simultaneously with 1-tap clipboard copying.
 
 ---
 
