@@ -36,6 +36,8 @@ export class SyncService {
       clientLogId: z.string().trim().min(8).max(100),
       sessionId: z.string().uuid().optional(),
       groupId: z.number().int().positive().optional(),
+    }).refine((log) => log.startVerse === undefined || log.endVerse === undefined || log.endVerse >= log.startVerse, {
+      message: 'The ending verse must not be before the starting verse.',
     });
     const parsed = z.array(logSchema).min(1).max(100).safeParse(rawLogs);
     if (!parsed.success) {
