@@ -60,6 +60,7 @@ export class CommunityService {
       recipientIds = members.map((m: any) => m.userId);
     }
 
+    recipientIds = [...new Set(recipientIds)];
     if (recipientIds.length === 0) {
       return { sent: 0, recipientCount: 0 };
     }
@@ -116,15 +117,16 @@ export class CommunityService {
     const tokens = await db
       .select({ token: schema.pushTokens.token, platform: schema.pushTokens.platform })
       .from(schema.pushTokens)
-      .where(inArray(schema.pushTokens.userId, recipientIds));
+      .where(and(inArray(schema.pushTokens.userId, recipientIds), eq(schema.pushTokens.platform, 'expo')));
 
     if (tokens.length === 0) {
       return { sent: 0, recipientCount: recipientIds.length };
     }
 
     // 3. Dispatch to Expo
-    const messages = tokens.map((t: any) => ({
-      to: t.token,
+    const uniqueTokens = [...new Set(tokens.map((token: { token: string }) => token.token))];
+    const messages = uniqueTokens.map((token) => ({
+      to: token,
       sound: 'default',
       title: options.title,
       body: options.body,
@@ -132,22 +134,41 @@ export class CommunityService {
       badge: 1,
     }));
 
-    try {
-      const response = await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Accept-Encoding': 'gzip, deflate',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(messages),
-      });
-      const result = await response.json();
-      return { sent: messages.length, recipientCount: recipientIds.length, result };
-    } catch (err: any) {
-      this.logger.warn(`Expo push dispatch warning: ${err.message}`);
-      return { sent: 0, recipientCount: recipientIds.length, error: String(err) };
+    // Expo accepts at most 100 messages per request. Report partial success
+    // without hiding tickets already accepted when a later batch fails.
+    const tickets: unknown[] = [];
+    const errors: string[] = [];
+    let sent = 0;
+    for (let offset = 0; offset < messages.length; offset += 100) {
+      try {
+        const response = await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Accept-Encoding': 'gzip, deflate',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(messages.slice(offset, offset + 100)),
+        });
+        if (!response.ok) throw new Error(`Expo HTTP ${response.status}`);
+        const result = await response.json() as { data?: unknown[] };
+        const batchTickets = Array.isArray(result.data) ? result.data : [];
+        tickets.push(...batchTickets);
+        sent += batchTickets.filter((ticket) =>
+          typeof ticket === 'object' && ticket !== null && 'status' in ticket && ticket.status === 'ok'
+        ).length;
+      } catch (err: any) {
+        errors.push(err instanceof Error ? err.message : String(err));
+        this.logger.warn(`Expo push batch failed: ${err.message}`);
+      }
     }
+    return {
+      sent,
+      recipientCount: recipientIds.length,
+      attempted: messages.length,
+      tickets,
+      ...(errors.length ? { errors } : {}),
+    };
   }
 
   // ─── Helpers: Role checks ──────────────────────────────────────────────────
