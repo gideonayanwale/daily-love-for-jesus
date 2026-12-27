@@ -515,7 +515,7 @@ export function buildAppRouter(
               { count: 'exact' },
             );
             if (search) {
-              const safeSearch = search.replace(/[\\%_(),"]/g, (character: string) => '\\\\' + character);
+              const safeSearch = search.replace(/[\\%_(),"]/g, (character: string) => String.fromCharCode(92) + character);
               query = query.or(`name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%`);
             }
             const { data, error, count } = await query
