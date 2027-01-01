@@ -1,6 +1,6 @@
 import { createRealtime } from "@neon/realtime/server";
 import { drizzleAdapter } from "@neon/realtime-drizzle";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { createRouter, publicQuery } from "./middleware";
 import { getNeonDb } from "./lib/db";
 import { realtimeChangeClock } from "@db/schema";
@@ -34,7 +34,7 @@ export const realtimeRouter = createRouter({
     const query = db
       .select({
         id: realtimeChangeClock.id,
-        version: sql<string>\`${realtimeChangeClock.version}::text\`.as("version"),
+        version: realtimeChangeClock.version,
       })
       .from(realtimeChangeClock)
       .where(eq(realtimeChangeClock.id, "all"));
