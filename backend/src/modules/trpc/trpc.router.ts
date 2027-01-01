@@ -2,7 +2,7 @@ import { initTRPC, TRPCError } from '@trpc/server';
 import { randomUUID } from 'node:crypto';
 import superjson from 'superjson';
 import { z } from 'zod';
-import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 // @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
 import { createRealtime } from '@neon/realtime/server';
 // @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
@@ -17,6 +17,8 @@ import { TelegramService } from '../telegram/telegram.service';
 import { FavoritesService } from '../favorites/favorites.service';
 import { CommunityService } from '../community/community.service';
 import * as cookie from 'cookie';
+import { buildGatheringRouter } from './gathering.router';
+import { buildReadingJourneyRouter } from './reading-journey.router';
 
 let realtimeServer: any = null;
 
@@ -32,6 +34,7 @@ function getRealtimeServer() {
   }
   return realtimeServer;
 }
+
 export interface TrpcContext {
   req: any;
   res: any;
@@ -91,6 +94,7 @@ export function buildAppRouter(
   favoritesService: FavoritesService,
   communityService: CommunityService,
   databaseService: DatabaseService,
+  publishNotificationBroadcast: (payload: { id: number; title: string; body: string; category: string; createdAt: string }) => Promise<boolean> = async () => false,
 ) {
   const getAllAccountUserIds = async () => {
     const accountDb = databaseService.getAccountDb();
@@ -193,10 +197,33 @@ export function buildAppRouter(
     return { recipientCount: deliveredIds.length, realtimeRecipients };
   };
 
+  const recordAdminAuditEvent = async (
+    actorId: string,
+    action: string,
+    resourceType: string,
+    resourceId: string | null,
+    metadata: Record<string, unknown> = {},
+  ) => {
+    try {
+      await databaseService.getContentDb().insert(schema.auditLogs).values({
+        actorId,
+        action,
+        resourceType,
+        resourceId,
+        metadata,
+        occurredAt: new Date(),
+      });
+    } catch (error) {
+      // The primary admin action has already succeeded. Audit failures are
+      // logged for operators and must not turn a successful action into a
+      // misleading client-side failure.
+      console.error('[admin-audit] Failed to record administrative event:', error);
+    }
+  };
+
   return createRouter({
     realtime: createRouter({
-      // The capability exposes only a metadata counter, never application rows.
-      // Public reading screens need the same invalidation signal before sign-in.
+      // This capability exposes only the metadata change clock, never app rows.
       changeClock: publicProcedure.query(async () => {
         const db = databaseService.getNeonDb();
         const realtime = getRealtimeServer();
@@ -292,7 +319,7 @@ export function buildAppRouter(
           resourceType: z.string().trim().max(50).optional(),
           resourceId: z.string().trim().max(100).optional(),
         }))
-        .mutation(async ({ input }) => {
+        .mutation(async ({ ctx, input }) => {
           if (input.sendToAll && input.userIds?.length) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose all users or selected users, not both.' });
           }
@@ -320,6 +347,13 @@ export function buildAppRouter(
             resourceType: input.resourceType,
             resourceId: input.resourceId,
           });
+          await recordAdminAuditEvent(
+            ctx.user.id,
+            'admin_notification_sent',
+            'notification',
+            input.resourceId ?? null,
+            { category: input.category, recipientCount: result.recipientCount, sendToAll: input.sendToAll },
+          );
           return { success: true, ...result };
         }),
       list: protectedProcedure.query(async ({ ctx }) => {
@@ -363,6 +397,64 @@ export function buildAppRouter(
           .returning({ id: schema.notifications.id });
         return { success: true, updated: updated.length };
       }),
+      summary: protectedProcedure.query(async ({ ctx }) => {
+        const db = databaseService.getAccountDb();
+        const [items, unread] = await Promise.all([
+          db.select({
+            id: schema.notifications.id,
+            title: schema.notifications.title,
+            body: schema.notifications.body,
+            category: schema.notifications.category,
+            isRead: schema.notifications.isRead,
+            createdAt: schema.notifications.createdAt,
+          }).from(schema.notifications)
+            .where(eq(schema.notifications.userId, ctx.user.id))
+            .orderBy(desc(schema.notifications.createdAt)).limit(30),
+          db.select({ count: sql<number>`cast(count(*) as int)` })
+            .from(schema.notifications)
+            .where(and(eq(schema.notifications.userId, ctx.user.id), eq(schema.notifications.isRead, false))),
+        ]);
+        return {
+          items,
+          unreadCount: Number(unread[0]?.count ?? 0),
+          canSend: ctx.isSuperAdmin === true || ctx.user.role === 'elevated_admin',
+        };
+      }),
+      markDashboardRead: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+        const db = databaseService.getAccountDb();
+        const [updated] = await db.update(schema.notifications).set({ isRead: true })
+          .where(and(eq(schema.notifications.id, input.id), eq(schema.notifications.userId, ctx.user.id)))
+          .returning({ id: schema.notifications.id });
+        if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'Notification not found.' });
+        return { success: true };
+      }),
+      sendBroadcast: adminProcedure.input(z.object({
+        title: z.string().trim().min(3).max(160),
+        body: z.string().trim().min(3).max(3000),
+        category: z.enum(['announcement', 'reminder', 'system']).default('announcement'),
+      })).mutation(async ({ ctx, input }) => {
+        const db = databaseService.getAccountDb();
+        const recipients = await db.select({ id: schema.users.id }).from(schema.users);
+        if (recipients.length === 0) return { success: false, recipientCount: 0, realtimeDelivered: false };
+        const createdAt = new Date();
+        const firstNotificationId = await db.transaction(async (tx: any) => {
+          let firstId: number | null = null;
+          for (let offset = 0; offset < recipients.length; offset += 500) {
+            const batch = recipients.slice(offset, offset + 500);
+            const inserted = await tx.insert(schema.notifications).values(batch.map((recipient: { id: string }) => ({
+              userId: recipient.id, title: input.title, body: input.body, category: input.category,
+              resourceType: 'broadcast', resourceId: ctx.user.id, isRead: false, createdAt,
+            }))).returning({ id: schema.notifications.id });
+            if (firstId === null && inserted[0]) firstId = inserted[0].id;
+          }
+          return firstId;
+        });
+        const realtimeDelivered = firstNotificationId !== null && await publishNotificationBroadcast({
+          id: firstNotificationId, title: input.title, body: input.body,
+          category: input.category, createdAt: createdAt.toISOString(),
+        });
+        return { success: true, recipientCount: recipients.length, realtimeDelivered };
+      }),
     }),
 
 
@@ -374,6 +466,7 @@ export function buildAppRouter(
           bookNumber: z.number().int().positive().optional(),
           chapter: z.number().int().positive().optional(),
           translation: z.string().trim().min(1).max(20).optional(),
+          translationCode: z.string().trim().min(1).max(20).optional(),
           startVerse: z.number().int().positive().max(1000).optional(),
           endVerse: z.number().int().positive().max(1000).optional(),
           timeSpent: z.number().int().min(1).max(86400),
@@ -392,6 +485,7 @@ export function buildAppRouter(
           if (!Number.isFinite(completedAt.getTime()) || completedAt.getTime() > now + 5 * 60_000) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid activity timestamp.' });
           }
+
           const profileNow = new Date();
           await db.insert(schema.users).values({
             id: ctx.user.id,
@@ -403,6 +497,9 @@ export function buildAppRouter(
             updatedAt: profileNow,
             lastSignInAt: ctx.user.lastSignInAt ? new Date(ctx.user.lastSignInAt) : profileNow,
           }).onConflictDoNothing({ target: schema.users.id });
+
+          const translationCode = input.translationCode ?? input.translation ?? null;
+          const translation = input.translation ?? input.translationCode ?? null;
           const inserted: Array<{ id: number }> = await databaseService.withReadingLogsDb(ctx.user.id, (readingDb: any) =>
             readingDb.insert(schema.readingLogs).values({
               userId: ctx.user.id,
@@ -411,7 +508,8 @@ export function buildAppRouter(
               contentType: input.contentType,
               bookNumber: input.bookNumber ?? null,
               chapter: input.chapter ?? null,
-              translation: input.translation ?? null,
+              translation,
+              translationCode,
               startVerse: input.startVerse ?? null,
               endVerse: input.endVerse ?? null,
               timeSpent: input.timeSpent,
@@ -430,7 +528,7 @@ export function buildAppRouter(
             readingDb.select({
               totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
               totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
-              // Each 30-second segment stores a cumulative session count; count each session maximum once.
+              // Sync segments store cumulative verse totals; take the max once per session.
               totalVersesRead: sql<number>`coalesce((select sum(session_verses) from (select max(verses_read) as session_verses from reading_logs where user_id = ${ctx.user.id} group by session_id) reading_session_totals), 0)::int`,
               bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
               devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
@@ -454,6 +552,7 @@ export function buildAppRouter(
               .groupBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`)
               .orderBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`),
           ]);
+
           const recentRows = await readingDb.select({
             sessionId: schema.readingLogs.sessionId,
             contentId: schema.readingLogs.contentId,
@@ -461,7 +560,8 @@ export function buildAppRouter(
             bookNumber: sql<number | null>`max(${schema.readingLogs.bookNumber})`,
             chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
             bookName: sql<string | null>`max(${schema.bibleBooks.name})`,
-            translation: sql<string | null>`max(${schema.readingLogs.translation})`,
+            translation: sql<string | null>`coalesce(max(${schema.readingLogs.translation}), max(${schema.readingLogs.translationCode}))`,
+            translationCode: sql<string | null>`coalesce(max(${schema.readingLogs.translationCode}), max(${schema.readingLogs.translation}))`,
             versionName: sql<string | null>`max(${schema.bibleTranslations.fullName})`,
             startVerse: sql<number | null>`min(${schema.readingLogs.startVerse})`,
             endVerse: sql<number | null>`max(${schema.readingLogs.endVerse})`,
@@ -471,7 +571,10 @@ export function buildAppRouter(
             completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
           }).from(schema.readingLogs)
             .leftJoin(schema.bibleBooks, eq(schema.bibleBooks.bookNumber, schema.readingLogs.bookNumber))
-            .leftJoin(schema.bibleTranslations, eq(schema.bibleTranslations.code, schema.readingLogs.translation))
+            .leftJoin(schema.bibleTranslations, eq(
+              schema.bibleTranslations.code,
+              sql`coalesce(${schema.readingLogs.translationCode}, ${schema.readingLogs.translation})`,
+            ))
             .where(eq(schema.readingLogs.userId, ctx.user.id))
             .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
             .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
@@ -512,6 +615,7 @@ export function buildAppRouter(
       }),
     }),
 
+
     userActivity: createRouter({
       list: strictAdminProcedure
         .input(z.object({
@@ -520,10 +624,14 @@ export function buildAppRouter(
           search: z.string().trim().max(160).optional(),
         }).optional())
         .query(async ({ input }) => {
+          const contentDb = databaseService.getContentDb();
           const limit = input?.limit ?? 25;
           const offset = input?.offset ?? 0;
           const search = input?.search?.trim();
-          let items: Array<{
+          const filter = search
+            ? or(ilike(schema.users.name, `%${search}%`), ilike(schema.users.email, `%${search}%`))
+            : undefined;
+          let users: Array<{
             id: string;
             name: string | null;
             email: string | null;
@@ -534,10 +642,7 @@ export function buildAppRouter(
           let total = 0;
           try {
             const accountDb = databaseService.getAccountDb();
-            const filter = search
-              ? or(ilike(schema.users.name, `%${search}%`), ilike(schema.users.email, `%${search}%`))
-              : undefined;
-            const [users, countRows] = await Promise.all([
+            const [accountUsers, countRows] = await Promise.all([
               filter
                 ? accountDb.select({
                     id: schema.users.id,
@@ -559,10 +664,11 @@ export function buildAppRouter(
                 ? accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users).where(filter)
                 : accountDb.select({ count: sql<number>`count(*)::int` }).from(schema.users),
             ]);
-            items = users;
+            users = accountUsers;
             total = countRows[0]?.count ?? 0;
           } catch (accountDbError) {
-            // Account identity remains sourced from Supabase, including its REST fallback.
+            // Keep Super Admin reporting available when direct PostgreSQL
+            // connectivity is unavailable; Supabase remains the account source.
             const rest = databaseService.getAccountRestClient();
             let query = rest.from('users').select(
               'id,name,email,role,created_at,last_sign_in_at',
@@ -578,11 +684,11 @@ export function buildAppRouter(
             if (error) {
               throw new TRPCError({
                 code: 'INTERNAL_SERVER_ERROR',
-                message: 'The account directory could not load user records.',
+                message: 'The account database could not load the user activity report.',
                 cause: accountDbError,
               });
             }
-            items = (data ?? []).map((user: any) => ({
+            users = (data ?? []).map((user: any) => ({
               id: user.id,
               name: user.name ?? null,
               email: user.email ?? null,
@@ -592,81 +698,209 @@ export function buildAppRouter(
             }));
             total = count ?? 0;
           }
-          // Reading history is intentionally absent: it is private to the authenticated member.
-          return { items, total };
+          const userIds = users.map((user: { id: string }) => user.id);
+          const activityRows = userIds.length ? await contentDb.select({
+            userId: schema.readingLogs.userId,
+            totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
+            totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+            totalVersesRead: sql<number>`coalesce(sum(${schema.readingLogs.versesRead}), 0)::int`,
+            bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+            devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
+            hymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
+            completedSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedBibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedDevotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            completedHymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+            uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+            uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
+            weekSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
+            monthSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
+            lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
+          }).from(schema.readingLogs).where(inArray(schema.readingLogs.userId, userIds)).groupBy(schema.readingLogs.userId) : [];
+          const streakRows = userIds.length ? await contentDb.select({
+            userId: schema.readingLogs.userId,
+            day: sql<string>`to_char(date_trunc('day', ${schema.readingLogs.completedAt}), 'YYYY-MM-DD')`,
+          }).from(schema.readingLogs)
+            .where(and(
+              inArray(schema.readingLogs.userId, userIds),
+              gte(schema.readingLogs.completedAt, sql`now() - interval '365 days'`),
+            ))
+            .groupBy(schema.readingLogs.userId, sql`date_trunc('day', ${schema.readingLogs.completedAt})`) : [];
+          const daysByUser = new Map<string, Set<string>>();
+          for (const row of streakRows) {
+            if (!daysByUser.has(row.userId)) daysByUser.set(row.userId, new Set());
+            daysByUser.get(row.userId)!.add(row.day);
+          }
+          const getStreakDays = (days: Set<string>) => {
+            let cursor = new Date();
+            let key = cursor.toISOString().slice(0, 10);
+            if (!days.has(key)) {
+              cursor.setUTCDate(cursor.getUTCDate() - 1);
+              key = cursor.toISOString().slice(0, 10);
+            }
+            let streak = 0;
+            while (days.has(key) && streak < 365) {
+              streak += 1;
+              cursor.setUTCDate(cursor.getUTCDate() - 1);
+              key = cursor.toISOString().slice(0, 10);
+            }
+            return streak;
+          };
+          const byUser = new Map(activityRows.map((row: any) => [row.userId, row]));
+          return {
+            items: users.map((user: { id: string }) => {
+              const activity: any = byUser.get(user.id) ?? {};
+              const totalSessions = activity.totalSessions ?? 0;
+              const completedSessions = activity.completedSessions ?? 0;
+              return {
+                ...user,
+                totalSessions,
+                totalSeconds: activity.totalSeconds ?? 0,
+                totalVersesRead: activity.totalVersesRead ?? 0,
+                bibleSessions: activity.bibleSessions ?? 0,
+                devotionalSessions: activity.devotionalSessions ?? 0,
+                hymnSessions: activity.hymnSessions ?? 0,
+                completedSessions,
+                completedBibleSessions: activity.completedBibleSessions ?? 0,
+                completedDevotionalSessions: activity.completedDevotionalSessions ?? 0,
+                completedHymnSessions: activity.completedHymnSessions ?? 0,
+                completionPercent: totalSessions ? Math.round((completedSessions / totalSessions) * 100) : 0,
+                uniqueChapters: activity.uniqueChapters ?? 0,
+                uniqueBooks: activity.uniqueBooks ?? 0,
+                streakDays: getStreakDays(daysByUser.get(user.id) ?? new Set<string>()),
+                weekSessions: activity.weekSessions ?? 0,
+                monthSessions: activity.monthSessions ?? 0,
+                lastActivityAt: activity.lastActivityAt ?? null,
+              };
+            }),
+            total,
+          };
         }),
     }),
 
     superAdminOverview: strictAdminProcedure.query(async () => {
-      const contentDb = databaseService.getContentDb();
+      let databaseHealth: Awaited<ReturnType<typeof databaseService.checkHealth>> = {
+        neon: { connected: false, error: 'health_check_failed' },
+        supabase: { connected: false, error: 'health_check_failed' },
+      };
+      try {
+        // Refresh connection state before selecting the active content database.
+        // This allows the configured Supabase fallback to be selected when Neon
+        // is unreachable instead of repeatedly querying a stale Neon client.
+        databaseHealth = await databaseService.checkHealth();
+      } catch (error) {
+        console.error('[super-admin-overview] database connectivity check failed:', error);
+      }
+
+      let contentDb: any = null;
+      try {
+        contentDb = databaseService.getContentDb();
+      } catch (error) {
+        console.error('[super-admin-overview] content database unavailable:', error);
+      }
+      const metricErrors: Record<string, string> = {};
+
       const countRows = async (db: any, table: any, where?: any) => {
         const query = db.select({ count: sql<number>`cast(count(*) as int)` }).from(table);
         const rows = where ? await query.where(where) : await query;
         return rows[0]?.count ?? 0;
       };
 
-      const accountCounts = async () => {
+      const safeContentCount = async (key: string, table: any, where?: any): Promise<number | null> => {
         try {
-          const accountDb = databaseService.getAccountDb();
-          const [users, elevatedAdmins] = await Promise.all([
-            countRows(accountDb, schema.users),
-            countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
-          ]);
-          return { users, elevatedAdmins };
-        } catch (accountDbError) {
+          if (!contentDb) throw new Error('Content database is not configured.');
+          return await countRows(contentDb, table, where);
+        } catch (error) {
+          metricErrors[key] = 'This metric is temporarily unavailable. Check the table, schema and database permissions.';
+          console.error(`[super-admin-overview] metric ${key} failed:`, error);
+          return null;
+        }
+      };
+
+      let users: number | null = null;
+      let elevatedAdmins: number | null = null;
+      let accountMetricsError: string | null = null;
+      try {
+        const accountDb = databaseService.getAccountDb();
+        [users, elevatedAdmins] = await Promise.all([
+          countRows(accountDb, schema.users),
+          countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
+        ]);
+      } catch (accountDbError) {
+        try {
           const rest = databaseService.getAccountRestClient();
           const [userCount, elevatedAdminCount] = await Promise.all([
             rest.from('users').select('id', { count: 'exact', head: true }),
             rest.from('users').select('id', { count: 'exact', head: true }).eq('role', 'elevated_admin'),
           ]);
-          if (userCount.error || elevatedAdminCount.error) {
-            throw new TRPCError({
-              code: 'INTERNAL_SERVER_ERROR',
-              message: 'The account database could not load Super Admin metrics.',
-              cause: accountDbError,
-            });
-          }
-          return {
-            users: userCount.count ?? 0,
-            elevatedAdmins: elevatedAdminCount.count ?? 0,
-          };
+          if (userCount.error || elevatedAdminCount.error) throw userCount.error ?? elevatedAdminCount.error;
+          users = userCount.count ?? 0;
+          elevatedAdmins = elevatedAdminCount.count ?? 0;
+        } catch (restError) {
+          accountMetricsError = 'Account metrics are unavailable. Verify Supabase connectivity, the users table and service-role permissions.';
+          metricErrors.users = accountMetricsError;
+          metricErrors.elevatedAdmins = accountMetricsError;
+          console.error('[super-admin-overview] account metrics failed:', accountDbError, restError);
         }
-      };
+      }
 
-      const [accountMetrics, contentMetrics] = await Promise.all([
-        accountCounts(),
-        Promise.all([
-          countRows(contentDb, schema.communities),
-          countRows(contentDb, schema.communities, eq(schema.communities.status, 'active')),
-          countRows(contentDb, schema.groups),
-          countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
-          countRows(contentDb, schema.readingLogs),
-          countRows(contentDb, schema.bibleTranslations),
-          countRows(contentDb, schema.bibleVerses),
-          countRows(contentDb, schema.hymns),
-          countRows(contentDb, schema.devotionals),
-          countRows(contentDb, schema.chatMessages),
-          countRows(contentDb, schema.notifications),
-          countRows(contentDb, schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
-        ]),
+      const metricEntries = await Promise.all([
+        safeContentCount('communities', schema.communities),
+        safeContentCount('activeCommunities', schema.communities, eq(schema.communities.status, 'active')),
+        safeContentCount('groups', schema.groups),
+        safeContentCount('activeGroupMemberships', schema.groupMembers, eq(schema.groupMembers.status, 'active')),
+        safeContentCount('readingLogs', schema.readingLogs),
+        safeContentCount('bibleTranslations', schema.bibleTranslations),
+        safeContentCount('bibleVerses', schema.bibleVerses),
+        safeContentCount('hymns', schema.hymns),
+        safeContentCount('devotionals', schema.devotionals),
+        safeContentCount('chatMessages', schema.chatMessages),
+        safeContentCount('notifications', schema.notifications),
+        safeContentCount('anonymousVisits', schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
       ]);
-      const { users, elevatedAdmins } = accountMetrics;
+
       const [
         communities, activeCommunities, groups, activeGroupMemberships,
-        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals, chatMessages,
-        notifications, anonymousVisits,
-      ] = contentMetrics;
-      const [databaseHealth, recentAuditEvents] = await Promise.all([
-        databaseService.checkHealth(),
-        contentDb.select({
+        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals,
+        chatMessages, notifications, anonymousVisits,
+      ] = metricEntries;
+
+      let recentAuditEvents: Array<{
+        id: number;
+        actorId: string | null;
+        action: string;
+        resourceType: string;
+        resourceId: string | null;
+        occurredAt: Date;
+      }> = [];
+      let recentAuditEventsError: string | null = null;
+      try {
+        if (!contentDb) throw new Error('Content database is not configured.');
+        recentAuditEvents = await contentDb.select({
           id: schema.auditLogs.id,
           actorId: schema.auditLogs.actorId,
           action: schema.auditLogs.action,
           resourceType: schema.auditLogs.resourceType,
           resourceId: schema.auditLogs.resourceId,
           occurredAt: schema.auditLogs.occurredAt,
-        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12),
-      ]);
+        }).from(schema.auditLogs)
+          .where(ne(schema.auditLogs.action, 'anonymous_visit'))
+          .orderBy(desc(schema.auditLogs.occurredAt))
+          .limit(12);
+      } catch (error) {
+        recentAuditEventsError = 'Administrative events are temporarily unavailable. Verify the audit_logs table and database permissions.';
+        console.error('[super-admin-overview] audit events failed:', error);
+      }
+
+      let schemaHealth = {
+        neon: { checked: false, missingTables: [] as string[] },
+        supabase: { checked: false, missingTables: [] as string[] },
+      };
+      try {
+        schemaHealth = await databaseService.checkSchemaHealth();
+      } catch (error) {
+        console.error('[super-admin-overview] database schema check failed:', error);
+      }
 
       return {
         generatedAt: new Date().toISOString(),
@@ -686,8 +920,12 @@ export function buildAppRouter(
           notifications,
           anonymousVisits,
         },
-        databaseHealth,
+        metricErrors,
+        accountMetricsError,
         recentAuditEvents,
+        recentAuditEventsError,
+        databaseHealth,
+        schemaHealth,
       };
     }),
 
@@ -878,8 +1116,17 @@ export function buildAppRouter(
             devotionalDate: z.date().optional(),
           }),
         )
-        .mutation(async ({ input }) => {
+        .mutation(async ({ ctx, input }) => {
           const devotional = await devotionalsService.create(input);
+          if (devotional) {
+            await recordAdminAuditEvent(
+              ctx.user.id,
+              'devotional_created',
+              'devotional',
+              String(devotional.id),
+              { language: devotional.language, isPublished: devotional.isPublished },
+            );
+          }
           if (devotional?.isPublished) {
             try {
               const recipientIds = await getAllAccountUserIds();
@@ -1051,6 +1298,9 @@ export function buildAppRouter(
           return communityService.removeGroupTeacher(ctx.user.id, input.groupId, input.userId);
         }),
     }),
+
+    gathering: buildGatheringRouter(createRouter, protectedProcedure, databaseService),
+    readingJourney: buildReadingJourneyRouter(createRouter, protectedProcedure, databaseService),
   });
 }
 

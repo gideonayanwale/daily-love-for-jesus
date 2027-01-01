@@ -6,6 +6,8 @@ import {
   Music,
   CalendarHeart,
   Users,
+  MessageSquare,
+  BookMarked,
   Settings,
   WifiOff,
   Sun,
@@ -14,7 +16,6 @@ import {
   ShieldCheck,
   LayoutDashboard,
   GraduationCap,
-  BookMarked,
   Bell,
   MoreHorizontal,
 } from 'lucide-react';
@@ -33,6 +34,8 @@ const navItems = [
   { path: '/community', label: 'Community', icon: Users },
   { path: '/study-space', label: 'My Study', icon: BookMarked },
   { path: '/notifications', label: 'Alerts', icon: Bell },
+  { path: '/gathering', label: 'The Gathering', icon: MessageSquare },
+  { path: '/reading-journey', label: 'Reading Journey', icon: BookMarked },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -50,7 +53,7 @@ export default function AppLayout() {
     (community) => community.role === 'COMMUNITY_OWNER' || community.role === 'COMMUNITY_ADMIN',
   );
   const visibleNavItems = navItems.filter((item) => {
-    if (['/community', '/settings', '/study-space', '/notifications'].includes(item.path)) return isAuthenticated;
+    if (['/community', '/settings', '/study-space', '/notifications', '/gathering', '/reading-journey'].includes(item.path)) return isAuthenticated;
     return true;
   });
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);

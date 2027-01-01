@@ -11,6 +11,9 @@ interface ContentActivityOptions {
   chapter?: number;
   versesRead?: number;
   translation?: string;
+  translationCode?: string;
+  startVerse?: number;
+  endVerse?: number;
   enabled?: boolean;
 }
 
@@ -23,6 +26,9 @@ export function useContentActivityTracker({
   chapter,
   versesRead = 0,
   translation,
+  translationCode,
+  startVerse,
+  endVerse,
   enabled = true,
 }: ContentActivityOptions) {
   const { isAuthenticated, hasProfile } = useAuth();
@@ -50,8 +56,8 @@ export function useContentActivityTracker({
     let completionRecorded = false;
     let visible = document.visibilityState === 'visible';
     let maxScrollDepth = 0;
-    let firstVerseRead: number | null = null;
-    let lastVerseRead: number | null = null;
+    let firstVerseRead: number | null = startVerse ?? null;
+    let lastVerseRead: number | null = endVerse ?? null;
 
     const updateScrollDepth = () => {
       const root = document.documentElement;
@@ -90,7 +96,8 @@ export function useContentActivityTracker({
         // Count verses only on the completion record. Partial flushes retain their
         // observed range but must not add the same cumulative span repeatedly.
         versesRead: isFirstCompletion ? versesRead : 0,
-        translation,
+        translation: translation ?? translationCode,
+        translationCode: translationCode ?? translation,
         startVerse: firstVerseRead ?? undefined,
         endVerse: lastVerseRead ?? undefined,
         timeSpent: Math.max(1, seconds),
@@ -133,5 +140,5 @@ export function useContentActivityTracker({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('dlfj:activity-complete', onForceComplete);
     };
-  }, [contentId, contentType, bookNumber, chapter, versesRead, translation, enabled, isAuthenticated, hasProfile]);
+  }, [contentId, contentType, bookNumber, chapter, versesRead, translation, translationCode, startVerse, endVerse, enabled, isAuthenticated, hasProfile]);
 }

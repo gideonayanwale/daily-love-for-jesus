@@ -74,3 +74,20 @@ Every request-scoped read-log operation uses `NEON_READING_LOGS_DATABASE_URL` an
 Both Hono REST/tRPC paths and Nest sync/tRPC/community-service paths route reading-log writes, personal summaries, teacher rosters, weekly reports and teacher activity counts through the scoped connection. A missing secure URL fails closed for these paths. The Super Admin dashboard retains aggregate-only row counts and does not expose individual reading histories.
 
 The Supabase direct PostgreSQL role still has `BYPASSRLS`; reading-history application paths therefore use the Neon scoped connection rather than falling back to Supabase direct PostgreSQL access. Supabase's table policies are not presented as protecting its bypass-capable direct connection.
+
+
+## Main-branch feature integration (2027-01-01)
+
+The Gathering and personal Reading Journey schema and server routers from the newer `main` branch are retained in the merged tree. To avoid reusing migration identifiers already recorded in production, the Gathering migration is recorded as `0012_gathering_reading_journey.sql` and the translation-code activity migration as `0013_reading_activity_details.sql`. Their source SQL was additive; existing user, group, reading-plan and reading-history records are preserved.
+
+The notification Broadcast policy in `0007_notifications_realtime_rls.sql` is a **Supabase-only** SQL migration. It is not registered in the Neon Drizzle journal and must be applied through the selected Supabase project migration workflow. The existing Supabase database-change migration remains separately recorded.
+
+The reading-log schema supports both `translation` and `translation_code` during client compatibility. Reading records are written through the dedicated `dlfj_reading_logs` connection. Personal detailed reading-history endpoints are not exposed to Super Admin; the directory can show account details and aggregate metrics, while member-specific book/chapter/verse history remains available to the member and permitted active group teachers only.
+
+## Responsive layout and no-horizontal-scroll policy
+
+- The web mobile bottom navigation uses five fixed-width primary destinations and a vertical More menu; it does not use a horizontal scrolling strip.
+- Community and translation filter chips wrap onto additional rows.
+- The anonymous visitor table switches to stacked cards on narrow screens and remains constrained within the desktop content width.
+- Native Community class and Hymns category chips wrap into rows.
+- Root page containers are constrained to the viewport and long identifiers/text wrap rather than expanding the page horizontally.

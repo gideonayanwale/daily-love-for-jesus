@@ -16,6 +16,7 @@ export interface ReadingLogPayload {
   contentType: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
   bookNumber?: number;
   chapter?: number;
+  translationCode?: string;
   translation?: string;
   startVerse?: number;
   endVerse?: number;
@@ -141,6 +142,7 @@ export class ReadingTrackerService {
     contentType?: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
     bookNumber?: number;
     chapter?: number;
+    translationCode?: string;
     translation?: string;
     startVerse?: number;
     endVerse?: number;
@@ -163,7 +165,8 @@ export class ReadingTrackerService {
       contentType: params.contentType ?? "bible_chapter",
       bookNumber: params.bookNumber,
       chapter: params.chapter,
-      translation: params.translation,
+      translationCode: params.translationCode ?? params.translation,
+      translation: params.translation ?? params.translationCode,
       startVerse: params.startVerse,
       endVerse: params.endVerse,
       timeSpent: Math.max(1, params.timeSpentSeconds),

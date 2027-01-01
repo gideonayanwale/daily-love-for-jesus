@@ -11,16 +11,7 @@ import {
   uniqueIndex,
   boolean,
   uuid,
-  pgSchema,
 } from "drizzle-orm/pg-core";
-
-// Non-sensitive change clock used to refresh active frontend queries after Neon writes.
-const appPrivate = pgSchema("app_private");
-export const realtimeChangeClock = appPrivate.table("realtime_change_clock", {
-  id: varchar("id", { length: 16 }).primaryKey(),
-  version: bigint("version", { mode: "number" }).notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
-});
 
 // ─── Users (Synced with Supabase Auth auth.users) ────────────────────────────
 export const users = pgTable(
@@ -368,11 +359,12 @@ export const readingLogs = pgTable(
     contentType: varchar("content_type", { length: 50 }).default("bible_chapter").notNull(), // 'bible_chapter' | 'devotional' | 'reading_assignment'
     bookNumber: integer("book_number"),
     chapter: integer("chapter"),
-    translation: varchar("translation", { length: 20 }), // selected Bible edition, e.g. KJV or OYCB
+    translationCode: varchar("translation_code", { length: 20 }),
+    translation: varchar("translation", { length: 20 }), // legacy code used by earlier app clients and existing Neon migration
     startVerse: integer("start_verse"),
     endVerse: integer("end_verse"),
     timeSpent: integer("time_spent").default(0).notNull(), // seconds
-    versesRead: integer("verses_read").default(0).notNull(), // distinct verse count observed in this session
+    versesRead: integer("verses_read").default(0).notNull(), // verse count for Bible chapter activity
     scrollDepth: integer("scroll_depth").default(100), // percentage
     completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),
     clientLogId: varchar("client_log_id", { length: 100 }).unique(), // Idempotency key from mobile client
@@ -380,8 +372,8 @@ export const readingLogs = pgTable(
   },
   (table) => [
     index("idx_reading_logs_user_completed").on(table.userId, table.completedAt),
-    index("idx_reading_logs_user_session").on(table.userId, table.sessionId),
     index("idx_reading_logs_group_completed").on(table.groupId, table.completedAt),
+    index("idx_reading_logs_user_session").on(table.userId, table.sessionId),
     index("idx_reading_logs_content").on(table.contentId),
   ]
 );
@@ -705,3 +697,128 @@ export const chatBulkSnapshots = pgTable(
 export type ChatBulkSnapshot = typeof chatBulkSnapshots.$inferSelect;
 export type InsertChatBulkSnapshot = typeof chatBulkSnapshots.$inferInsert;
 
+
+
+// ─── The Gathering: anonymous discussion arena ────────────────────────────────
+export const gatheringBoxes = pgTable("gathering_boxes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: varchar("title", { length: 180 }).notNull(),
+  description: text("description"),
+  status: varchar("status", { length: 20 }).default("active").notNull(),
+  opensAt: timestamp("opens_at", { withTimezone: true }),
+  closesAt: timestamp("closes_at", { withTimezone: true }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index("idx_gathering_boxes_status_created").on(table.status, table.createdAt)]);
+
+export const gatheringThreads = pgTable("gathering_threads", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  boxId: uuid("box_id").notNull().references(() => gatheringBoxes.id, { onDelete: "restrict" }),
+  title: varchar("title", { length: 180 }).notNull(),
+  status: varchar("status", { length: 20 }).default("open").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index("idx_gathering_threads_box_updated").on(table.boxId, table.updatedAt)]);
+
+export const gatheringPosts = pgTable("gathering_posts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  threadId: uuid("thread_id").notNull().references(() => gatheringThreads.id, { onDelete: "restrict" }),
+  parentPostId: uuid("parent_post_id"),
+  body: text("body").notNull().default(""),
+  attachments: jsonb("attachments").notNull().default([]),
+  authorAlias: varchar("author_alias", { length: 40 }).notNull(),
+  status: varchar("status", { length: 20 }).default("visible").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index("idx_gathering_posts_thread_created").on(table.threadId, table.createdAt)]);
+
+// Contains encrypted account identity only. Never expose this table through API responses.
+export const gatheringIdentityMappings = pgTable("gathering_identity_mappings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  threadId: uuid("thread_id").notNull().references(() => gatheringThreads.id, { onDelete: "restrict" }),
+  alias: varchar("alias", { length: 40 }).notNull(),
+  lookupHash: varchar("lookup_hash", { length: 64 }).notNull(),
+  userIdCiphertext: text("user_id_ciphertext").notNull(),
+  userIdIv: varchar("user_id_iv", { length: 32 }).notNull(),
+  userIdAuthTag: varchar("user_id_auth_tag", { length: 32 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("uq_gathering_identity_thread_hash").on(table.threadId, table.lookupHash),
+  uniqueIndex("uq_gathering_identity_thread_alias").on(table.threadId, table.alias),
+]);
+
+export const gatheringReports = pgTable("gathering_reports", {
+  id: serial("id").primaryKey(),
+  postId: uuid("post_id").notNull().references(() => gatheringPosts.id, { onDelete: "restrict" }),
+  reporterId: uuid("reporter_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  status: varchar("status", { length: 20 }).default("open").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("uq_gathering_report_post_reporter").on(table.postId, table.reporterId),
+  index("idx_gathering_reports_status_created").on(table.status, table.createdAt),
+]);
+
+export const gatheringModerationActions = pgTable("gathering_moderation_actions", {
+  id: serial("id").primaryKey(),
+  actorId: uuid("actor_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  boxId: uuid("box_id").references(() => gatheringBoxes.id, { onDelete: "restrict" }),
+  postId: uuid("post_id").references(() => gatheringPosts.id, { onDelete: "restrict" }),
+  threadId: uuid("thread_id").references(() => gatheringThreads.id, { onDelete: "restrict" }),
+  action: varchar("action", { length: 30 }).notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index("idx_gathering_moderation_created").on(table.createdAt)]);
+
+// ─── Personal Bible Reading Journey ──────────────────────────────────────────
+export const personalReadingPlanCatalog = pgTable("personal_reading_plan_catalog", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: varchar("slug", { length: 80 }).notNull().unique(),
+  name: varchar("name", { length: 180 }).notNull(),
+  scope: varchar("scope", { length: 30 }).notNull(),
+  durationDays: integer("duration_days").notNull(),
+  description: text("description"),
+  scheduleVersion: integer("schedule_version").default(1).notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const userReadingPlanEnrollments = pgTable("user_reading_plan_enrollments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  planId: uuid("plan_id").notNull().references(() => personalReadingPlanCatalog.id, { onDelete: "restrict" }),
+  startDate: timestamp("start_date", { withTimezone: true }).notNull(),
+  status: varchar("status", { length: 20 }).default("active").notNull(),
+  scheduleVersion: integer("schedule_version").default(1).notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+  pausedAt: timestamp("paused_at", { withTimezone: true }),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+}, (table) => [
+  index("idx_user_reading_enrollments_user_status").on(table.userId, table.status),
+]);
+
+export const userReadingPlanDays = pgTable("user_reading_plan_days", {
+  id: serial("id").primaryKey(),
+  enrollmentId: uuid("enrollment_id").notNull().references(() => userReadingPlanEnrollments.id, { onDelete: "cascade" }),
+  dayNumber: integer("day_number").notNull(),
+  scheduledDate: timestamp("scheduled_date", { withTimezone: true }).notNull(),
+  readings: jsonb("readings").notNull().default([]),
+  status: varchar("status", { length: 20 }).default("pending").notNull(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("uq_user_reading_plan_day").on(table.enrollmentId, table.dayNumber),
+  index("idx_user_reading_plan_days_date").on(table.scheduledDate),
+]);
+
+export const userReadingCompletions = pgTable("user_reading_completions", {
+  id: serial("id").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  bookNumber: integer("book_number").notNull(),
+  chapter: integer("chapter").notNull(),
+  verseCount: integer("verse_count").default(0).notNull(),
+  completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),
+  source: varchar("source", { length: 30 }).default("reading_journey").notNull(),
+}, (table) => [
+  uniqueIndex("uq_user_reading_completion_chapter").on(table.userId, table.bookNumber, table.chapter),
+  index("idx_user_reading_completions_user_date").on(table.userId, table.completedAt),
+]);

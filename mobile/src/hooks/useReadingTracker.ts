@@ -5,8 +5,11 @@ import { ReadingTrackerService } from "../lib/readingTracker";
 interface UseReadingTrackerOptions {
   bookNumber: number;
   chapter: number;
-  versesRead?: number;
+  translationCode?: string;
   translation?: string;
+  startVerse?: number;
+  endVerse?: number;
+  versesRead?: number;
   groupId?: number;
   onReadCompleted?: () => void;
 }
@@ -14,8 +17,11 @@ interface UseReadingTrackerOptions {
 export function useReadingTracker({
   bookNumber,
   chapter,
-  versesRead,
+  translationCode,
   translation,
+  startVerse,
+  endVerse,
+  versesRead,
   groupId,
   onReadCompleted,
 }: UseReadingTrackerOptions) {
@@ -60,12 +66,6 @@ export function useReadingTracker({
    */
   const markAsRead = useCallback(async () => {
     if (hasTriggeredRef.current) return;
-    // A chapter can still be loading when the reader taps the completion control.
-    // Do not queue a zero/invalid verse range; the user can retry once verses load.
-    if (!Number.isInteger(versesRead) || (versesRead ?? 0) < 1) {
-      console.warn("[useReadingTracker] Chapter verses are not ready; reading completion was not queued.");
-      return;
-    }
     hasTriggeredRef.current = true;
     if (shortChapterTimerRef.current) clearTimeout(shortChapterTimerRef.current);
     shortChapterTimerRef.current = null;
@@ -81,11 +81,12 @@ export function useReadingTracker({
         contentType: "bible_chapter",
         bookNumber,
         chapter,
+        translationCode: translationCode ?? translation,
+        translation: translation ?? translationCode,
+        startVerse,
+        endVerse,
         timeSpentSeconds,
         versesRead,
-        translation,
-        startVerse: 1,
-        endVerse: versesRead,
         scrollDepth: capturedScrollDepth,
         groupId,
       });
@@ -99,7 +100,7 @@ export function useReadingTracker({
     } catch (err) {
       console.warn("[useReadingTracker] Error marking read:", err);
     }
-  }, [contentId, bookNumber, chapter, versesRead, translation, groupId, onReadCompleted]); // scrollDepth removed from deps
+  }, [contentId, bookNumber, chapter, translationCode, translation, startVerse, endVerse, versesRead, groupId, onReadCompleted]); // scrollDepth removed from deps
 
   /**
    * Scroll handler listening for >= 90% scroll depth

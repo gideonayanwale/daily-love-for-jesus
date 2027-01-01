@@ -64,6 +64,20 @@
       "when": 1798828200000,
       "tag": "0011_reading_logs_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798830500000,
+      "tag": "0012_gathering_reading_journey",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798830600000,
+      "tag": "0013_reading_activity_details",
+      "breakpoints": true
     }
   ]
 }

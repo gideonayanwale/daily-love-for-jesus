@@ -8,6 +8,8 @@ import { DevotionalsScreen } from '../screens/DevotionalsScreen'
 import { CommunityScreen } from '../screens/CommunityScreen'
 import { AuthScreen } from '../screens/AuthScreen'
 import { NotificationsScreen } from '../screens/NotificationsScreen'
+import { TheGatheringScreen } from '../screens/TheGatheringScreen'
+import { ReadingJourneyScreen } from '../screens/ReadingJourneyScreen'
 
 const Stack = createNativeStackNavigator()
 
@@ -22,6 +24,8 @@ export function AppNavigator() {
         <Stack.Screen name="Devotionals" component={DevotionalsScreen} />
         <Stack.Screen name="Community" component={CommunityScreen} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
+        <Stack.Screen name="TheGathering" component={TheGatheringScreen} />
+        <Stack.Screen name="ReadingJourney" component={ReadingJourneyScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   )
