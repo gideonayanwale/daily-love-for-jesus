@@ -175,6 +175,30 @@ export function buildAppRouter(
     return { recipientCount: deliveredIds.length, realtimeRecipients };
   };
 
+  const recordAdminAuditEvent = async (
+    actorId: string,
+    action: string,
+    resourceType: string,
+    resourceId: string | null,
+    metadata: Record<string, unknown> = {},
+  ) => {
+    try {
+      await databaseService.getContentDb().insert(schema.auditLogs).values({
+        actorId,
+        action,
+        resourceType,
+        resourceId,
+        metadata,
+        occurredAt: new Date(),
+      });
+    } catch (error) {
+      // The primary admin action has already succeeded. Audit failures are
+      // logged for operators and must not turn a successful action into a
+      // misleading client-side failure.
+      console.error('[admin-audit] Failed to record administrative event:', error);
+    }
+  };
+
   return createRouter({
     anonymousLog: createRouter({
       list: strictAdminProcedure
@@ -256,7 +280,7 @@ export function buildAppRouter(
           resourceType: z.string().trim().max(50).optional(),
           resourceId: z.string().trim().max(100).optional(),
         }))
-        .mutation(async ({ input }) => {
+        .mutation(async ({ ctx, input }) => {
           if (input.sendToAll && input.userIds?.length) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose all users or selected users, not both.' });
           }
@@ -284,6 +308,13 @@ export function buildAppRouter(
             resourceType: input.resourceType,
             resourceId: input.resourceId,
           });
+          await recordAdminAuditEvent(
+            ctx.user.id,
+            'admin_notification_sent',
+            'notification',
+            input.resourceId ?? null,
+            { category: input.category, recipientCount: result.recipientCount, sendToAll: input.sendToAll },
+          );
           return { success: true, ...result };
         }),
       list: protectedProcedure.query(async ({ ctx }) => {
@@ -941,8 +972,17 @@ export function buildAppRouter(
             devotionalDate: z.date().optional(),
           }),
         )
-        .mutation(async ({ input }) => {
+        .mutation(async ({ ctx, input }) => {
           const devotional = await devotionalsService.create(input);
+          if (devotional) {
+            await recordAdminAuditEvent(
+              ctx.user.id,
+              'devotional_created',
+              'devotional',
+              String(devotional.id),
+              { language: devotional.language, isPublished: devotional.isPublished },
+            );
+          }
           if (devotional?.isPublished) {
             try {
               const recipientIds = await getAllAccountUserIds();
