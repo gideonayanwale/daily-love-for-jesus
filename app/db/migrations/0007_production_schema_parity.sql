@@ -41,7 +41,6 @@ ALTER TABLE public.devotionals ADD COLUMN IF NOT EXISTS media_url text;
 ALTER TABLE public.devotionals ADD COLUMN IF NOT EXISTS seed_key varchar(100);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_devotionals_seed_key ON public.devotionals(seed_key);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_hymns_hymn_number ON public.hymns(hymn_number);
-DROP INDEX IF EXISTS public.idx_hymns_number;
 
 -- Backfill stable keys for the two known sample devotionals without touching their content.
 UPDATE public.devotionals
