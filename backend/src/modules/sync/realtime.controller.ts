@@ -1,14 +1,16 @@
 import { Controller, Get, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+// @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
 import { createRealtime } from '@neon/realtime/server';
+// @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
 import { drizzleAdapter } from '@neon/realtime-drizzle';
 import { eq, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
 
-let realtimeServer: ReturnType<typeof createRealtime> | null = null;
+let realtimeServer: any = null;
 
 @ApiTags('Realtime')
 @Controller('api/realtime')
