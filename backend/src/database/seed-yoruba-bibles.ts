@@ -42,7 +42,7 @@ const YORUBA_CATALOG: schema.InsertBibleTranslation[] = [
     sourceUrl: 'https://ebible.org/find/details.php?id=yor',
     licenseUrl: 'https://ebible.org/yor/copyright.htm',
     externalUrl: 'https://www.bible.com/bible/911/GEN.1.BMYO',
-    deliveryMode: 'local',
+    deliveryMode: 'external',
     isPopular: true,
     isActive: true,
     sortOrder: 10,
@@ -348,7 +348,12 @@ async function seedYorubaBibles(): Promise<void> {
     // Keep the full Yoruba catalogue idempotent, then mark only the imported
     // OYCB edition as locally available. Other copyrighted versions stay external.
     await db.insert(schema.bibleTranslations).values(YORUBA_CATALOG).onConflictDoNothing();
-    // Keep OYCB marked external until the complete corpus is verified below.
+    // Also downgrade an existing OYCB row before import: onConflictDoNothing
+    // alone would preserve a stale local flag if a previous import was partial.
+    await db.update(schema.bibleTranslations)
+      .set({ deliveryMode: 'external', updatedAt: new Date() })
+      .where(eq(schema.bibleTranslations.code, 'OYCB'));
+    // Keep OYCB external until the complete corpus is verified below.
     const batchSize = 250;
     for (let start = 0; start < verses.length; start += batchSize) {
       const batch = verses.slice(start, start + batchSize);
