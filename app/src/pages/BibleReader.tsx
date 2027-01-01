@@ -90,7 +90,6 @@ export default function BibleReader() {
   // Yoruba DaBible Audio State (lookup & download to local storage)
   const [yorubaAudio, setYorubaAudio] = useState<YorubaAudioInfo | null>(null);
   const [showYorubaBar, setShowYorubaBar] = useState(false);
-  const yorubaAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Offline Download State
   const [isCurrentTranslationDownloaded, setIsCurrentTranslationDownloaded] = useState(false);
@@ -220,8 +219,6 @@ export default function BibleReader() {
   useEffect(() => {
     return () => {
       bibleNarrator.stop();
-      if (yorubaAudioRef.current) {
-        yorubaAudioRef.current.pause();
       }
     };
   }, [bNum, chNum, translation]);
@@ -231,9 +228,6 @@ export default function BibleReader() {
     lookupYorubaAudio(bookNum, chNum, book?.name || "Bibeli Mímọ́").then((info) => {
       setYorubaAudio(info);
     });
-    if (yorubaAudioRef.current) {
-      yorubaAudioRef.current.pause();
-      setIsYorubaPlaying(false);
     }
   }, [bNum, chNum, book?.name, bookNum]);
 
@@ -342,10 +336,9 @@ export default function BibleReader() {
   const handleToggleYorubaAudio = () => {
     // Use DaBible's official listen-online reader so the actual publisher-hosted
     // Yoruba narration is played without copying its recordings into our databases.
+    if (isPlayingAudio) handleStopAudio();
     setShowYorubaBar(true);
     setShowDaBibleAudioEmbed((current) => !current);
-    if (yorubaAudioRef.current) {
-      yorubaAudioRef.current.pause();
     }
   };
 
@@ -638,7 +631,6 @@ export default function BibleReader() {
 
               <button
                 onClick={async () => {
-                  if (yorubaAudioRef.current) yorubaAudioRef.current.pause();
                   setShowDaBibleAudioEmbed(false);
                   await deleteDownloadedYorubaAudio(bookNum, chNum);
                   const refreshed = await lookupYorubaAudio(bookNum, chNum, book?.name || "Genesis");
@@ -653,7 +645,6 @@ export default function BibleReader() {
               </button>
               <button
                 onClick={() => {
-                  if (yorubaAudioRef.current) yorubaAudioRef.current.pause();
                   setShowDaBibleAudioEmbed(false);
                   setShowYorubaBar(false);
                 }}
