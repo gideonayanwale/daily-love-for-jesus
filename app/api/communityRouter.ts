@@ -178,7 +178,7 @@ export const communityRouter = createRouter({
       const totalStudents = studentCountResult[0]?.count ?? 0;
 
       // 2. Active students in the last 7 days
-      const activeWeekResult = await withReadingLogsDb(ctx.user.id, (readingDb: any) =>
+      const activeWeekResult = await withReadingLogsDb(ctx.user.id, (readingDb) =>
         readingDb
           .select({ count: sql<number>`count(distinct ${readingLogs.userId})::int` })
           .from(readingLogs)

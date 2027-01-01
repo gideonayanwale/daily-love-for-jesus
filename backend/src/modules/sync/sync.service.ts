@@ -100,7 +100,7 @@ export class SyncService {
       lastSignInAt: profileDate(profile?.lastSignInAt),
     }).onConflictDoNothing({ target: schema.users.id });
 
-    const inserted = await this.dbService.withReadingLogsDb(userId, (readingDb: any) =>
+    const inserted: Array<{ id: number }> = await this.dbService.withReadingLogsDb(userId, (readingDb: any) =>
       readingDb.insert(schema.readingLogs).values(rows)
         .onConflictDoNothing({ target: schema.readingLogs.clientLogId })
         .returning({ id: schema.readingLogs.id }),

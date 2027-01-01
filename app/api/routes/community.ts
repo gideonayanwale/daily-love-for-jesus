@@ -267,7 +267,7 @@ communityRestRouter.post("/tracking/sync", async (c) => {
       if (log.groupId !== undefined) await assertGroupMember(user.id, log.groupId);
     }
 
-    await withReadingLogsDb(user.id, async (readingDb: any) => {
+    await withReadingLogsDb(user.id, async (readingDb) => {
       for (const log of logs) {
         const existing = await readingDb.query.readingLogs.findFirst({
           where: eq(readingLogs.clientLogId, log.clientLogId),
@@ -403,23 +403,7 @@ communityRestRouter.get("/dashboard/roster", async (c) => {
 
     const aggMap = new Map<string, any>(readingAggregations.map((a: any) => [a.userId, a]));
 
-    // 4. Calculate reading streaks per student (consecutive active days)
-    // Fetch unique reading dates for these students over the past 60 days
-    const recentReadingDates = await db
-      .select({
-        userId: readingLogs.userId,
-        readingDate: sql<string>`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`,
-      })
-      .from(readingLogs)
-      .where(
-        and(
-          inArray(readingLogs.userId, studentUserIds),
-          eq(readingLogs.groupId, groupId),
-          sql`${readingLogs.completedAt} >= now() - interval '60 days'`
-        )
-      )
-      .groupBy(readingLogs.userId, sql`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`)
-      .orderBy(desc(sql`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`));
+    // 4. Calculate reading streaks from the RLS-scoped dates above.
 
     // Group dates by user
     const userDatesMap = new Map<string, Set<string>>();

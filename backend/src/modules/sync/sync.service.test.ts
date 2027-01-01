@@ -5,6 +5,7 @@ import { SyncService } from './sync.service';
 
 function createService(options: { memberships?: Array<{ groupId: number }>; insertedCount?: number } = {}) {
   let insertedRows: any[] = [];
+  let scopedUserId: string | null = null;
   const db = {
     select: () => ({
       from: () => ({
@@ -22,10 +23,17 @@ function createService(options: { memberships?: Array<{ groupId: number }>; inse
       },
     }),
   };
-  const databaseService = { getContentDb: () => db } as any;
+  const databaseService = {
+    getContentDb: () => db,
+    withReadingLogsDb: async (userId: string, operation: (tx: any) => Promise<any>) => {
+      scopedUserId = userId;
+      return operation(db);
+    },
+  } as any;
   return {
     service: new SyncService(databaseService),
     inserted: () => insertedRows,
+    scopedUserId: () => scopedUserId,
   };
 }
 
@@ -45,10 +53,11 @@ const sample = {
 };
 
 test('reading sync binds rows to the verified account, not a client-supplied user ID', async () => {
-  const { service, inserted } = createService();
+  const { service, inserted, scopedUserId } = createService();
   const result = await service.syncReadingLogs('verified-user-id', [{ ...sample, userId: 'attacker-id' }]);
   assert.deepEqual(result, { syncedCount: 1, acceptedCount: 1 });
   assert.equal(inserted()[0].userId, 'verified-user-id');
+  assert.equal(scopedUserId(), 'verified-user-id');
   assert.match(inserted()[0].sessionId, /^[0-9a-f-]{36}$/i);
   assert.equal(inserted()[0].versesRead, 48);
   assert.equal(inserted()[0].contentType, 'bible_chapter');

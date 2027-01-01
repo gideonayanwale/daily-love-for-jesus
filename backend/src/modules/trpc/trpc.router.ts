@@ -403,7 +403,7 @@ export function buildAppRouter(
             updatedAt: profileNow,
             lastSignInAt: ctx.user.lastSignInAt ? new Date(ctx.user.lastSignInAt) : profileNow,
           }).onConflictDoNothing({ target: schema.users.id });
-          const inserted = await databaseService.withReadingLogsDb(ctx.user.id, (readingDb: any) =>
+          const inserted: Array<{ id: number }> = await databaseService.withReadingLogsDb(ctx.user.id, (readingDb: any) =>
             readingDb.insert(schema.readingLogs).values({
               userId: ctx.user.id,
               sessionId: input.sessionId ?? randomUUID(),

@@ -35,6 +35,15 @@ vi.mock("./queries/connection", () => {
   return { getDb: () => mockDb };
 });
 
+// Reading-log queries must use the same scoped connection contract as production.
+vi.mock("./lib/db", async () => {
+  const { getDb } = await import("./queries/connection");
+  return {
+    withReadingLogsDb: async (_userId: string, operation: (tx: any) => Promise<any>) =>
+      operation(getDb()),
+  };
+});
+
 // Mock Supabase Auth
 vi.mock("./context", () => ({
   authenticateSupabaseRequest: vi.fn(),
@@ -42,7 +51,7 @@ vi.mock("./context", () => ({
 
 describe("Community & Sunday School System - Deliverables & Security", () => {
   const teacherUser = {
-    id: "user-teacher-uuid",
+    id: "00000000-0000-4000-8000-000000000001",
     email: "teacher@lovefellowship.org",
     name: "Pastor David",
     role: "user",
@@ -53,7 +62,7 @@ describe("Community & Sunday School System - Deliverables & Security", () => {
   };
 
   const studentUser = {
-    id: "user-student-uuid",
+    id: "00000000-0000-4000-8000-000000000002",
     email: "student@lovefellowship.org",
     name: "Bro Emmanuel",
     role: "user",
