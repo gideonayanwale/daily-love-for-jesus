@@ -620,74 +620,109 @@ export function buildAppRouter(
 
     superAdminOverview: strictAdminProcedure.query(async () => {
       const contentDb = databaseService.getContentDb();
+      const metricErrors: Record<string, string> = {};
+
       const countRows = async (db: any, table: any, where?: any) => {
         const query = db.select({ count: sql<number>`cast(count(*) as int)` }).from(table);
         const rows = where ? await query.where(where) : await query;
         return rows[0]?.count ?? 0;
       };
 
-      const accountCounts = async () => {
+      const safeContentCount = async (key: string, table: any, where?: any): Promise<number | null> => {
         try {
-          const accountDb = databaseService.getAccountDb();
-          const [users, elevatedAdmins] = await Promise.all([
-            countRows(accountDb, schema.users),
-            countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
-          ]);
-          return { users, elevatedAdmins };
-        } catch (accountDbError) {
+          return await countRows(contentDb, table, where);
+        } catch (error) {
+          metricErrors[key] = 'This metric is temporarily unavailable. Check the table, schema and database permissions.';
+          console.error(`[super-admin-overview] metric ${key} failed:`, error);
+          return null;
+        }
+      };
+
+      let users: number | null = null;
+      let elevatedAdmins: number | null = null;
+      let accountMetricsError: string | null = null;
+      try {
+        const accountDb = databaseService.getAccountDb();
+        [users, elevatedAdmins] = await Promise.all([
+          countRows(accountDb, schema.users),
+          countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
+        ]);
+      } catch (accountDbError) {
+        try {
           const rest = databaseService.getAccountRestClient();
           const [userCount, elevatedAdminCount] = await Promise.all([
             rest.from('users').select('id', { count: 'exact', head: true }),
             rest.from('users').select('id', { count: 'exact', head: true }).eq('role', 'elevated_admin'),
           ]);
-          if (userCount.error || elevatedAdminCount.error) {
-            throw new TRPCError({
-              code: 'INTERNAL_SERVER_ERROR',
-              message: 'The account database could not load Super Admin metrics.',
-              cause: accountDbError,
-            });
-          }
-          return {
-            users: userCount.count ?? 0,
-            elevatedAdmins: elevatedAdminCount.count ?? 0,
-          };
+          if (userCount.error || elevatedAdminCount.error) throw userCount.error ?? elevatedAdminCount.error;
+          users = userCount.count ?? 0;
+          elevatedAdmins = elevatedAdminCount.count ?? 0;
+        } catch (restError) {
+          accountMetricsError = 'Account metrics are unavailable. Verify Supabase connectivity, the users table and service-role permissions.';
+          metricErrors.users = accountMetricsError;
+          metricErrors.elevatedAdmins = accountMetricsError;
+          console.error('[super-admin-overview] account metrics failed:', accountDbError, restError);
         }
-      };
+      }
 
-      const [accountMetrics, contentMetrics] = await Promise.all([
-        accountCounts(),
-        Promise.all([
-          countRows(contentDb, schema.communities),
-          countRows(contentDb, schema.communities, eq(schema.communities.status, 'active')),
-          countRows(contentDb, schema.groups),
-          countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
-          countRows(contentDb, schema.readingLogs),
-          countRows(contentDb, schema.bibleTranslations),
-          countRows(contentDb, schema.bibleVerses),
-          countRows(contentDb, schema.hymns),
-          countRows(contentDb, schema.devotionals),
-          countRows(contentDb, schema.chatMessages),
-          countRows(contentDb, schema.notifications),
-          countRows(contentDb, schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
-        ]),
+      const metricEntries = await Promise.all([
+        safeContentCount('communities', schema.communities),
+        safeContentCount('activeCommunities', schema.communities, eq(schema.communities.status, 'active')),
+        safeContentCount('groups', schema.groups),
+        safeContentCount('activeGroupMemberships', schema.groupMembers, eq(schema.groupMembers.status, 'active')),
+        safeContentCount('readingLogs', schema.readingLogs),
+        safeContentCount('bibleTranslations', schema.bibleTranslations),
+        safeContentCount('bibleVerses', schema.bibleVerses),
+        safeContentCount('hymns', schema.hymns),
+        safeContentCount('devotionals', schema.devotionals),
+        safeContentCount('chatMessages', schema.chatMessages),
+        safeContentCount('notifications', schema.notifications),
+        safeContentCount('anonymousVisits', schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
       ]);
-      const { users, elevatedAdmins } = accountMetrics;
+
       const [
         communities, activeCommunities, groups, activeGroupMemberships,
-        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals, chatMessages,
-        notifications, anonymousVisits,
-      ] = contentMetrics;
-      const [databaseHealth, recentAuditEvents] = await Promise.all([
-        databaseService.checkHealth(),
-        contentDb.select({
+        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals,
+        chatMessages, notifications, anonymousVisits,
+      ] = metricEntries;
+
+      let recentAuditEvents: Array<{
+        id: number;
+        actorId: string | null;
+        action: string;
+        resourceType: string;
+        resourceId: string | null;
+        occurredAt: Date;
+      }> = [];
+      let recentAuditEventsError: string | null = null;
+      try {
+        recentAuditEvents = await contentDb.select({
           id: schema.auditLogs.id,
           actorId: schema.auditLogs.actorId,
           action: schema.auditLogs.action,
           resourceType: schema.auditLogs.resourceType,
           resourceId: schema.auditLogs.resourceId,
           occurredAt: schema.auditLogs.occurredAt,
-        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12),
-      ]);
+        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12);
+      } catch (error) {
+        recentAuditEventsError = 'Administrative events are temporarily unavailable. Verify the audit_logs table and database permissions.';
+        console.error('[super-admin-overview] audit events failed:', error);
+      }
+
+      let databaseHealth = {
+        neon: { connected: false, error: 'health_check_failed' as string | null },
+        supabase: { connected: false, error: 'health_check_failed' as string | null },
+      };
+      let schemaHealth = {
+        neon: { checked: false, missingTables: [] as string[] },
+        supabase: { checked: false, missingTables: [] as string[] },
+      };
+      try {
+        databaseHealth = await databaseService.checkHealth();
+        schemaHealth = await databaseService.checkSchemaHealth();
+      } catch (error) {
+        console.error('[super-admin-overview] database health check failed:', error);
+      }
 
       return {
         generatedAt: new Date().toISOString(),
@@ -707,8 +742,12 @@ export function buildAppRouter(
           notifications,
           anonymousVisits,
         },
-        databaseHealth,
+        metricErrors,
+        accountMetricsError,
         recentAuditEvents,
+        recentAuditEventsError,
+        databaseHealth,
+        schemaHealth,
       };
     }),
 
