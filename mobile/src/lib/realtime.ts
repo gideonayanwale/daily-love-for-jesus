@@ -38,20 +38,16 @@ export class MobileRealtimeService {
       void this.connectSupabaseBroadcast(session?.access_token).catch((error) => {
         console.warn("[mobile-realtime] Could not connect Supabase broadcast:", error);
       });
-      if (session?.access_token) {
-        void this.connect(session.access_token).catch((error) => {
-          console.warn("[mobile-realtime] Could not connect Neon Realtime:", error);
-        });
-      } else {
-        this.disconnectNeon();
-      }
+      void this.connect(session?.access_token).catch((error) => {
+        console.warn("[mobile-realtime] Could not connect Neon Realtime:", error);
+      });
     });
     this.authSubscription = data.subscription;
 
     // Auth state may already be restored before App mounts.
     void getMobileAuthToken().then(async (token) => {
       await this.connectSupabaseBroadcast(token ?? undefined);
-      if (token) await this.connect(token);
+      await this.connect(token ?? undefined);
     }).catch((error) => {
       console.warn("[mobile-realtime] Could not initialize auth:", error);
     });
@@ -99,14 +95,12 @@ export class MobileRealtimeService {
 
   private static async fetchSealedClock(accessToken?: string): Promise<SealedClockResponse> {
     const token = accessToken ?? await getMobileAuthToken();
-    if (!token) throw new Error("A signed-in session is required for mobile realtime.");
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
 
     const response = await fetch(`${getApiBaseUrl()}/api/realtime/change-clock`, {
       method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
     });
     if (!response.ok) {
       throw new Error(`Realtime capability request failed (HTTP ${response.status}).`);
