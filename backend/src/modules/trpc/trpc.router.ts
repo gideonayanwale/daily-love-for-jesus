@@ -709,9 +709,9 @@ export function buildAppRouter(
         console.error('[super-admin-overview] audit events failed:', error);
       }
 
-      let databaseHealth = {
-        neon: { connected: false, error: 'health_check_failed' as string | null },
-        supabase: { connected: false, error: 'health_check_failed' as string | null },
+      let databaseHealth: Awaited<ReturnType<typeof databaseService.checkHealth>> = {
+        neon: { connected: false, error: 'health_check_failed' },
+        supabase: { connected: false, error: 'health_check_failed' },
       };
       let schemaHealth = {
         neon: { checked: false, missingTables: [] as string[] },
