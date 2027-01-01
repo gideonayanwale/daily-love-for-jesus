@@ -359,6 +359,9 @@ export const readingLogs = pgTable(
     contentType: varchar("content_type", { length: 50 }).default("bible_chapter").notNull(), // 'bible_chapter' | 'devotional' | 'reading_assignment'
     bookNumber: integer("book_number"),
     chapter: integer("chapter"),
+    translationCode: varchar("translation_code", { length: 20 }),
+    startVerse: integer("start_verse"),
+    endVerse: integer("end_verse"),
     timeSpent: integer("time_spent").default(0).notNull(), // seconds
     versesRead: integer("verses_read").default(0).notNull(), // verse count for Bible chapter activity
     scrollDepth: integer("scroll_depth").default(100), // percentage
