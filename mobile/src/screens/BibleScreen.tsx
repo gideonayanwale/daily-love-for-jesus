@@ -37,6 +37,7 @@ import {
 } from '../lib/dabibleAudio';
 import { fetchDaBibleChapter } from '../lib/dabibleBible';
 import { getOfflineChapter, saveOfflineChapter } from '../lib/mobileBibleStorage';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
 export function BibleScreen() {
   const navigation = useNavigation<any>();
@@ -107,6 +108,8 @@ export function BibleScreen() {
       setIsLoading(false);
     }
   };
+
+  useDatabaseRealtimeRefresh(loadVerses);
 
   useEffect(() => {
     mobileNarrator.stop();
