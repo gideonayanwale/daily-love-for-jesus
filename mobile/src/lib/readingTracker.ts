@@ -16,6 +16,9 @@ export interface ReadingLogPayload {
   contentType: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
   bookNumber?: number;
   chapter?: number;
+  translationCode?: string;
+  startVerse?: number;
+  endVerse?: number;
   timeSpent: number;       // In seconds
   versesRead?: number;
   scrollDepth: number;     // 0-100 percentage
@@ -138,6 +141,9 @@ export class ReadingTrackerService {
     contentType?: "bible_chapter" | "devotional" | "hymn" | "reading_assignment";
     bookNumber?: number;
     chapter?: number;
+    translationCode?: string;
+    startVerse?: number;
+    endVerse?: number;
     timeSpentSeconds: number;
     versesRead?: number;
     scrollDepth?: number;
@@ -157,6 +163,9 @@ export class ReadingTrackerService {
       contentType: params.contentType ?? "bible_chapter",
       bookNumber: params.bookNumber,
       chapter: params.chapter,
+      translationCode: params.translationCode,
+      startVerse: params.startVerse,
+      endVerse: params.endVerse,
       timeSpent: Math.max(1, params.timeSpentSeconds),
       versesRead: params.versesRead ?? 0,
       scrollDepth: params.scrollDepth ?? 100,
