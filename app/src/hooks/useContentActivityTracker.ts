@@ -9,6 +9,9 @@ interface ContentActivityOptions {
   contentType: TrackedContentType;
   bookNumber?: number;
   chapter?: number;
+  translationCode?: string;
+  startVerse?: number;
+  endVerse?: number;
   versesRead?: number;
   enabled?: boolean;
 }
@@ -20,6 +23,9 @@ export function useContentActivityTracker({
   contentType,
   bookNumber,
   chapter,
+  translationCode,
+  startVerse,
+  endVerse,
   versesRead = 0,
   enabled = true,
 }: ContentActivityOptions) {
@@ -72,6 +78,9 @@ export function useContentActivityTracker({
         sessionId,
         bookNumber,
         chapter,
+        translationCode,
+        startVerse,
+        endVerse,
         versesRead: isFirstCompletion ? versesRead : 0,
         timeSpent: Math.max(1, seconds),
         scrollDepth: maxScrollDepth,
@@ -111,5 +120,5 @@ export function useContentActivityTracker({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('dlfj:activity-complete', onForceComplete);
     };
-  }, [contentId, contentType, bookNumber, chapter, versesRead, enabled, isAuthenticated, hasProfile]);
+  }, [contentId, contentType, bookNumber, chapter, translationCode, startVerse, endVerse, versesRead, enabled, isAuthenticated, hasProfile]);
 }

@@ -337,6 +337,9 @@ export function buildAppRouter(
           contentType: z.enum(['bible_chapter', 'devotional', 'hymn', 'reading_assignment']),
           bookNumber: z.number().int().positive().optional(),
           chapter: z.number().int().positive().optional(),
+          translationCode: z.string().trim().min(1).max(20).optional(),
+          startVerse: z.number().int().positive().optional(),
+          endVerse: z.number().int().positive().optional(),
           timeSpent: z.number().int().min(1).max(86400),
           versesRead: z.number().int().min(0).max(1000).optional(),
           scrollDepth: z.number().int().min(0).max(100),
@@ -369,6 +372,9 @@ export function buildAppRouter(
             contentType: input.contentType,
             bookNumber: input.bookNumber ?? null,
             chapter: input.chapter ?? null,
+            translationCode: input.translationCode ?? null,
+            startVerse: input.startVerse ?? null,
+            endVerse: input.endVerse ?? null,
             timeSpent: input.timeSpent,
             versesRead: input.versesRead ?? 0,
             scrollDepth: input.scrollDepth,
@@ -413,11 +419,16 @@ export function buildAppRouter(
           contentType: schema.readingLogs.contentType,
           bookNumber: sql<number | null>`max(${schema.readingLogs.bookNumber})`,
           chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
+          bookName: sql<string | null>`max(${schema.bibleBooks.name})`,
+          translationCode: sql<string | null>`max(${schema.readingLogs.translationCode})`,
+          startVerse: sql<number | null>`min(${schema.readingLogs.startVerse})`,
+          endVerse: sql<number | null>`max(${schema.readingLogs.endVerse})`,
           timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
           versesRead: sql<number>`coalesce(max(${schema.readingLogs.versesRead}), 0)::int`,
           scrollDepth: sql<number | null>`max(${schema.readingLogs.scrollDepth})`,
           completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
         }).from(schema.readingLogs)
+          .leftJoin(schema.bibleBooks, eq(schema.readingLogs.bookNumber, schema.bibleBooks.bookNumber))
           .where(eq(schema.readingLogs.userId, ctx.user.id))
           .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
           .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
@@ -615,6 +626,39 @@ export function buildAppRouter(
             }),
             total,
           };
+        }),
+      detail: strictAdminProcedure
+        .input(z.object({
+          userId: z.string().uuid(),
+          limit: z.number().int().min(1).max(100).default(30),
+          offset: z.number().int().min(0).max(100000).default(0),
+        }))
+        .query(async ({ input }) => {
+          const contentDb = databaseService.getContentDb();
+          const rows = await contentDb.select({
+            id: schema.readingLogs.id,
+            contentId: schema.readingLogs.contentId,
+            contentType: schema.readingLogs.contentType,
+            bookNumber: schema.readingLogs.bookNumber,
+            bookName: schema.bibleBooks.name,
+            chapter: schema.readingLogs.chapter,
+            translationCode: schema.readingLogs.translationCode,
+            startVerse: schema.readingLogs.startVerse,
+            endVerse: schema.readingLogs.endVerse,
+            versesRead: schema.readingLogs.versesRead,
+            timeSpent: schema.readingLogs.timeSpent,
+            scrollDepth: schema.readingLogs.scrollDepth,
+            completedAt: schema.readingLogs.completedAt,
+          }).from(schema.readingLogs)
+            .leftJoin(schema.bibleBooks, eq(schema.readingLogs.bookNumber, schema.bibleBooks.bookNumber))
+            .where(eq(schema.readingLogs.userId, input.userId))
+            .orderBy(desc(schema.readingLogs.completedAt))
+            .limit(input.limit)
+            .offset(input.offset);
+          const countRows = await contentDb.select({
+            count: sql<number>`count(*)::int`,
+          }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, input.userId));
+          return { items: rows, total: countRows[0]?.count ?? 0 };
         }),
     }),
 

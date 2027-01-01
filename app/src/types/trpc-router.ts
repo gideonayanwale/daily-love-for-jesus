@@ -18,6 +18,9 @@ export const appRouter = t.router({
       contentType: z.enum(["bible_chapter", "devotional", "hymn", "reading_assignment"]),
       bookNumber: z.number().int().positive().optional(),
       chapter: z.number().int().positive().optional(),
+      translationCode: z.string().min(1).max(20).optional(),
+      startVerse: z.number().int().positive().optional(),
+      endVerse: z.number().int().positive().optional(),
       timeSpent: z.number().int().min(1).max(86400),
       versesRead: z.number().int().min(0).max(1000).optional(),
       scrollDepth: z.number().int().min(0).max(100),
@@ -30,7 +33,7 @@ export const appRouter = t.router({
       hymnSessions: 0, completedSessions: 0, completedBibleSessions: 0, completedDevotionalSessions: 0, completedHymnSessions: 0, completionPercent: 0, uniqueChapters: 0,
       uniqueBooks: 0, weekSessions: 0, monthSessions: 0, streakDays: 0, lastActivityAt: null as Date | null,
       daily: [] as Array<{ day: string; sessions: number; seconds: number }>,
-      recent: [] as Array<{ sessionId: string; contentId: string; contentType: string; bookNumber: number | null; chapter: number | null; timeSpent: number; versesRead: number; scrollDepth: number | null; completedAt: Date }>,
+      recent: [] as Array<{ sessionId: string; contentId: string; contentType: string; bookNumber: number | null; bookName: string | null; chapter: number | null; translationCode: string | null; startVerse: number | null; endVerse: number | null; timeSpent: number; versesRead: number; scrollDepth: number | null; completedAt: Date }>,
     })),
   }),
   userActivity: t.router({
@@ -45,6 +48,19 @@ export const appRouter = t.router({
         bibleSessions: number; devotionalSessions: number; hymnSessions: number;
         completedSessions: number; completedBibleSessions: number; completedDevotionalSessions: number; completedHymnSessions: number; completionPercent: number; uniqueChapters: number;
         uniqueBooks: number; streakDays: number; weekSessions: number; monthSessions: number; lastActivityAt: Date | null;
+      }>,
+      total: 0,
+    })),
+    detail: t.procedure.input(z.object({
+      userId: z.string().uuid(),
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).optional(),
+    })).query(async () => ({
+      items: [] as Array<{
+        id: number; contentId: string; contentType: string; bookNumber: number | null;
+        bookName: string | null; chapter: number | null; translationCode: string | null;
+        startVerse: number | null; endVerse: number | null; versesRead: number;
+        timeSpent: number; scrollDepth: number | null; completedAt: Date;
       }>,
       total: 0,
     })),
