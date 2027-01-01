@@ -97,14 +97,12 @@ export default function SuperAdminDashboard() {
     search: deferredSearch || undefined,
   }, {
     enabled: isSuperAdmin,
-    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     placeholderData: (previous) => previous,
   });
 
   const query = trpc.superAdminOverview.useQuery(undefined, {
     enabled: isSuperAdmin,
-    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,
   });
