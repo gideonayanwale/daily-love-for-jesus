@@ -52,4 +52,12 @@ SELECT app_private.install_dlfj_database_change_triggers();
 
 Neon Realtime currently does not enforce Postgres RLS on the live query subscription. The live query therefore reads only the non-sensitive metadata clock in the private `app_private` schema. Personal rows continue to be retrieved through the authenticated application API; the outstanding dedicated non-bypass DB role work for `reading_logs` remains separate from this invalidation feature.
 
-The code and migration files are staged in PR #22. The two production migrations and runtime variables are not applied/configured by this change. Live production updates will begin after the migrations are applied to the intended Neon and Supabase projects and the runtime variables are set on the actual deployment projects.
+## Production rollout record (2027-01-01)
+
+- Neon production branch `br-rapid-forest-az9pevic` in project `solitary-mud-89928704`: migrations `0006` through `0009` are applied and recorded in `drizzle.__drizzle_migrations`. The metadata clock advanced in a no-row-update smoke test, and 35 public-table statement triggers are installed.
+- Supabase project `dailyloveforjesus` (`jxkjxrcycuvozcnezhua`): migration `database_realtime_invalidations_20270101` is recorded. It installed 33 public-table statement triggers and the metadata-only read policy; a no-row-update smoke test emitted a `database_changed` Broadcast.
+- Vercel project `daily-love-for-jesus` (the `daily-love-for-jesus-beryl.vercel.app` production domain): production environment variables `NEON_REALTIME_SECRET`, `NEON_REALTIME_URL`, and `VITE_NEON_REALTIME_URL` are configured. The same values are scoped to the `redesign/super-admin-experience` preview branch.
+- Neon Realtime is enabled, but `allowed_origins` remains empty. Narrowing it to the production origin restarts Neon computes and requires an approved maintenance window.
+- The frontend/backend implementation is still staged in draft PR #22. It is not live on the production domain until the reviewed PR is merged and Vercel successfully deploys that commit. The latest successful GitHub CI run is on the PR code; Vercel's one-deployment-per-day API limit prevented a fresh preview build after the earlier preview failure on an older commit.
+
+The Broadcast/live-query payloads contain only invalidation metadata. Application data continues to be pulled through existing authenticated APIs and RLS policies.
