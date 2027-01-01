@@ -18,6 +18,9 @@ export const appRouter = t.router({
       contentType: z.enum(["bible_chapter", "devotional", "hymn", "reading_assignment"]),
       bookNumber: z.number().int().positive().optional(),
       chapter: z.number().int().positive().optional(),
+      translationCode: z.string().min(1).max(20).optional(),
+      startVerse: z.number().int().positive().optional(),
+      endVerse: z.number().int().positive().optional(),
       timeSpent: z.number().int().min(1).max(86400),
       versesRead: z.number().int().min(0).max(1000).optional(),
       scrollDepth: z.number().int().min(0).max(100),
@@ -30,7 +33,7 @@ export const appRouter = t.router({
       hymnSessions: 0, completedSessions: 0, completedBibleSessions: 0, completedDevotionalSessions: 0, completedHymnSessions: 0, completionPercent: 0, uniqueChapters: 0,
       uniqueBooks: 0, weekSessions: 0, monthSessions: 0, streakDays: 0, lastActivityAt: null as Date | null,
       daily: [] as Array<{ day: string; sessions: number; seconds: number }>,
-      recent: [] as Array<{ sessionId: string; contentId: string; contentType: string; bookNumber: number | null; chapter: number | null; timeSpent: number; versesRead: number; scrollDepth: number | null; completedAt: Date }>,
+      recent: [] as Array<{ sessionId: string; contentId: string; contentType: string; bookNumber: number | null; bookName: string | null; chapter: number | null; translationCode: string | null; startVerse: number | null; endVerse: number | null; timeSpent: number; versesRead: number; scrollDepth: number | null; completedAt: Date }>,
     })),
   }),
   userActivity: t.router({
@@ -45,6 +48,19 @@ export const appRouter = t.router({
         bibleSessions: number; devotionalSessions: number; hymnSessions: number;
         completedSessions: number; completedBibleSessions: number; completedDevotionalSessions: number; completedHymnSessions: number; completionPercent: number; uniqueChapters: number;
         uniqueBooks: number; streakDays: number; weekSessions: number; monthSessions: number; lastActivityAt: Date | null;
+      }>,
+      total: 0,
+    })),
+    detail: t.procedure.input(z.object({
+      userId: z.string().uuid(),
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).optional(),
+    })).query(async () => ({
+      items: [] as Array<{
+        id: number; contentId: string; contentType: string; bookNumber: number | null;
+        bookName: string | null; chapter: number | null; translationCode: string | null;
+        startVerse: number | null; endVerse: number | null; versesRead: number;
+        timeSpent: number; scrollDepth: number | null; completedAt: Date;
       }>,
       total: 0,
     })),
@@ -70,14 +86,34 @@ export const appRouter = t.router({
     }>),
     markRead: t.procedure.input(z.object({ id: z.number().int().positive() })).mutation(async () => ({ success: true })),
     markAllRead: t.procedure.mutation(async () => ({ success: true, updated: 0 })),
+    summary: t.procedure.query(async () => ({
+      items: [] as Array<{ id: number; title: string; body: string; category: string; isRead: boolean; createdAt: Date }>,
+      unreadCount: 0,
+      canSend: false,
+    })),
+    markDashboardRead: t.procedure.input(z.object({ id: z.number() })).mutation(async () => ({ success: true })),
+    sendBroadcast: t.procedure.input(z.object({
+      title: z.string(), body: z.string(),
+      category: z.enum(['announcement', 'reminder', 'system']).optional(),
+    })).mutation(async () => ({ success: true, recipientCount: 0, realtimeDelivered: false })),
   }),
   superAdminOverview: t.procedure.query(async () => ({
     generatedAt: new Date().toISOString(),
     metrics: {
-      users: 0, elevatedAdmins: 0, communities: 0, activeCommunities: 0,
-      groups: 0, activeGroupMemberships: 0, readingLogs: 0, bibleTranslations: 0,
-      bibleVerses: 0, hymns: 0, devotionals: 0, chatMessages: 0,
-      notifications: 0, anonymousVisits: 0,
+      users: null as number | null, elevatedAdmins: null as number | null,
+      communities: null as number | null, activeCommunities: null as number | null,
+      groups: null as number | null, activeGroupMemberships: null as number | null,
+      readingLogs: null as number | null, bibleTranslations: null as number | null,
+      bibleVerses: null as number | null, hymns: null as number | null,
+      devotionals: null as number | null, chatMessages: null as number | null,
+      notifications: null as number | null, anonymousVisits: null as number | null,
+    },
+    metricErrors: {} as Record<string, string>,
+    accountMetricsError: null as string | null,
+    recentAuditEventsError: null as string | null,
+    schemaHealth: {
+      neon: { checked: false, missingTables: [] as string[] },
+      supabase: { checked: false, missingTables: [] as string[] },
     },
     databaseHealth: {
       neon: { connected: false, latencyMs: null as number | null, error: null as string | null },
@@ -218,7 +254,7 @@ export const appRouter = t.router({
   media: t.router({
     uploadUrl: t.procedure
       .input(z.object({ fileName: z.string(), mimeType: z.string(), folder: z.string().optional() }))
-      .mutation(async () => ({ uploadUrl: '' as string, fields: {} as Record<string, string | number> })),
+      .mutation(async () => ({ uploadUrl: '' as string, fields: {} as Record<string, string | number | boolean> })),
     archiveToSupabase: t.procedure
       .input(z.object({ cloudinaryUrl: z.string(), fileName: z.string() }))
       .mutation(async () => ({ supabaseUrl: '' as string })),
@@ -304,6 +340,29 @@ export const appRouter = t.router({
     remove: t.procedure
       .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
       .mutation(async () => ({ success: true })),
+  }),
+
+  gathering: t.router({
+    eligibility: t.procedure.query(async () => ({ eligible: false, communityCount: 0, identityProtectionConfigured: false, canManageBoxes: false })),
+    boxes: t.procedure.query(async () => [] as any[]),
+    createBox: t.procedure.input(z.object({ title: z.string(), description: z.string().optional() })).mutation(async () => ({} as any)),
+    setBoxStatus: t.procedure.input(z.object({ boxId: z.string(), status: z.enum(['active','closed','archived']), reason: z.string().optional() })).mutation(async () => ({ success: true })),
+    threads: t.procedure.input(z.object({ boxId: z.string() })).query(async () => [] as any[]),
+    createThread: t.procedure.input(z.object({ boxId: z.string(), title: z.string(), body: z.string().optional(), attachments: z.array(z.any()).optional() })).mutation(async () => ({ id: '', title: '', status: 'open' })),
+    posts: t.procedure.input(z.object({ threadId: z.string() })).query(async () => [] as any[]),
+    createPost: t.procedure.input(z.object({ threadId: z.string(), parentPostId: z.string().optional(), body: z.string().optional(), attachments: z.array(z.any()).optional() })).mutation(async () => ({} as any)),
+    uploadSignature: t.procedure.input(z.object({ resourceType: z.enum(['image','video','raw']).optional() })).mutation(async () => ({ uploadUrl: '', publicId: '', resourceType: 'image', fields: {} as Record<string, string | number> })),
+    reportPost: t.procedure.input(z.object({ postId: z.string(), reason: z.string() })).mutation(async () => ({ success: true })),
+    moderate: t.procedure.input(z.object({ postId: z.string().optional(), threadId: z.string().optional(), action: z.enum(['hide','restore','lock_thread','unlock_thread']), reason: z.string() })).mutation(async () => ({ success: true, auditRecorded: true })),
+  }),
+  readingJourney: t.router({
+    catalog: t.procedure.query(async () => [] as any[]),
+    active: t.procedure.query(async () => null as any),
+    start: t.procedure.input(z.object({ planId: z.string() })).mutation(async () => ({} as any)),
+    pause: t.procedure.mutation(async () => ({ success: true })),
+    resume: t.procedure.mutation(async () => ({ success: true })),
+    completeChapter: t.procedure.input(z.object({ bookNumber: z.number(), chapter: z.number() })).mutation(async () => ({ success: true, alreadyCompleted: false })),
+    analytics: t.procedure.query(async () => ({} as any)),
   }),
   anonymousLog: t.router({
     list: t.procedure

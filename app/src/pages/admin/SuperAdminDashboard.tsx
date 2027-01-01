@@ -11,7 +11,7 @@ import {
 
 function MetricCard({ label, value, icon: Icon }: {
   label: string;
-  value: number;
+  value: number | null;
   icon: ComponentType<{ className?: string }>;
 }) {
   return (
@@ -22,7 +22,7 @@ function MetricCard({ label, value, icon: Icon }: {
           <Icon className="h-4 w-4" />
         </span>
       </div>
-      <p className="mt-3 text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white sm:text-3xl">{value.toLocaleString()}</p>
+      <p className="mt-3 text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white sm:text-3xl">{value === null ? 'Unavailable' : value.toLocaleString()}</p>
     </article>
   );
 }
@@ -31,11 +31,16 @@ export default function SuperAdminDashboard() {
   const { isSuperAdmin } = useAuth();
   const [activitySearch, setActivitySearch] = useState('');
   const [activityOffset, setActivityOffset] = useState(0);
+  const [selectedActivityUserId, setSelectedActivityUserId] = useState<string | null>(null);
   const userActivity = trpc.userActivity.list.useQuery({ limit: 25, offset: activityOffset, search: activitySearch.trim() || undefined }, {
     enabled: isSuperAdmin,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });
+  const accountActivityDetail = trpc.userActivity.detail.useQuery(
+    { userId: selectedActivityUserId ?? '', limit: 30, offset: 0 },
+    { enabled: isSuperAdmin && Boolean(selectedActivityUserId), refetchInterval: 30_000, refetchOnWindowFocus: true },
+  );
   const query = trpc.superAdminOverview.useQuery(undefined, {
     enabled: isSuperAdmin,
     refetchInterval: 30_000,
@@ -49,6 +54,7 @@ export default function SuperAdminDashboard() {
 
   const metrics = query.data?.metrics;
   const health = query.data?.databaseHealth;
+  const schemaHealth = query.data?.schemaHealth;
 
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 px-3 py-4 sm:px-6 sm:py-6">
@@ -76,21 +82,31 @@ export default function SuperAdminDashboard() {
       ) : (
         <>
           <section aria-label="Application metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            <MetricCard label="Registered users" value={metrics?.users ?? 0} icon={Users} />
-            <MetricCard label="Elevated admins" value={metrics?.elevatedAdmins ?? 0} icon={ShieldCheck} />
-            <MetricCard label="Communities" value={metrics?.communities ?? 0} icon={Building2} />
-            <MetricCard label="Active communities" value={metrics?.activeCommunities ?? 0} icon={Activity} />
-            <MetricCard label="Groups / classes" value={metrics?.groups ?? 0} icon={GraduationCap} />
-            <MetricCard label="Active memberships" value={metrics?.activeGroupMemberships ?? 0} icon={Users} />
-            <MetricCard label="Reading records" value={metrics?.readingLogs ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Hymns" value={metrics?.hymns ?? 0} icon={Music} />
-            <MetricCard label="Devotionals" value={metrics?.devotionals ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Chat messages" value={metrics?.chatMessages ?? 0} icon={MessageSquare} />
-            <MetricCard label="Notifications" value={metrics?.notifications ?? 0} icon={Bell} />
-            <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? 0} icon={Eye} />
+            <MetricCard label="Registered users" value={metrics?.users ?? null} icon={Users} />
+            <MetricCard label="Elevated admins" value={metrics?.elevatedAdmins ?? null} icon={ShieldCheck} />
+            <MetricCard label="Communities" value={metrics?.communities ?? null} icon={Building2} />
+            <MetricCard label="Active communities" value={metrics?.activeCommunities ?? null} icon={Activity} />
+            <MetricCard label="Groups / classes" value={metrics?.groups ?? null} icon={GraduationCap} />
+            <MetricCard label="Active memberships" value={metrics?.activeGroupMemberships ?? null} icon={Users} />
+            <MetricCard label="Reading records" value={metrics?.readingLogs ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Hymns" value={metrics?.hymns ?? null} icon={Music} />
+            <MetricCard label="Devotionals" value={metrics?.devotionals ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Chat messages" value={metrics?.chatMessages ?? null} icon={MessageSquare} />
+            <MetricCard label="Notifications" value={metrics?.notifications ?? null} icon={Bell} />
+            <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? null} icon={Eye} />
           </section>
+          {Object.keys(query.data?.metricErrors ?? {}).length > 0 && (
+            <section role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              <p className="font-semibold">Some metrics could not be retrieved.</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {Object.entries(query.data?.metricErrors ?? {}).map(([key, message]) => (
+                  <li key={key}><span className="font-medium">{key.replace(/([A-Z])/g, ' $1').toLowerCase()}:</span> {message}</li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -122,6 +138,9 @@ export default function SuperAdminDashboard() {
                         <p className="break-all text-xs text-zinc-500">{account.email || account.id}</p>
                         <p className="mt-1 text-xs capitalize text-zinc-500">{account.role.replace(/_/g, ' ')} · {account.lastActivityAt ? `Last active ${new Date(account.lastActivityAt).toLocaleString()}` : 'No reading activity yet'}</p>
                       </div>
+                      <Button size="sm" variant="outline" onClick={() => setSelectedActivityUserId((current) => current === account.id ? null : account.id)}>
+                        {selectedActivityUserId === account.id ? 'Hide history' : 'View history'}
+                      </Button>
                       <div className="grid grid-cols-3 gap-2 text-right sm:min-w-[280px]">
                         <div><p className="text-base font-semibold tabular-nums">{account.totalSessions}</p><p className="text-[11px] text-zinc-500">Sessions</p></div>
                         <div><p className="text-base font-semibold tabular-nums">{account.completionPercent}%</p><p className="text-[11px] text-zinc-500">Completed</p></div>
@@ -140,6 +159,38 @@ export default function SuperAdminDashboard() {
                 ))}
               </div>
             )}
+            {selectedActivityUserId ? (
+              <section aria-label="Selected account reading history" className="mt-4 rounded-xl border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-900 dark:bg-amber-950/10">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Detailed activity history</h3>
+                  <Button size="sm" variant="ghost" onClick={() => setSelectedActivityUserId(null)}>Close</Button>
+                </div>
+                {accountActivityDetail.isLoading ? (
+                  <p className="py-4 text-xs text-zinc-500">Loading activity history…</p>
+                ) : accountActivityDetail.error ? (
+                  <p role="alert" className="py-4 text-xs text-rose-600">{accountActivityDetail.error.message}</p>
+                ) : accountActivityDetail.data?.items.length ? (
+                  <div className="mt-2 divide-y divide-zinc-200 dark:divide-zinc-800">
+                    {accountActivityDetail.data.items.map((item) => (
+                      <article key={item.id} className="py-3 text-xs">
+                        <p className="font-semibold capitalize text-zinc-900 dark:text-zinc-100">
+                          {item.contentType === 'bible_chapter'
+                            ? `${item.bookName ?? (item.bookNumber ? `Book ${item.bookNumber}` : 'Bible')} · Chapter ${item.chapter ?? '—'}`
+                            : `${item.contentType.replace(/_/g, ' ')} · ${item.contentId}`}
+                        </p>
+                        <p className="mt-1 text-zinc-500">
+                          {item.contentType === 'bible_chapter' ? `${item.translationCode ?? 'Translation not captured'} · ${item.startVerse && item.endVerse ? `Verses ${item.startVerse}–${item.endVerse}` : 'Verse range not captured'} · ${item.versesRead} verses` : `${item.scrollDepth ?? 0}% viewed`}
+                          {' · '}{Math.floor(item.timeSpent / 60)} min
+                        </p>
+                        <time className="mt-1 block text-zinc-500">{new Date(item.completedAt).toLocaleString()}</time>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="py-4 text-xs text-zinc-500">No activity records are available for this account.</p>
+                )}
+              </section>
+            ) : null}
             <div className="mt-4 flex items-center justify-between gap-3">
               <p className="text-xs text-zinc-500">Showing {userActivity.data?.items.length ?? 0} of {userActivity.data?.total ?? 0} accounts</p>
               <div className="flex gap-2">
@@ -171,7 +222,24 @@ export default function SuperAdminDashboard() {
                   );
                 })}
               </div>
-              <p className="mt-3 text-xs text-zinc-500">Health checks confirm database connectivity, not the completeness of every table or background task.</p>
+              {schemaHealth && (['neon', 'supabase'] as const).map((name) => {
+                const item = schemaHealth[name];
+                return (
+                  <div key={name} className="mt-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{name} schema</p>
+                    {!item.checked ? (
+                      <p className="mt-1 text-xs text-rose-600">Schema inspection unavailable.</p>
+                    ) : item.missingTables.length === 0 ? (
+                      <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">Required dashboard tables present.</p>
+                    ) : (
+                      <div className="mt-1 text-xs text-rose-700 dark:text-rose-400">
+                        Missing tables: {item.missingTables.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              <p className="mt-3 text-xs text-zinc-500">Connectivity and required table presence are checked separately.</p>
             </article>
 
             <article className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
@@ -180,7 +248,9 @@ export default function SuperAdminDashboard() {
                 <span className="text-xs text-zinc-500">Latest 12</span>
               </div>
               <div className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
-                {(query.data?.recentAuditEvents ?? []).length === 0 ? (
+                {query.data?.recentAuditEventsError ? (
+                  <p role="alert" className="py-5 text-sm text-rose-600">{query.data.recentAuditEventsError}</p>
+                ) : (query.data?.recentAuditEvents ?? []).length === 0 ? (
                   <p className="py-5 text-sm text-zinc-500">No audit events recorded yet.</p>
                 ) : query.data?.recentAuditEvents.map((event) => (
                   <div key={event.id} className="flex items-start justify-between gap-3 py-3">

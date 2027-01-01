@@ -8,146 +8,71 @@ export default function Bible() {
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'old' | 'new'>('all');
   const [bibleLanguage, setBibleLanguage] = useState<'en' | 'yo'>('en');
-
   const { data: books, isLoading } = trpc.bible.books.useQuery();
 
   const filteredBooks = books?.filter((book) => {
     const matchesTestament = activeTab === 'all' || book.testament === activeTab;
-    const matchesSearch =
-      !search ||
+    const matchesSearch = !search ||
       book.name.toLowerCase().includes(search.toLowerCase()) ||
       book.shortName.toLowerCase().includes(search.toLowerCase());
     return matchesTestament && matchesSearch;
   });
-
-  const oldCount = books?.filter((b) => b.testament === 'old').length ?? 39;
-  const newCount = books?.filter((b) => b.testament === 'new').length ?? 27;
+  const oldCount = books?.filter((book) => book.testament === 'old').length ?? 39;
+  const newCount = books?.filter((book) => book.testament === 'new').length ?? 27;
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-2 border-b border-zinc-200 dark:border-zinc-800">
-        <div>
-          <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 text-xs font-bold uppercase tracking-wider mb-1">
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>The Holy Scriptures</span>
+    <main className="mx-auto max-w-6xl space-y-5 pb-10">
+      <header className="flex flex-col gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"><BookOpen className="h-5 w-5" /></div>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">Holy Bible</h1>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Choose a book and continue reading.</p>
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50">
-            Holy Bible
-          </h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Explore all 66 books with chapter navigation, audio narration, and verse comparison
-          </p>
         </div>
-
-        {/* Search input */}
-        <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search books (e.g. Genesis, Rom, Psalms)..."
-            className="w-full pl-10 pr-4 py-2 bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
-          />
+        <div className="inline-flex self-start rounded-xl border border-zinc-200 bg-white p-1 dark:border-zinc-800 dark:bg-zinc-900">
+          <button type="button" onClick={() => setBibleLanguage('en')} aria-pressed={bibleLanguage === 'en'} className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${bibleLanguage === 'en' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800'}`}>English</button>
+          <button type="button" onClick={() => setBibleLanguage('yo')} aria-pressed={bibleLanguage === 'yo'} className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${bibleLanguage === 'yo' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800'}`}>Yorùbá</button>
         </div>
-      </div>
-
-      {/* Choose a distinct English or Yorùbá Bible reading view. */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <button type="button" onClick={() => setBibleLanguage('en')} className={`rounded-2xl border p-4 text-left transition-colors ${bibleLanguage === 'en' ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0c0c0f]'}`}>
-          <span className="block text-sm font-bold text-zinc-950 dark:text-zinc-50">English Bible</span>
-          <span className="block mt-1 text-xs text-zinc-500 dark:text-zinc-400">Read the existing English translations.</span>
-        </button>
-        <button type="button" onClick={() => setBibleLanguage('yo')} className={`rounded-2xl border p-4 text-left transition-colors ${bibleLanguage === 'yo' ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0c0c0f]'}`}>
-          <span className="block text-sm font-bold text-zinc-950 dark:text-zinc-50">Bíbélì Yorùbá</span>
-          <span className="block mt-1 text-xs text-zinc-500 dark:text-zinc-400">Read Yorùbá chapters served directly by DaBible.</span>
-        </button>
-      </div>
-
-      {/* ── Testament Filter Tabs ───────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={() => setActiveTab('all')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === 'all'
-              ? 'bg-amber-500 text-slate-950 shadow-sm'
-              : 'bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-          }`}
-        >
-          All 66 Books
-        </button>
-        <button
-          onClick={() => setActiveTab('old')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === 'old'
-              ? 'bg-amber-500 text-slate-950 shadow-sm'
-              : 'bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-          }`}
-        >
-          Old Testament ({oldCount})
-        </button>
-        <button
-          onClick={() => setActiveTab('new')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === 'new'
-              ? 'bg-amber-500 text-slate-950 shadow-sm'
-              : 'bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-          }`}
-        >
-          New Testament ({newCount})
-        </button>
-      </div>
-
-      {/* ── Books Grid ──────────────────────────────────────────────────────── */}
+      </header>
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <label className="relative block w-full sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a Bible book…" aria-label="Search Bible books" className="w-full rounded-xl border border-zinc-200 bg-white py-3 pl-10 pr-4 text-sm text-zinc-900 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100" />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {([
+            { id: 'all', label: `All books · ${books?.length ?? 66}` },
+            { id: 'old', label: `Old Testament · ${oldCount}` },
+            { id: 'new', label: `New Testament · ${newCount}` },
+          ] as const).map((tab) => (
+            <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} aria-pressed={activeTab === tab.id} className={`rounded-full px-3.5 py-2 text-xs font-semibold transition ${activeTab === tab.id ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'border border-zinc-200 bg-white text-zinc-600 hover:border-amber-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'}`}>{tab.label}</button>
+          ))}
+        </div>
+      </section>
       {isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          {Array.from({ length: 12 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-20 bg-white dark:bg-[#0c0c0f] rounded-2xl animate-pulse border border-zinc-200 dark:border-zinc-800"
-            />
-          ))}
-        </div>
-      ) : filteredBooks && filteredBooks.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{Array.from({ length: 12 }).map((_, index) => <div key={index} className="h-20 animate-pulse rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900" />)}</div>
+      ) : filteredBooks?.length ? (
+        <section aria-label="Bible books" className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {filteredBooks.map((book) => (
-            <div
-              key={book.id}
-              onClick={() => navigate(`/bible/${book.id}?language=${bibleLanguage}`)}
-              className="bg-white dark:bg-[#0c0c0f] border border-zinc-200 dark:border-zinc-800 hover:border-amber-400 dark:hover:border-amber-600 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all cursor-pointer group flex items-center justify-between"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-bold text-xs flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
-                  {book.shortName}
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-zinc-950 dark:text-zinc-50 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
-                    {book.name}
-                  </h3>
-                  <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-                    <span className="capitalize">{book.testament} Testament</span>
-                    <span>&bull;</span>
-                    <span>{book.chapters} {book.chapters === 1 ? 'Chapter' : 'Chapters'}</span>
-                  </div>
-                </div>
-              </div>
-
-              <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all" />
-            </div>
+            <button key={book.id} type="button" onClick={() => navigate(`/bible/${book.id}?language=${bibleLanguage}`)} className="group flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-3.5 text-left transition hover:border-amber-400 hover:bg-amber-50/40 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-amber-600 dark:hover:bg-amber-950/20">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-xs font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">{book.shortName}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{book.name}</span>
+                <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">{book.chapters} chapters <span className="px-1">·</span> {book.testament === 'old' ? 'Old Testament' : 'New Testament'}</span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-amber-600" />
+            </button>
           ))}
-        </div>
+        </section>
       ) : (
-        <div className="bg-white dark:bg-[#0c0c0f] rounded-2xl border border-zinc-200 dark:border-zinc-800 p-10 text-center space-y-2">
-          <BookOpen className="w-10 h-10 text-zinc-300 dark:text-zinc-700 mx-auto" />
-          <h4 className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
-            No books found
-          </h4>
-          <p className="text-xs text-zinc-400">
-            Try adjusting your search query or clear the filter.
-          </p>
+        <div className="rounded-2xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
+          <BookOpen className="mx-auto mb-2 h-8 w-8 text-zinc-300 dark:text-zinc-600" />
+          <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">No books found</p>
+          <p className="mt-1 text-xs text-zinc-500">Try another title or clear your search.</p>
+          {search && <button type="button" onClick={() => setSearch('')} className="mt-3 text-xs font-semibold text-amber-700 dark:text-amber-300">Clear search</button>}
         </div>
       )}
-    </div>
+    </main>
   );
 }

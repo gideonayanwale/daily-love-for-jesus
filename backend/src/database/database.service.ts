@@ -109,6 +109,52 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   getNeonDb(): any { return this.neonDb; }
   getSupabaseDb(): any { return this.supabaseDb; }
 
+  async checkSchemaHealth(): Promise<{
+    neon: { checked: boolean; missingTables: string[] };
+    supabase: { checked: boolean; missingTables: string[] };
+  }> {
+    const inspect = async (
+      client: ReturnType<typeof postgres> | null,
+      expectedTables: string[],
+    ): Promise<{ checked: boolean; missingTables: string[] }> => {
+      if (!client) return { checked: false, missingTables: expectedTables };
+      try {
+        const rows = await client`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`;
+        const existing = new Set(rows.map((row: { table_name: string }) => row.table_name));
+        return {
+          checked: true,
+          missingTables: expectedTables.filter((tableName) => !existing.has(tableName)),
+        };
+      } catch (error) {
+        this.logger.warn(`Database schema inspection failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+        return { checked: false, missingTables: expectedTables };
+      }
+    };
+
+    const [neon, directSupabase] = await Promise.all([
+      inspect(this.neonClient, [
+        'users', 'communities', 'groups', 'group_members', 'reading_logs',
+        'bible_translations', 'bible_verses', 'hymns', 'devotionals',
+        'chat_messages', 'chat_bulk_snapshots', 'notifications', 'audit_logs',
+      ]),
+      inspect(this.supabaseClient, ['users']),
+    ]);
+    let supabase = directSupabase;
+    if (!supabase.checked && this.supabaseRestClient) {
+      try {
+        const { error } = await this.supabaseRestClient
+          .from('users')
+          .select('id', { count: 'exact', head: true });
+        supabase = error
+          ? { checked: false, missingTables: ['users'] }
+          : { checked: true, missingTables: [] };
+      } catch {
+        supabase = { checked: false, missingTables: ['users'] };
+      }
+    }
+    return { neon, supabase };
+  }
+
   async checkHealth(): Promise<{
     neon: { connected: boolean; latencyMs?: number; error?: string };
     supabase: { connected: boolean; latencyMs?: number; error?: string };

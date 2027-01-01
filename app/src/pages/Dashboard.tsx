@@ -1,9 +1,10 @@
 import { useNavigate } from 'react-router';
+import DashboardNotifications from '@/components/DashboardNotifications';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import { canSeeAdminNavigation } from '@/components/adminRouteAccess';
 import { format } from 'date-fns';
-import { Loader2, Calendar, Bookmark, BookOpen, Music, CalendarHeart, Users, Settings, ShieldCheck, GraduationCap, ArrowRight, Share2, Heart } from 'lucide-react';
+import { Loader2, Calendar, Bookmark, BookOpen, BookMarked, MessageSquare, Music, CalendarHeart, Users, Settings, ShieldCheck, GraduationCap, ArrowRight, Share2, Heart } from 'lucide-react';
 
 function getRoleBadge(role?: string, isSuperAdmin = false, communityRole?: string) {
   if (isSuperAdmin) {
@@ -66,6 +67,8 @@ export default function Dashboard() {
     { label: 'Hymns', path: '/hymns', Icon: Music, color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400' },
     { label: 'Devotionals', path: '/devotionals', Icon: CalendarHeart, color: 'bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400' },
     { label: 'Community', path: '/community', Icon: Users, color: 'bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400' },
+    { label: 'The Gathering', path: '/gathering', Icon: MessageSquare, color: 'bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400' },
+    { label: 'Reading Journey', path: '/reading-journey', Icon: BookMarked, color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' },
     { label: 'Settings', path: '/settings', Icon: Settings, color: 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400' },
     ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
       ? [
@@ -378,8 +381,16 @@ export default function Dashboard() {
               {(activity?.recent ?? []).slice(0, 5).map((item, index) => (
                 <div key={`${item.contentId}:${item.completedAt}:${index}`} className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2 text-xs last:border-0 dark:border-zinc-800">
                   <div className="min-w-0">
-                    <p className="truncate font-medium capitalize text-zinc-800 dark:text-zinc-200">{item.contentType.replace(/_/g, ' ')} · {item.contentId}</p>
-                    <p className="text-zinc-500">{item.versesRead ? `${item.versesRead} verses` : `${item.scrollDepth ?? 0}% read`}</p>
+                    <p className="truncate font-medium capitalize text-zinc-800 dark:text-zinc-200">
+                      {item.contentType === 'bible_chapter'
+                        ? `${item.bookName ?? (item.bookNumber ? `Book ${item.bookNumber}` : 'Bible')} · Chapter ${item.chapter ?? '—'}`
+                        : `${item.contentType.replace(/_/g, ' ')} · ${item.contentId}`}
+                    </p>
+                    <p className="text-zinc-500">
+                      {item.contentType === 'bible_chapter'
+                        ? `${item.translationCode ?? 'Translation not captured'} · ${item.startVerse && item.endVerse ? `Verses ${item.startVerse}–${item.endVerse}` : 'Verse range not captured'}`
+                        : item.versesRead ? `${item.versesRead} verses` : `${item.scrollDepth ?? 0}% read`}
+                    </p>
                   </div>
                   <time className="shrink-0 text-zinc-500">{format(new Date(item.completedAt), 'MMM d, p')}</time>
                 </div>
@@ -389,6 +400,8 @@ export default function Dashboard() {
           </div>
         </div>
       </section>
+
+      <DashboardNotifications />
 
       {/* ── Quick Links ──────────────────────────────────────────────────────── */}
       <div>

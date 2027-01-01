@@ -2,7 +2,7 @@ import { initTRPC, TRPCError } from '@trpc/server';
 import { randomUUID } from 'node:crypto';
 import superjson from 'superjson';
 import { z } from 'zod';
-import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { AuthService } from '../auth/auth.service';
@@ -13,6 +13,8 @@ import { TelegramService } from '../telegram/telegram.service';
 import { FavoritesService } from '../favorites/favorites.service';
 import { CommunityService } from '../community/community.service';
 import * as cookie from 'cookie';
+import { buildGatheringRouter } from './gathering.router';
+import { buildReadingJourneyRouter } from './reading-journey.router';
 
 export interface TrpcContext {
   req: any;
@@ -73,6 +75,7 @@ export function buildAppRouter(
   favoritesService: FavoritesService,
   communityService: CommunityService,
   databaseService: DatabaseService,
+  publishNotificationBroadcast: (payload: { id: number; title: string; body: string; category: string; createdAt: string }) => Promise<boolean> = async () => false,
 ) {
   const getAllAccountUserIds = async () => {
     const accountDb = databaseService.getAccountDb();
@@ -175,6 +178,30 @@ export function buildAppRouter(
     return { recipientCount: deliveredIds.length, realtimeRecipients };
   };
 
+  const recordAdminAuditEvent = async (
+    actorId: string,
+    action: string,
+    resourceType: string,
+    resourceId: string | null,
+    metadata: Record<string, unknown> = {},
+  ) => {
+    try {
+      await databaseService.getContentDb().insert(schema.auditLogs).values({
+        actorId,
+        action,
+        resourceType,
+        resourceId,
+        metadata,
+        occurredAt: new Date(),
+      });
+    } catch (error) {
+      // The primary admin action has already succeeded. Audit failures are
+      // logged for operators and must not turn a successful action into a
+      // misleading client-side failure.
+      console.error('[admin-audit] Failed to record administrative event:', error);
+    }
+  };
+
   return createRouter({
     anonymousLog: createRouter({
       list: strictAdminProcedure
@@ -256,7 +283,7 @@ export function buildAppRouter(
           resourceType: z.string().trim().max(50).optional(),
           resourceId: z.string().trim().max(100).optional(),
         }))
-        .mutation(async ({ input }) => {
+        .mutation(async ({ ctx, input }) => {
           if (input.sendToAll && input.userIds?.length) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose all users or selected users, not both.' });
           }
@@ -284,6 +311,13 @@ export function buildAppRouter(
             resourceType: input.resourceType,
             resourceId: input.resourceId,
           });
+          await recordAdminAuditEvent(
+            ctx.user.id,
+            'admin_notification_sent',
+            'notification',
+            input.resourceId ?? null,
+            { category: input.category, recipientCount: result.recipientCount, sendToAll: input.sendToAll },
+          );
           return { success: true, ...result };
         }),
       list: protectedProcedure.query(async ({ ctx }) => {
@@ -327,6 +361,64 @@ export function buildAppRouter(
           .returning({ id: schema.notifications.id });
         return { success: true, updated: updated.length };
       }),
+      summary: protectedProcedure.query(async ({ ctx }) => {
+        const db = databaseService.getAccountDb();
+        const [items, unread] = await Promise.all([
+          db.select({
+            id: schema.notifications.id,
+            title: schema.notifications.title,
+            body: schema.notifications.body,
+            category: schema.notifications.category,
+            isRead: schema.notifications.isRead,
+            createdAt: schema.notifications.createdAt,
+          }).from(schema.notifications)
+            .where(eq(schema.notifications.userId, ctx.user.id))
+            .orderBy(desc(schema.notifications.createdAt)).limit(30),
+          db.select({ count: sql<number>`cast(count(*) as int)` })
+            .from(schema.notifications)
+            .where(and(eq(schema.notifications.userId, ctx.user.id), eq(schema.notifications.isRead, false))),
+        ]);
+        return {
+          items,
+          unreadCount: Number(unread[0]?.count ?? 0),
+          canSend: ctx.isSuperAdmin === true || ctx.user.role === 'elevated_admin',
+        };
+      }),
+      markDashboardRead: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+        const db = databaseService.getAccountDb();
+        const [updated] = await db.update(schema.notifications).set({ isRead: true })
+          .where(and(eq(schema.notifications.id, input.id), eq(schema.notifications.userId, ctx.user.id)))
+          .returning({ id: schema.notifications.id });
+        if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'Notification not found.' });
+        return { success: true };
+      }),
+      sendBroadcast: adminProcedure.input(z.object({
+        title: z.string().trim().min(3).max(160),
+        body: z.string().trim().min(3).max(3000),
+        category: z.enum(['announcement', 'reminder', 'system']).default('announcement'),
+      })).mutation(async ({ ctx, input }) => {
+        const db = databaseService.getAccountDb();
+        const recipients = await db.select({ id: schema.users.id }).from(schema.users);
+        if (recipients.length === 0) return { success: false, recipientCount: 0, realtimeDelivered: false };
+        const createdAt = new Date();
+        const firstNotificationId = await db.transaction(async (tx: any) => {
+          let firstId: number | null = null;
+          for (let offset = 0; offset < recipients.length; offset += 500) {
+            const batch = recipients.slice(offset, offset + 500);
+            const inserted = await tx.insert(schema.notifications).values(batch.map((recipient: { id: string }) => ({
+              userId: recipient.id, title: input.title, body: input.body, category: input.category,
+              resourceType: 'broadcast', resourceId: ctx.user.id, isRead: false, createdAt,
+            }))).returning({ id: schema.notifications.id });
+            if (firstId === null && inserted[0]) firstId = inserted[0].id;
+          }
+          return firstId;
+        });
+        const realtimeDelivered = firstNotificationId !== null && await publishNotificationBroadcast({
+          id: firstNotificationId, title: input.title, body: input.body,
+          category: input.category, createdAt: createdAt.toISOString(),
+        });
+        return { success: true, recipientCount: recipients.length, realtimeDelivered };
+      }),
     }),
 
 
@@ -337,6 +429,9 @@ export function buildAppRouter(
           contentType: z.enum(['bible_chapter', 'devotional', 'hymn', 'reading_assignment']),
           bookNumber: z.number().int().positive().optional(),
           chapter: z.number().int().positive().optional(),
+          translationCode: z.string().trim().min(1).max(20).optional(),
+          startVerse: z.number().int().positive().optional(),
+          endVerse: z.number().int().positive().optional(),
           timeSpent: z.number().int().min(1).max(86400),
           versesRead: z.number().int().min(0).max(1000).optional(),
           scrollDepth: z.number().int().min(0).max(100),
@@ -369,6 +464,9 @@ export function buildAppRouter(
             contentType: input.contentType,
             bookNumber: input.bookNumber ?? null,
             chapter: input.chapter ?? null,
+            translationCode: input.translationCode ?? null,
+            startVerse: input.startVerse ?? null,
+            endVerse: input.endVerse ?? null,
             timeSpent: input.timeSpent,
             versesRead: input.versesRead ?? 0,
             scrollDepth: input.scrollDepth,
@@ -413,11 +511,16 @@ export function buildAppRouter(
           contentType: schema.readingLogs.contentType,
           bookNumber: sql<number | null>`max(${schema.readingLogs.bookNumber})`,
           chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
+          bookName: sql<string | null>`max(${schema.bibleBooks.name})`,
+          translationCode: sql<string | null>`max(${schema.readingLogs.translationCode})`,
+          startVerse: sql<number | null>`min(${schema.readingLogs.startVerse})`,
+          endVerse: sql<number | null>`max(${schema.readingLogs.endVerse})`,
           timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
           versesRead: sql<number>`coalesce(max(${schema.readingLogs.versesRead}), 0)::int`,
           scrollDepth: sql<number | null>`max(${schema.readingLogs.scrollDepth})`,
           completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
         }).from(schema.readingLogs)
+          .leftJoin(schema.bibleBooks, eq(schema.readingLogs.bookNumber, schema.bibleBooks.bookNumber))
           .where(eq(schema.readingLogs.userId, ctx.user.id))
           .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
           .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
@@ -616,78 +719,164 @@ export function buildAppRouter(
             total,
           };
         }),
+      detail: strictAdminProcedure
+        .input(z.object({
+          userId: z.string().uuid(),
+          limit: z.number().int().min(1).max(100).default(30),
+          offset: z.number().int().min(0).max(100000).default(0),
+        }))
+        .query(async ({ input }) => {
+          const contentDb = databaseService.getContentDb();
+          const rows = await contentDb.select({
+            id: schema.readingLogs.id,
+            contentId: schema.readingLogs.contentId,
+            contentType: schema.readingLogs.contentType,
+            bookNumber: schema.readingLogs.bookNumber,
+            bookName: schema.bibleBooks.name,
+            chapter: schema.readingLogs.chapter,
+            translationCode: schema.readingLogs.translationCode,
+            startVerse: schema.readingLogs.startVerse,
+            endVerse: schema.readingLogs.endVerse,
+            versesRead: schema.readingLogs.versesRead,
+            timeSpent: schema.readingLogs.timeSpent,
+            scrollDepth: schema.readingLogs.scrollDepth,
+            completedAt: schema.readingLogs.completedAt,
+          }).from(schema.readingLogs)
+            .leftJoin(schema.bibleBooks, eq(schema.readingLogs.bookNumber, schema.bibleBooks.bookNumber))
+            .where(eq(schema.readingLogs.userId, input.userId))
+            .orderBy(desc(schema.readingLogs.completedAt))
+            .limit(input.limit)
+            .offset(input.offset);
+          const countRows = await contentDb.select({
+            count: sql<number>`count(*)::int`,
+          }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, input.userId));
+          return { items: rows, total: countRows[0]?.count ?? 0 };
+        }),
     }),
 
     superAdminOverview: strictAdminProcedure.query(async () => {
-      const contentDb = databaseService.getContentDb();
+      let databaseHealth: Awaited<ReturnType<typeof databaseService.checkHealth>> = {
+        neon: { connected: false, error: 'health_check_failed' },
+        supabase: { connected: false, error: 'health_check_failed' },
+      };
+      try {
+        // Refresh connection state before selecting the active content database.
+        // This allows the configured Supabase fallback to be selected when Neon
+        // is unreachable instead of repeatedly querying a stale Neon client.
+        databaseHealth = await databaseService.checkHealth();
+      } catch (error) {
+        console.error('[super-admin-overview] database connectivity check failed:', error);
+      }
+
+      let contentDb: any = null;
+      try {
+        contentDb = databaseService.getContentDb();
+      } catch (error) {
+        console.error('[super-admin-overview] content database unavailable:', error);
+      }
+      const metricErrors: Record<string, string> = {};
+
       const countRows = async (db: any, table: any, where?: any) => {
         const query = db.select({ count: sql<number>`cast(count(*) as int)` }).from(table);
         const rows = where ? await query.where(where) : await query;
         return rows[0]?.count ?? 0;
       };
 
-      const accountCounts = async () => {
+      const safeContentCount = async (key: string, table: any, where?: any): Promise<number | null> => {
         try {
-          const accountDb = databaseService.getAccountDb();
-          const [users, elevatedAdmins] = await Promise.all([
-            countRows(accountDb, schema.users),
-            countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
-          ]);
-          return { users, elevatedAdmins };
-        } catch (accountDbError) {
+          if (!contentDb) throw new Error('Content database is not configured.');
+          return await countRows(contentDb, table, where);
+        } catch (error) {
+          metricErrors[key] = 'This metric is temporarily unavailable. Check the table, schema and database permissions.';
+          console.error(`[super-admin-overview] metric ${key} failed:`, error);
+          return null;
+        }
+      };
+
+      let users: number | null = null;
+      let elevatedAdmins: number | null = null;
+      let accountMetricsError: string | null = null;
+      try {
+        const accountDb = databaseService.getAccountDb();
+        [users, elevatedAdmins] = await Promise.all([
+          countRows(accountDb, schema.users),
+          countRows(accountDb, schema.users, eq(schema.users.role, 'elevated_admin')),
+        ]);
+      } catch (accountDbError) {
+        try {
           const rest = databaseService.getAccountRestClient();
           const [userCount, elevatedAdminCount] = await Promise.all([
             rest.from('users').select('id', { count: 'exact', head: true }),
             rest.from('users').select('id', { count: 'exact', head: true }).eq('role', 'elevated_admin'),
           ]);
-          if (userCount.error || elevatedAdminCount.error) {
-            throw new TRPCError({
-              code: 'INTERNAL_SERVER_ERROR',
-              message: 'The account database could not load Super Admin metrics.',
-              cause: accountDbError,
-            });
-          }
-          return {
-            users: userCount.count ?? 0,
-            elevatedAdmins: elevatedAdminCount.count ?? 0,
-          };
+          if (userCount.error || elevatedAdminCount.error) throw userCount.error ?? elevatedAdminCount.error;
+          users = userCount.count ?? 0;
+          elevatedAdmins = elevatedAdminCount.count ?? 0;
+        } catch (restError) {
+          accountMetricsError = 'Account metrics are unavailable. Verify Supabase connectivity, the users table and service-role permissions.';
+          metricErrors.users = accountMetricsError;
+          metricErrors.elevatedAdmins = accountMetricsError;
+          console.error('[super-admin-overview] account metrics failed:', accountDbError, restError);
         }
-      };
+      }
 
-      const [accountMetrics, contentMetrics] = await Promise.all([
-        accountCounts(),
-        Promise.all([
-          countRows(contentDb, schema.communities),
-          countRows(contentDb, schema.communities, eq(schema.communities.status, 'active')),
-          countRows(contentDb, schema.groups),
-          countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
-          countRows(contentDb, schema.readingLogs),
-          countRows(contentDb, schema.bibleTranslations),
-          countRows(contentDb, schema.bibleVerses),
-          countRows(contentDb, schema.hymns),
-          countRows(contentDb, schema.devotionals),
-          countRows(contentDb, schema.chatMessages),
-          countRows(contentDb, schema.notifications),
-          countRows(contentDb, schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
-        ]),
+      const metricEntries = await Promise.all([
+        safeContentCount('communities', schema.communities),
+        safeContentCount('activeCommunities', schema.communities, eq(schema.communities.status, 'active')),
+        safeContentCount('groups', schema.groups),
+        safeContentCount('activeGroupMemberships', schema.groupMembers, eq(schema.groupMembers.status, 'active')),
+        safeContentCount('readingLogs', schema.readingLogs),
+        safeContentCount('bibleTranslations', schema.bibleTranslations),
+        safeContentCount('bibleVerses', schema.bibleVerses),
+        safeContentCount('hymns', schema.hymns),
+        safeContentCount('devotionals', schema.devotionals),
+        safeContentCount('chatMessages', schema.chatMessages),
+        safeContentCount('notifications', schema.notifications),
+        safeContentCount('anonymousVisits', schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
       ]);
-      const { users, elevatedAdmins } = accountMetrics;
+
       const [
         communities, activeCommunities, groups, activeGroupMemberships,
-        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals, chatMessages,
-        notifications, anonymousVisits,
-      ] = contentMetrics;
-      const [databaseHealth, recentAuditEvents] = await Promise.all([
-        databaseService.checkHealth(),
-        contentDb.select({
+        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals,
+        chatMessages, notifications, anonymousVisits,
+      ] = metricEntries;
+
+      let recentAuditEvents: Array<{
+        id: number;
+        actorId: string | null;
+        action: string;
+        resourceType: string;
+        resourceId: string | null;
+        occurredAt: Date;
+      }> = [];
+      let recentAuditEventsError: string | null = null;
+      try {
+        if (!contentDb) throw new Error('Content database is not configured.');
+        recentAuditEvents = await contentDb.select({
           id: schema.auditLogs.id,
           actorId: schema.auditLogs.actorId,
           action: schema.auditLogs.action,
           resourceType: schema.auditLogs.resourceType,
           resourceId: schema.auditLogs.resourceId,
           occurredAt: schema.auditLogs.occurredAt,
-        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12),
-      ]);
+        }).from(schema.auditLogs)
+          .where(ne(schema.auditLogs.action, 'anonymous_visit'))
+          .orderBy(desc(schema.auditLogs.occurredAt))
+          .limit(12);
+      } catch (error) {
+        recentAuditEventsError = 'Administrative events are temporarily unavailable. Verify the audit_logs table and database permissions.';
+        console.error('[super-admin-overview] audit events failed:', error);
+      }
+
+      let schemaHealth = {
+        neon: { checked: false, missingTables: [] as string[] },
+        supabase: { checked: false, missingTables: [] as string[] },
+      };
+      try {
+        schemaHealth = await databaseService.checkSchemaHealth();
+      } catch (error) {
+        console.error('[super-admin-overview] database schema check failed:', error);
+      }
 
       return {
         generatedAt: new Date().toISOString(),
@@ -707,8 +896,12 @@ export function buildAppRouter(
           notifications,
           anonymousVisits,
         },
-        databaseHealth,
+        metricErrors,
+        accountMetricsError,
         recentAuditEvents,
+        recentAuditEventsError,
+        databaseHealth,
+        schemaHealth,
       };
     }),
 
@@ -899,8 +1092,17 @@ export function buildAppRouter(
             devotionalDate: z.date().optional(),
           }),
         )
-        .mutation(async ({ input }) => {
+        .mutation(async ({ ctx, input }) => {
           const devotional = await devotionalsService.create(input);
+          if (devotional) {
+            await recordAdminAuditEvent(
+              ctx.user.id,
+              'devotional_created',
+              'devotional',
+              String(devotional.id),
+              { language: devotional.language, isPublished: devotional.isPublished },
+            );
+          }
           if (devotional?.isPublished) {
             try {
               const recipientIds = await getAllAccountUserIds();
@@ -1072,6 +1274,9 @@ export function buildAppRouter(
           return communityService.removeGroupTeacher(ctx.user.id, input.groupId, input.userId);
         }),
     }),
+
+    gathering: buildGatheringRouter(createRouter, protectedProcedure, databaseService),
+    readingJourney: buildReadingJourneyRouter(createRouter, protectedProcedure, databaseService),
   });
 }
 
