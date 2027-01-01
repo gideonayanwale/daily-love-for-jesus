@@ -2,7 +2,7 @@ import { initTRPC, TRPCError } from '@trpc/server';
 import { randomUUID } from 'node:crypto';
 import superjson from 'superjson';
 import { z } from 'zod';
-import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { AuthService } from '../auth/auth.service';
@@ -703,7 +703,10 @@ export function buildAppRouter(
           resourceType: schema.auditLogs.resourceType,
           resourceId: schema.auditLogs.resourceId,
           occurredAt: schema.auditLogs.occurredAt,
-        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12);
+        }).from(schema.auditLogs)
+          .where(ne(schema.auditLogs.action, 'anonymous_visit'))
+          .orderBy(desc(schema.auditLogs.occurredAt))
+          .limit(12);
       } catch (error) {
         recentAuditEventsError = 'Administrative events are temporarily unavailable. Verify the audit_logs table and database permissions.';
         console.error('[super-admin-overview] audit events failed:', error);
