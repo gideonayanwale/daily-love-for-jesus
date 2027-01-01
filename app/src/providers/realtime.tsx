@@ -21,7 +21,7 @@ export const neonRealtimeClient = realtimeUrl
     })
   : null;
 
-function invalidateActiveApplicationQueries(queryClient: ReturnType<typeof useQueryClient>) {
+function invalidateApplicationQueries(queryClient: ReturnType<typeof useQueryClient>) {
   // Many row writes may belong to one transaction/request. Debounce their
   // metadata-only signals into one refetch pass for the active screens.
   if (applicationInvalidationTimer) clearTimeout(applicationInvalidationTimer);
@@ -60,7 +60,7 @@ function NeonDatabaseChangeBridge() {
     <LiveClockSubscription
       query={sealedClock.data.query}
       refreshQuery={refreshQuery}
-      onVersionChange={() => invalidateActiveApplicationQueries(queryClient)}
+      onVersionChange={() => invalidateApplicationQueries(queryClient)}
     />
   );
 }
@@ -117,7 +117,7 @@ function SupabaseDatabaseChangeBridge() {
       channel = supabase
         .channel("app:database", { config: { private: false } })
         .on("broadcast", { event: "database_changed" }, () => {
-          invalidateActiveApplicationQueries(queryClient);
+          invalidateApplicationQueries(queryClient);
         });
 
       channel.subscribe((status, error) => {
@@ -138,8 +138,9 @@ function SupabaseDatabaseChangeBridge() {
   return null;
 }
 
-/** Mount once above the app routes. Neon carries content/community updates;
- * Supabase private broadcasts cover account-profile changes and admin lists. */
+/** Mount once above the app routes. Neon and Supabase each publish metadata-only
+ * invalidations for their public tables; every displayed record is then pulled
+ * through its existing API/query with the original authorization rules. */
 export function AppRealtimeProvider({ children }: { children: ReactNode }) {
   const content = (
     <>
