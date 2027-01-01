@@ -129,7 +129,6 @@ export const hymns = pgTable(
     category: varchar("category", { length: 100 }),
   },
   (table) => [
-    index("idx_hymns_number").on(table.hymnNumber),
     uniqueIndex("uq_hymns_hymn_number").on(table.hymnNumber),
     index("idx_hymns_category").on(table.category),
   ]
