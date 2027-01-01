@@ -31,6 +31,8 @@ function invalidateActiveApplicationQueries(queryClient: ReturnType<typeof useQu
       type: "active",
       predicate: (query) => !JSON.stringify(query.queryKey).includes('"realtime"'),
     });
+    // Pages that hold state from direct REST/Supabase calls also pull again.
+    window.dispatchEvent(new Event("dlfj:database-changed"));
   }, 100);
 }
 
