@@ -87,7 +87,9 @@ export function useContentActivityTracker({
         sessionId,
         bookNumber,
         chapter,
-        versesRead: isFirstCompletion ? versesRead : (firstVerseRead !== null && lastVerseRead !== null ? lastVerseRead - firstVerseRead + 1 : 0),
+        // Count verses only on the completion record. Partial flushes retain their
+        // observed range but must not add the same cumulative span repeatedly.
+        versesRead: isFirstCompletion ? versesRead : 0,
         translation,
         startVerse: firstVerseRead ?? undefined,
         endVerse: lastVerseRead ?? undefined,
