@@ -24,6 +24,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Audio } from 'expo-av';
 import { getSecureChannelKey, encryptSecureText, listSecureChatMessages, postSecureChatMessage, uploadSecureChatMedia, downloadSecureChatMedia, listSecureChatDevices, revokeSecureChatDevice, getCurrentSecureDeviceId, reEncryptQueuedSecureChatMessage, decryptSecureChatArchiveMessages } from '../lib/communityEncryption';
 import {
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
   getMobileLocalChatMessages,
   saveMobileLocalChatMessages,
   queueMobileOfflineMessage,
@@ -347,6 +348,28 @@ export function CommunityScreen() {
       setRosterLoading(false);
     }
   }
+
+  async function refreshCommunityData() {
+    const freshGroups = await mobileCommunityApi.getMyGroups();
+    setGroups(freshGroups);
+    const currentGroup = (selectedGroup && freshGroups.find((group) => group.id === selectedGroup.id))
+      || freshGroups[0]
+      || null;
+
+    setSelectedGroup(currentGroup);
+    if (!currentGroup) {
+      setGroupDetails(null);
+      setRoster([]);
+      setChatMessages([]);
+      return;
+    }
+
+    await loadGroupDetails(currentGroup.id);
+    if (activeTab === 'chat') await loadChatMessages();
+    if (activeTab === 'roster') await loadRoster(currentGroup.id);
+  }
+
+  useDatabaseRealtimeRefresh(refreshCommunityData);
 
   const handleJoinClass = async () => {
     if (!inviteCode.trim()) {
