@@ -110,10 +110,11 @@ function SupabaseDatabaseChangeBridge() {
       if (!active) return;
       if (token) await supabase.realtime.setAuth(token);
 
-      // A private metadata-only broadcast is readable by anon and authenticated
-      // users under the dedicated realtime.messages SELECT policy.
+      // This public channel carries only a generic invalidation signal so
+      // signed-out Bible and hymn readers receive the same update notifications.
+      // Actual content remains behind its existing authenticated/RLS APIs.
       channel = supabase
-        .channel("app:database", { config: { private: true } })
+        .channel("app:database", { config: { private: false } })
         .on("broadcast", { event: "database_changed" }, () => {
           invalidateActiveApplicationQueries(queryClient);
         });
