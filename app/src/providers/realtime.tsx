@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { RealtimeProvider, useLiveQuery } from "@neon/realtime-react";
 import { createRealtimeClient } from "@neon/realtime/client";
+import type { SealedLiveQuery } from "@neon/realtime/client";
 import { drizzleParsers } from "@neon/realtime-drizzle/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { trpc } from "@/providers/trpc";
 import { getSupabaseAccessToken, isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+
+type RealtimeChangeClockRow = { id: string; version: number };
+type SealedClockQuery = SealedLiveQuery<RealtimeChangeClockRow>;
 
 const realtimeUrl = (import.meta.env.VITE_NEON_REALTIME_URL ?? "").trim();
 
@@ -56,11 +60,11 @@ function LiveClockSubscription({
   refreshQuery,
   onVersionChange,
 }: {
-  query: NonNullable<NonNullable<ReturnType<typeof trpc.realtime.changeClock.useQuery>["data"]>["query"]>;
-  refreshQuery: () => Promise<typeof query>;
+  query: SealedClockQuery;
+  refreshQuery: () => Promise<SealedClockQuery>;
   onVersionChange: () => void;
 }) {
-  const { data, status, error } = useLiveQuery(query, { refreshQuery });
+  const { data, status, error } = useLiveQuery<RealtimeChangeClockRow>(query, { refreshQuery });
   const previousVersion = useRef<string | null>(null);
 
   useEffect(() => {
