@@ -53,12 +53,12 @@ export default function EmbeddedExternalBibleReader() {
         key={reader.url}
         src={reader.url}
         title={reader.title}
-        className="w-full flex-1 min-h-0 border-0 bg-white"
+        className="w-full flex-1 min-h-[120px] border-0 bg-white"
         loading="lazy"
         referrerPolicy="strict-origin-when-cross-origin"
         allow="autoplay; clipboard-write; fullscreen; web-share"
       />
-      <div className="shrink-0 px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+      <div className="relative z-10 shrink-0 px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
         <p className="text-[10px] text-zinc-500">If the publisher blocks embedded viewing, the reader may not load here.</p>
         <a href={reader.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-400 whitespace-nowrap">
           Open publisher <ExternalLink className="w-3 h-3" />
