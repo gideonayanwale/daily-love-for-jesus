@@ -34,6 +34,9 @@ const sample = {
   contentType: 'bible_chapter',
   bookNumber: 40,
   chapter: 5,
+  translationCode: 'OYCB',
+  startVerse: 1,
+  endVerse: 48,
   timeSpent: 120,
   versesRead: 48,
   scrollDepth: 100,
@@ -49,6 +52,9 @@ test('reading sync binds rows to the verified account, not a client-supplied use
   assert.match(inserted()[0].sessionId, /^[0-9a-f-]{36}$/i);
   assert.equal(inserted()[0].versesRead, 48);
   assert.equal(inserted()[0].contentType, 'bible_chapter');
+  assert.equal(inserted()[0].translationCode, 'OYCB');
+  assert.equal(inserted()[0].startVerse, 1);
+  assert.equal(inserted()[0].endVerse, 48);
 });
 
 test('reading sync rejects malformed records and oversized batches', async () => {
