@@ -371,6 +371,7 @@ export const readingLogs = pgTable(
   },
   (table) => [
     index("idx_reading_logs_user_completed").on(table.userId, table.completedAt),
+    index("idx_reading_logs_user_session").on(table.userId, table.sessionId),
     index("idx_reading_logs_group_completed").on(table.groupId, table.completedAt),
     index("idx_reading_logs_content").on(table.contentId),
   ]
