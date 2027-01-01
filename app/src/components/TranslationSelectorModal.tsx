@@ -163,6 +163,8 @@ export function TranslationSelectorModal({
                   role="button"
                   tabIndex={0}
                   onKeyDown={(event) => {
+                    // Nested download/delete buttons own their keyboard activation.
+                    if (event.target !== event.currentTarget) return;
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
                       selectItem(item);
