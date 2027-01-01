@@ -88,18 +88,18 @@ export default function SuperAdminDashboard() {
           <section aria-label="Application metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <MetricCard label="Registered users" value={metrics?.users ?? 0} icon={Users} />
             <MetricCard label="Elevated admins" value={metrics?.elevatedAdmins ?? 0} icon={ShieldCheck} />
-            <MetricCard label="Communities" value={metrics?.communities ?? 0} icon={Building2} />
-            <MetricCard label="Active communities" value={metrics?.activeCommunities ?? 0} icon={Activity} />
-            <MetricCard label="Groups / classes" value={metrics?.groups ?? 0} icon={GraduationCap} />
-            <MetricCard label="Active memberships" value={metrics?.activeGroupMemberships ?? 0} icon={Users} />
-            <MetricCard label="Reading records" value={metrics?.readingLogs ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Hymns" value={metrics?.hymns ?? 0} icon={Music} />
-            <MetricCard label="Devotionals" value={metrics?.devotionals ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Chat messages" value={metrics?.chatMessages ?? 0} icon={MessageSquare} />
-            <MetricCard label="Notifications" value={metrics?.notifications ?? 0} icon={Bell} />
-            <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? 0} icon={Eye} />
+            <MetricCard label="Communities" value={metrics?.communities ?? null} icon={Building2} />
+            <MetricCard label="Active communities" value={metrics?.activeCommunities ?? null} icon={Activity} />
+            <MetricCard label="Groups / classes" value={metrics?.groups ?? null} icon={GraduationCap} />
+            <MetricCard label="Active memberships" value={metrics?.activeGroupMemberships ?? null} icon={Users} />
+            <MetricCard label="Reading records" value={metrics?.readingLogs ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Hymns" value={metrics?.hymns ?? null} icon={Music} />
+            <MetricCard label="Devotionals" value={metrics?.devotionals ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Chat messages" value={metrics?.chatMessages ?? null} icon={MessageSquare} />
+            <MetricCard label="Notifications" value={metrics?.notifications ?? null} icon={Bell} />
+            <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? null} icon={Eye} />
           </section>
 
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
