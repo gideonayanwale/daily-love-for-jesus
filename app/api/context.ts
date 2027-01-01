@@ -54,15 +54,14 @@ export async function authenticateSupabaseIdentity(headers: Headers): Promise<Ve
     const dbUser = await upsertUser({
       id: authUser.id,
       email: authUser.email ?? existingUser?.email ?? null,
-      name:
-        authUser.user_metadata?.full_name ??
-        authUser.user_metadata?.name ??
-        existingUser?.name ??
-        null,
-      avatar:
-        authUser.user_metadata?.avatar_url ??
-        existingUser?.avatar ??
-        null,
+      // The Supabase public.users profile is canonical after provisioning.
+      // Auth user_metadata can be stale after an in-app profile edit.
+      name: existingUser
+        ? existingUser.name
+        : authUser.user_metadata?.full_name ?? authUser.user_metadata?.name ?? null,
+      avatar: existingUser
+        ? existingUser.avatar
+        : authUser.user_metadata?.avatar_url ?? null,
       role: existingUser?.role ?? "user",
       createdAt: existingUser?.createdAt,
       ...(lastSignInAt && Number.isFinite(lastSignInAt.getTime())

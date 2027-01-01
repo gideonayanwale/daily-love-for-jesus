@@ -71,6 +71,34 @@ describe("authenticated profile provisioning", () => {
     );
   });
 
+  it("preserves edited profile fields over stale Supabase auth metadata", async () => {
+    const profile = {
+      ...makeProfile(),
+      name: "Edited In App",
+      avatar: "https://cdn.example.test/edited-avatar.png",
+    };
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: {
+        full_name: "Old Auth Metadata Name",
+        avatar_url: "https://cdn.example.test/old-avatar.png",
+      },
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+    upsertUserMock.mockResolvedValue(profile);
+
+    await makeContext("Bearer valid-access-token");
+
+    expect(upsertUserMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: profile.id,
+        name: "Edited In App",
+        avatar: "https://cdn.example.test/edited-avatar.png",
+      }),
+    );
+  });
+
   it("does not rewrite an unchanged sign-in timestamp on routine requests", async () => {
     const profile = makeProfile();
     getUserMock.mockResolvedValue({
