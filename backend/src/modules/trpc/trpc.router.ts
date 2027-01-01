@@ -392,7 +392,8 @@ export function buildAppRouter(
           db.select({
             totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
             totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
-            totalVersesRead: sql<number>`coalesce(sum(${schema.readingLogs.versesRead}), 0)::int`,
+            // Each 30-second segment stores a cumulative session count. Sum the per-session maximum to avoid double-counting the same verses on every sync.
+            totalVersesRead: sql<number>`coalesce((select sum(session_verses) from (select max(verses_read) as session_verses from reading_logs where user_id = ${ctx.user.id} group by session_id) reading_session_totals), 0)::int`,
             bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
             devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
             hymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
