@@ -12,7 +12,7 @@ export default function NotificationsPage() {
   const [sendTitle, setSendTitle] = useState('');
   const [sendBody, setSendBody] = useState('');
   const [sendCategory, setSendCategory] = useState<'admin_message' | 'announcement' | 'community' | 'reminder'>('admin_message');
-  const query = trpc.notifications.list.useQuery(undefined, { enabled: Boolean(user?.id), refetchInterval: 30_000, refetchOnWindowFocus: true });
+  const query = trpc.notifications.list.useQuery(undefined, { enabled: Boolean(user?.id), refetchOnWindowFocus: true });
   const { data: items = [], refetch: refetchNotifications } = query;
   const sendMutation = trpc.notifications.send.useMutation({
     onSuccess: (result) => {
