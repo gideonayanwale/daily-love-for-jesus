@@ -42,7 +42,7 @@ SELECT app_private.install_realtime_change_triggers();
 
 Migration `app/db/migrations/0010_supabase_database_realtime.sql` is **Supabase-only**. Apply it to the Supabase project after the core schema (including `public.users`) and the devotional Realtime policies are present. Do not run this file against Neon because it uses Supabase's `realtime` schema and Broadcast API.
 
-The migration creates a private Broadcast topic and attaches statement-level triggers to the current public tables. When adding a new public table in the future, call:
+The migration creates a public metadata-only Broadcast topic and attaches statement-level triggers to the current public tables. It is public so signed-out readers can receive invalidations; clients cannot publish to it without the separate Realtime INSERT authorization. When adding a new public table in the future, call:
 
 ```sql
 SELECT app_private.install_dlfj_database_change_triggers();
