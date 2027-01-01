@@ -39,9 +39,15 @@ export async function authenticateSupabaseIdentity(headers: Headers): Promise<Ve
     if (!authUser?.id) return undefined;
 
     const existingUser = await findUserById(authUser.id);
-    const lastSignInAt = authUser.last_sign_in_at
+    const signInTimestamp = authUser.last_sign_in_at
       ? new Date(authUser.last_sign_in_at)
       : undefined;
+    const lastSignInAt =
+      signInTimestamp &&
+      Number.isFinite(signInTimestamp.getTime()) &&
+      signInTimestamp.getTime() !== existingUser?.lastSignInAt?.getTime()
+        ? signInTimestamp
+        : undefined;
     // Reconcile on every verified request, not only first signup. This repairs
     // a previously missed Neon mirror and awaits it before protected routes run.
     // Only pass Supabase's verified sign-in time; never use the request time.

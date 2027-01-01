@@ -71,6 +71,24 @@ describe("authenticated profile provisioning", () => {
     );
   });
 
+  it("does not rewrite an unchanged sign-in timestamp on routine requests", async () => {
+    const profile = makeProfile();
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      last_sign_in_at: "2026-01-01T00:00:00.000Z",
+      user_metadata: { full_name: profile.name },
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+    upsertUserMock.mockResolvedValue(profile);
+
+    await makeContext("Bearer valid-access-token");
+
+    expect(upsertUserMock).toHaveBeenCalledWith(
+      expect.not.objectContaining({ lastSignInAt: expect.anything() }),
+    );
+  });
+
   it("does not invent a sign-in timestamp when Supabase omits it", async () => {
     const profile = makeProfile();
     getUserMock.mockResolvedValue({
