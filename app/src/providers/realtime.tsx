@@ -12,6 +12,7 @@ type RealtimeChangeClockRow = { id: string; version: number };
 type SealedClockQuery = SealedLiveQuery<RealtimeChangeClockRow>;
 
 const realtimeUrl = (import.meta.env.VITE_NEON_REALTIME_URL ?? "").trim();
+let applicationInvalidationTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const neonRealtimeClient = realtimeUrl
   ? createRealtimeClient({
@@ -21,10 +22,16 @@ export const neonRealtimeClient = realtimeUrl
   : null;
 
 function invalidateActiveApplicationQueries(queryClient: ReturnType<typeof useQueryClient>) {
-  void queryClient.invalidateQueries({
-    type: "active",
-    predicate: (query) => !JSON.stringify(query.queryKey).includes('"realtime"'),
-  });
+  // Many row writes may belong to one transaction/request. Debounce their
+  // metadata-only signals into one refetch pass for the active screens.
+  if (applicationInvalidationTimer) clearTimeout(applicationInvalidationTimer);
+  applicationInvalidationTimer = setTimeout(() => {
+    applicationInvalidationTimer = null;
+    void queryClient.invalidateQueries({
+      type: "active",
+      predicate: (query) => !JSON.stringify(query.queryKey).includes('"realtime"'),
+    });
+  }, 100);
 }
 
 function NeonDatabaseChangeBridge() {
@@ -86,52 +93,43 @@ function LiveClockSubscription({
   return null;
 }
 
-function SupabaseAccountChangeBridge() {
+function SupabaseDatabaseChangeBridge() {
   const queryClient = useQueryClient();
-  const { user, isAuthenticated, isSuperAdmin } = useAuth();
-  const role = user?.role;
-  const isPlatformAdmin = isSuperAdmin || role === "elevated_admin" || role === "admin";
+  const { isAuthenticated } = useAuth();
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !isAuthenticated || !user?.id) return;
+    if (!isSupabaseConfigured) return;
 
     let active = true;
-    const channels = [
-      supabase
-        .channel(`user-database:${user.id}`, { config: { private: true } })
-        .on("broadcast", { event: "database_changed" }, () => {
-          invalidateActiveApplicationQueries(queryClient);
-        }),
-    ];
-
-    if (isPlatformAdmin) {
-      channels.push(
-        supabase
-          .channel("admin:database", { config: { private: true } })
-          .on("broadcast", { event: "database_changed" }, () => {
-            invalidateActiveApplicationQueries(queryClient);
-          }),
-      );
-    }
+    let channel: ReturnType<typeof supabase.channel> | null = null;
 
     void (async () => {
       const token = await getSupabaseAccessToken();
-      if (!active || !token) return;
-      await supabase.realtime.setAuth(token);
-      for (const channel of channels) channel.subscribe((status, error) => {
+      if (!active) return;
+      if (token) await supabase.realtime.setAuth(token);
+
+      // A private metadata-only broadcast is readable by anon and authenticated
+      // users under the dedicated realtime.messages SELECT policy.
+      channel = supabase
+        .channel("app:database", { config: { private: true } })
+        .on("broadcast", { event: "database_changed" }, () => {
+          invalidateActiveApplicationQueries(queryClient);
+        });
+
+      channel.subscribe((status, error) => {
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.warn("[realtime] Supabase account change channel unavailable:", error?.message ?? status);
+          console.warn("[realtime] Supabase database change channel unavailable:", error?.message ?? status);
         }
       });
     })().catch((error) => {
-      console.warn("[realtime] Could not initialize Supabase account subscriptions:", error);
+      console.warn("[realtime] Could not initialize Supabase database subscription:", error);
     });
 
     return () => {
       active = false;
-      for (const channel of channels) void supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
-  }, [isAuthenticated, isPlatformAdmin, queryClient, user?.id]);
+  }, [isAuthenticated, queryClient]);
 
   return null;
 }
@@ -142,7 +140,7 @@ export function AppRealtimeProvider({ children }: { children: ReactNode }) {
   const content = (
     <>
       <NeonDatabaseChangeBridge />
-      <SupabaseAccountChangeBridge />
+      <SupabaseDatabaseChangeBridge />
       {children}
     </>
   );
