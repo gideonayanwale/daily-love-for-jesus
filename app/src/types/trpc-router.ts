@@ -70,6 +70,16 @@ export const appRouter = t.router({
     }>),
     markRead: t.procedure.input(z.object({ id: z.number().int().positive() })).mutation(async () => ({ success: true })),
     markAllRead: t.procedure.mutation(async () => ({ success: true, updated: 0 })),
+    summary: t.procedure.query(async () => ({
+      items: [] as Array<{ id: number; title: string; body: string; category: string; isRead: boolean; createdAt: Date }>,
+      unreadCount: 0,
+      canSend: false,
+    })),
+    markDashboardRead: t.procedure.input(z.object({ id: z.number() })).mutation(async () => ({ success: true })),
+    sendBroadcast: t.procedure.input(z.object({
+      title: z.string(), body: z.string(),
+      category: z.enum(['announcement', 'reminder', 'system']).optional(),
+    })).mutation(async () => ({ success: true, recipientCount: 0, realtimeDelivered: false })),
   }),
   superAdminOverview: t.procedure.query(async () => ({
     generatedAt: new Date().toISOString(),
@@ -218,7 +228,7 @@ export const appRouter = t.router({
   media: t.router({
     uploadUrl: t.procedure
       .input(z.object({ fileName: z.string(), mimeType: z.string(), folder: z.string().optional() }))
-      .mutation(async () => ({ uploadUrl: '' as string, fields: {} as Record<string, string | number> })),
+      .mutation(async () => ({ uploadUrl: '' as string, fields: {} as Record<string, string | number | boolean> })),
     archiveToSupabase: t.procedure
       .input(z.object({ cloudinaryUrl: z.string(), fileName: z.string() }))
       .mutation(async () => ({ supabaseUrl: '' as string })),
@@ -304,6 +314,29 @@ export const appRouter = t.router({
     remove: t.procedure
       .input(z.object({ groupId: z.number().int().positive(), userId: z.string().uuid() }))
       .mutation(async () => ({ success: true })),
+  }),
+
+  gathering: t.router({
+    eligibility: t.procedure.query(async () => ({ eligible: false, communityCount: 0, identityProtectionConfigured: false, canManageBoxes: false })),
+    boxes: t.procedure.query(async () => [] as any[]),
+    createBox: t.procedure.input(z.object({ title: z.string(), description: z.string().optional() })).mutation(async () => ({} as any)),
+    setBoxStatus: t.procedure.input(z.object({ boxId: z.string(), status: z.enum(['active','closed','archived']), reason: z.string().optional() })).mutation(async () => ({ success: true })),
+    threads: t.procedure.input(z.object({ boxId: z.string() })).query(async () => [] as any[]),
+    createThread: t.procedure.input(z.object({ boxId: z.string(), title: z.string(), body: z.string().optional(), attachments: z.array(z.any()).optional() })).mutation(async () => ({ id: '', title: '', status: 'open' })),
+    posts: t.procedure.input(z.object({ threadId: z.string() })).query(async () => [] as any[]),
+    createPost: t.procedure.input(z.object({ threadId: z.string(), parentPostId: z.string().optional(), body: z.string().optional(), attachments: z.array(z.any()).optional() })).mutation(async () => ({} as any)),
+    uploadSignature: t.procedure.input(z.object({ resourceType: z.enum(['image','video','raw']).optional() })).mutation(async () => ({ uploadUrl: '', publicId: '', resourceType: 'image', fields: {} as Record<string, string | number> })),
+    reportPost: t.procedure.input(z.object({ postId: z.string(), reason: z.string() })).mutation(async () => ({ success: true })),
+    moderate: t.procedure.input(z.object({ postId: z.string().optional(), threadId: z.string().optional(), action: z.enum(['hide','restore','lock_thread','unlock_thread']), reason: z.string() })).mutation(async () => ({ success: true, auditRecorded: true })),
+  }),
+  readingJourney: t.router({
+    catalog: t.procedure.query(async () => [] as any[]),
+    active: t.procedure.query(async () => null as any),
+    start: t.procedure.input(z.object({ planId: z.string() })).mutation(async () => ({} as any)),
+    pause: t.procedure.mutation(async () => ({ success: true })),
+    resume: t.procedure.mutation(async () => ({ success: true })),
+    completeChapter: t.procedure.input(z.object({ bookNumber: z.number(), chapter: z.number() })).mutation(async () => ({ success: true, alreadyCompleted: false })),
+    analytics: t.procedure.query(async () => ({} as any)),
   }),
   anonymousLog: t.router({
     list: t.procedure
