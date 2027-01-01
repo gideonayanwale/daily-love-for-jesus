@@ -307,13 +307,19 @@ export class BibleService {
       requestedVersions.map((code) => code.toUpperCase()).filter((code) => code !== 'NIV'),
     )];
     const versions = selectedVersions.length > 0 ? selectedVersions : ['KJV', 'WEB', 'ESV'];
-    const db = this.dbService.getContentDb();
+    let db: ReturnType<DatabaseService["getContentDb"]> | null = null;
+    try {
+      db = this.dbService.getContentDb();
+    } catch {
+      // A missing content DB must not prevent provider-backed verse comparison.
+    }
     const results = await Promise.allSettled(
       versions.map(async (trans) => {
         const translation = trans.toUpperCase();
-        try {
-          const localRows = await db
-            .select({ text: schema.bibleVerses.text })
+        if (db) {
+          try {
+            const localRows = await db
+              .select({ text: schema.bibleVerses.text })
             .from(schema.bibleVerses)
             .where(and(
               eq(schema.bibleVerses.translation, translation),
@@ -322,18 +328,19 @@ export class BibleService {
               eq(schema.bibleVerses.verse, verse),
             ))
             .limit(1);
-          if (localRows[0]) {
-            const popularMeta = POPULAR_TRANSLATIONS.find(
-              (item) => (item.code ?? item.shortName).toUpperCase() === translation,
-            );
-            return {
-              translation,
-              text: localRows[0].text,
-              fullName: popularMeta?.fullName,
-            };
+            if (localRows[0]) {
+              const popularMeta = POPULAR_TRANSLATIONS.find(
+                (item) => (item.code ?? item.shortName).toUpperCase() === translation,
+              );
+              return {
+                translation,
+                text: localRows[0].text,
+                fullName: popularMeta?.fullName,
+              };
+            }
+          } catch {
+            // Fall back to the online provider if the local content database is unavailable.
           }
-        } catch {
-          // Fall back to the online provider if the local content database is unavailable.
         }
 
         const chapterVerses = await this.getChapter(translation, bookNumber, chapter);

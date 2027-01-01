@@ -50,6 +50,7 @@ describe("authenticated profile provisioning", () => {
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,
+      last_sign_in_at: "2026-12-31T08:30:00.000Z",
       user_metadata: { full_name: profile.name },
     });
     findUserByIdMock.mockResolvedValue(undefined);
@@ -65,7 +66,25 @@ describe("authenticated profile provisioning", () => {
         email: profile.email,
         name: profile.name,
         role: "user",
+        lastSignInAt: new Date("2026-12-31T08:30:00.000Z"),
       }),
+    );
+  });
+
+  it("does not invent a sign-in timestamp when Supabase omits it", async () => {
+    const profile = makeProfile();
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: { full_name: profile.name },
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+    upsertUserMock.mockResolvedValue(profile);
+
+    await makeContext("Bearer valid-access-token");
+
+    expect(upsertUserMock).toHaveBeenCalledWith(
+      expect.not.objectContaining({ lastSignInAt: expect.anything() }),
     );
   });
 

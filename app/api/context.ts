@@ -39,8 +39,12 @@ export async function authenticateSupabaseIdentity(headers: Headers): Promise<Ve
     if (!authUser?.id) return undefined;
 
     const existingUser = await findUserById(authUser.id);
+    const lastSignInAt = authUser.last_sign_in_at
+      ? new Date(authUser.last_sign_in_at)
+      : undefined;
     // Reconcile on every verified request, not only first signup. This repairs
     // a previously missed Neon mirror and awaits it before protected routes run.
+    // Only pass Supabase's verified sign-in time; never use the request time.
     const dbUser = await upsertUser({
       id: authUser.id,
       email: authUser.email ?? existingUser?.email ?? null,
@@ -55,6 +59,9 @@ export async function authenticateSupabaseIdentity(headers: Headers): Promise<Ve
         null,
       role: existingUser?.role ?? "user",
       createdAt: existingUser?.createdAt,
+      ...(lastSignInAt && Number.isFinite(lastSignInAt.getTime())
+        ? { lastSignInAt }
+        : {}),
     });
 
     return dbUser ? { user: dbUser, authUser } : undefined;

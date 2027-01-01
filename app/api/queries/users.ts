@@ -40,11 +40,11 @@ export async function findUserByEmail(email: string): Promise<User | undefined> 
 export async function upsertUser(data: InsertUser): Promise<User | undefined> {
   const values = { ...data };
   const updateSet: Partial<InsertUser> = {
-    lastSignInAt: new Date(),
     updatedAt: new Date(),
     email: data.email,
     name: data.name,
     avatar: data.avatar,
+    ...(data.lastSignInAt ? { lastSignInAt: data.lastSignInAt } : {}),
   };
 
   const accountDb = await getSupabaseDb();

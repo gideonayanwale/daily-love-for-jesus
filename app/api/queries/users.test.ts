@@ -136,6 +136,30 @@ describe("upsertUser dual-database consistency", () => {
       target: "users.id",
       set: expect.not.objectContaining({ role: expect.anything() }),
     });
+    expect(mocks.supabaseConflict).toHaveBeenCalledWith({
+      target: "users.id",
+      set: expect.not.objectContaining({ lastSignInAt: expect.anything() }),
+    });
+    expect(mocks.neonConflict).toHaveBeenCalledWith({
+      target: "users.id",
+      set: expect.not.objectContaining({ lastSignInAt: expect.anything() }),
+    });
+  });
+
+  it("updates lastSignInAt only when given a trusted sign-in timestamp", async () => {
+    const mocks = configureDbMocks();
+    const lastSignInAt = new Date("2026-12-31T08:30:00.000Z");
+
+    await upsertUser({ ...profile, lastSignInAt } as never);
+
+    expect(mocks.supabaseConflict).toHaveBeenCalledWith({
+      target: "users.id",
+      set: expect.objectContaining({ lastSignInAt }),
+    });
+    expect(mocks.neonConflict).toHaveBeenCalledWith({
+      target: "users.id",
+      set: expect.objectContaining({ lastSignInAt }),
+    });
   });
 
   it("fails closed when the Supabase account database is unavailable", async () => {
