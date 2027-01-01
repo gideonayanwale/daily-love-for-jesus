@@ -60,6 +60,12 @@ export function useReadingTracker({
    */
   const markAsRead = useCallback(async () => {
     if (hasTriggeredRef.current) return;
+    // A chapter can still be loading when the reader taps the completion control.
+    // Do not queue a zero/invalid verse range; the user can retry once verses load.
+    if (!Number.isInteger(versesRead) || (versesRead ?? 0) < 1) {
+      console.warn("[useReadingTracker] Chapter verses are not ready; reading completion was not queued.");
+      return;
+    }
     hasTriggeredRef.current = true;
     if (shortChapterTimerRef.current) clearTimeout(shortChapterTimerRef.current);
     shortChapterTimerRef.current = null;
