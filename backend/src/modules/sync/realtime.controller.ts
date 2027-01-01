@@ -1,6 +1,6 @@
-import { Controller, Get, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 // @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
 import { createRealtime } from '@neon/realtime/server';
 // @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
@@ -8,14 +8,11 @@ import { drizzleAdapter } from '@neon/realtime-drizzle';
 import { eq, sql } from 'drizzle-orm';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
-import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
 
 let realtimeServer: any = null;
 
 @ApiTags('Realtime')
 @Controller('api/realtime')
-@UseGuards(SupabaseAuthGuard)
-@ApiBearerAuth()
 export class RealtimeController {
   constructor(
     private readonly databaseService: DatabaseService,
@@ -24,7 +21,7 @@ export class RealtimeController {
 
   @Get('change-clock')
   @ApiOperation({
-    summary: 'Issue an authenticated, short-lived Neon Realtime capability for database refresh events',
+    summary: 'Issue a short-lived metadata-only Neon Realtime capability for database refresh events',
   })
   async getChangeClock() {
     const secret = this.configService.get<string>('integrations.neonRealtimeSecret')?.trim();
