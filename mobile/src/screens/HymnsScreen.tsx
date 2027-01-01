@@ -11,6 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import { NavBar } from '../components/NavBar';
 import GlassCard from '../components/GlassCard';
 import { mobileHymnsApi, MobileHymn } from '../lib/api-client';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
 export function HymnsScreen() {
   const navigation = useNavigation<any>();
@@ -40,6 +41,8 @@ export function HymnsScreen() {
       setLoading(false);
     }
   }
+
+  useDatabaseRealtimeRefresh(loadHymns);
 
   const filtered = hymns.filter((h) => {
     if (!search) return true;
@@ -119,7 +122,7 @@ export function HymnsScreen() {
           {/* Category Chips Horizontal Scroll */}
           {categories.length > 0 && (
             <View className="mb-3">
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+              <View className="flex-row flex-wrap">
                 <TouchableOpacity
                   onPress={() => setSelectedCategory(null)}
                   className={`px-3 py-1.5 rounded-full mr-2 border ${
@@ -157,7 +160,7 @@ export function HymnsScreen() {
                     </Text>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </View>
             </View>
           )}
 

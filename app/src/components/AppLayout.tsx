@@ -17,6 +17,7 @@ import {
   LayoutDashboard,
   GraduationCap,
   Bell,
+  MoreHorizontal,
 } from 'lucide-react';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useAuth } from '@/hooks/useAuth';
@@ -55,6 +56,22 @@ export default function AppLayout() {
     if (['/community', '/settings', '/study-space', '/notifications', '/gathering', '/reading-journey'].includes(item.path)) return isAuthenticated;
     return true;
   });
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const primaryMobilePaths = ['/', '/bible', '/devotionals', '/hymns', '/community'];
+  const primaryMobileNavItems = visibleNavItems.filter((item) => primaryMobilePaths.includes(item.path));
+  const mobileMoreItems = [
+    ...(user ? [{ path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
+    ...visibleNavItems.filter((item) => !primaryMobilePaths.includes(item.path)),
+    ...(canManageTeachers ? [{ path: '/admin/teachers', label: 'Sunday School', icon: GraduationCap }] : []),
+    ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
+      ? [{ path: '/admin', label: 'Administration', icon: ShieldCheck }]
+      : []),
+    ...(!user ? [{ path: '/login', label: 'Sign in', icon: ShieldCheck }] : []),
+  ];
+  const isPrimaryMobileRoute = primaryMobileNavItems.some((item) =>
+    item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path),
+  );
+  const isMobileMoreActive = !isPrimaryMobileRoute;
 
   // Dark mode state synced with DOM and localStorage
   const [isDark, setIsDark] = useState(() => {
@@ -95,7 +112,7 @@ export default function AppLayout() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 flex flex-col font-sans transition-colors duration-200">
+    <div className="min-h-screen w-full min-w-0 overflow-x-clip bg-zinc-50 dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 flex flex-col font-sans transition-colors duration-200">
       {/* Network Connectivity Ribbon */}
       {!isOnline && (
         <div className="sticky top-0 z-50 bg-rose-600 text-white px-4 py-1.5 flex items-center justify-center gap-2 text-xs font-medium shadow-sm">
@@ -106,7 +123,7 @@ export default function AppLayout() {
 
       {/* Desktop / Tablet Top Navigation Header */}
       <header className="sticky top-0 z-40 bg-white/90 dark:bg-[#0c0c0f]/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div className="mx-auto flex h-16 w-full max-w-screen-2xl items-center justify-between px-4 sm:px-6">
           {/* Logo & Ministry Brand */}
           <Link
             to="/"
@@ -131,18 +148,20 @@ export default function AppLayout() {
           </Link>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-1">
+          <nav aria-label="Primary navigation" className="hidden min-w-0 items-center gap-0.5 xl:flex">
             {user && (
               <button
                 onClick={() => navigate('/dashboard')}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
+                aria-label="Dashboard"
+                title="Dashboard"
+                className={`flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-medium 2xl:px-3 2xl:text-sm transition-all duration-150 ${
                   location.pathname === '/dashboard'
                     ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900'
                 }`}
               >
                 <LayoutDashboard className={`w-4 h-4 ${location.pathname === '/dashboard' ? 'stroke-[2.5px]' : 'stroke-2'}`} />
-                <span>Dashboard</span>
+                <span className="hidden 2xl:inline">Dashboard</span>
               </button>
             )}
             {visibleNavItems.map((item) => {
@@ -156,6 +175,8 @@ export default function AppLayout() {
                 <button
                   key={item.path}
                   onClick={() => navigate(item.path)}
+                  aria-label={item.label}
+                  title={item.label}
                   className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
                     isActive
                       ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
@@ -163,13 +184,15 @@ export default function AppLayout() {
                   }`}
                 >
                   <Icon className={`w-4 h-4 ${isActive ? 'stroke-[2.5px]' : 'stroke-2'}`} />
-                  <span>{item.label}</span>
+                  <span className="hidden 2xl:inline">{item.label}</span>
                 </button>
               );
             })}
             {canManageTeachers && (
               <button
                 onClick={() => navigate('/admin/teachers')}
+                aria-label="Sunday School"
+                title="Sunday School"
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
                   location.pathname === '/admin/teachers'
                     ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
@@ -177,12 +200,14 @@ export default function AppLayout() {
                 }`}
               >
                 <GraduationCap className="w-4 h-4" />
-                <span>Sunday School</span>
+                <span className="hidden 2xl:inline">Sunday School</span>
               </button>
             )}
             {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
               <button
                 onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/devotionals')}
+                aria-label={isSuperAdmin ? 'Admin' : 'Admin Tools'}
+                title={isSuperAdmin ? 'Admin' : 'Admin Tools'}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
                   location.pathname.startsWith('/admin')
                     ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
@@ -239,86 +264,98 @@ export default function AppLayout() {
       <AnalyticsConsentBanner visible={!authLoading && !isAuthenticated} />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 pb-24 md:pb-12">
+      <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-6 pb-24 sm:px-6 xl:pb-12">
         <Outlet />
       </main>
 
-      {/* Mobile Bottom Navigation Bar (md:hidden) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 overflow-x-auto bg-white/95 dark:bg-[#0c0c0f]/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 z-40 safe-area-bottom">
-        <div className="flex min-w-max items-center justify-start gap-1 px-2 py-2">
-          {user && (
-            <button
-              onClick={() => navigate('/dashboard')}
-              className={`flex min-w-[58px] flex-col items-center gap-0.5 px-2 py-1 rounded-xl transition-all duration-150 ${
-                location.pathname === '/dashboard'
-                  ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-              }`}
-            >
-              <LayoutDashboard
-                className={`w-5 h-5 transition-transform ${
-                  location.pathname === '/dashboard' ? 'scale-110 stroke-[2.5px]' : 'stroke-2'
-                }`}
-              />
-              <span className="text-[10px] tracking-tight">Dashboard</span>
-            </button>
-          )}
-          {visibleNavItems.map((item) => {
-            const isActive =
-              item.path === '/'
-                ? location.pathname === '/'
-                : location.pathname.startsWith(item.path);
-            const Icon = item.icon;
+      {/* Responsive bottom navigation: five fixed slots, with secondary links in a vertical menu. */}
+      <nav
+        aria-label="Mobile navigation"
+        className="safe-area-bottom fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-[#0c0c0f]/95 xl:hidden"
+      >
+        {isMobileMoreOpen && (
+          <div
+            id="mobile-more-menu"
+            className="absolute bottom-full right-2 mb-2 max-h-[min(65vh,32rem)] w-[min(19rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-700 dark:bg-zinc-950"
+          >
+            {mobileMoreItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.path === '/admin'
+                ? location.pathname.startsWith('/admin')
+                : item.path === '/'
+                  ? location.pathname === '/'
+                  : location.pathname.startsWith(item.path);
+              return (
+                <button
+                  key={item.path}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => {
+                    setIsMobileMoreOpen(false);
+                    navigate(item.path);
+                  }}
+                  className={`flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors ${
+                    isActive
+                      ? 'bg-amber-50 font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                      : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 break-words">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
+        <div className="grid w-full min-w-0 grid-cols-5 items-stretch gap-1 px-2 py-2">
+          {primaryMobileNavItems.map((item) => {
+            const isActive = item.path === '/'
+              ? location.pathname === '/'
+              : location.pathname.startsWith(item.path);
+            const Icon = item.icon;
+            const mobileLabel = item.path === '/devotionals'
+              ? 'Devotional'
+              : item.path === '/community'
+                ? 'Groups'
+                : item.label;
             return (
               <button
                 key={item.path}
-                onClick={() => navigate(item.path)}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all duration-150 ${
+                type="button"
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                title={item.label}
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  navigate(item.path);
+                }}
+                className={`flex min-w-0 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-colors ${
                   isActive
-                    ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    ? 'font-semibold text-amber-600 dark:text-amber-400'
+                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
                 }`}
               >
-                <Icon
-                  className={`w-5 h-5 transition-transform ${
-                    isActive ? 'scale-110 stroke-[2.5px]' : 'stroke-2'
-                  }`}
-                />
-                <span className="text-[10px] tracking-tight">{item.label}</span>
+                <Icon className={`h-5 w-5 shrink-0 transition-transform ${isActive ? 'scale-110 stroke-[2.5px]' : 'stroke-2'}`} aria-hidden="true" />
+                <span className="max-w-full truncate text-center text-[10px] leading-4">{mobileLabel}</span>
               </button>
             );
           })}
-          {canManageTeachers && (
-            <button
-              onClick={() => navigate('/admin/teachers')}
-              className={`flex min-w-[58px] flex-col items-center gap-0.5 px-2 py-1 rounded-xl transition-all duration-150 ${
-                location.pathname === '/admin/teachers'
-                  ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-              }`}
-            >
-              <GraduationCap className="w-5 h-5" />
-              <span className="text-[10px] tracking-tight">Sunday School</span>
-            </button>
-          )}
-          {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
-            <button
-              onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/devotionals')}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all duration-150 ${
-                location.pathname.startsWith('/admin')
-                  ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-              }`}
-            >
-              <ShieldCheck
-                className={`w-5 h-5 transition-transform ${
-                  location.pathname.startsWith('/admin') ? 'scale-110 stroke-[2.5px]' : 'stroke-2'
-                }`}
-              />
-              <span className="text-[10px] tracking-tight">Admin</span>
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label="More navigation options"
+            aria-expanded={isMobileMoreOpen}
+            aria-controls="mobile-more-menu"
+            onClick={() => setIsMobileMoreOpen((open) => !open)}
+            className={`flex min-w-0 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-colors ${
+              isMobileMoreActive || isMobileMoreOpen
+                ? 'font-semibold text-amber-600 dark:text-amber-400'
+                : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+            }`}
+          >
+            <MoreHorizontal className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span className="text-[10px] leading-4">More</span>
+          </button>
         </div>
       </nav>
       <ExplorePanel userId={user?.id} userName={user?.name} userRole={user?.role} />

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb } from "../queries/connection";
+import { withReadingLogsDb } from "../lib/db";
 import {
   groups,
   groupMembers,
@@ -38,6 +39,7 @@ const readingLogItemSchema = z.object({
   contentType: z.enum(["bible_chapter", "devotional", "hymn", "reading_assignment"]).default("bible_chapter"),
   bookNumber: z.number().int().optional(),
   chapter: z.number().int().optional(),
+  translation: z.string().trim().min(1).max(20).optional(),
   translationCode: z.string().trim().min(1).max(20).optional(),
   startVerse: z.number().int().positive().optional(),
   endVerse: z.number().int().positive().optional(),
@@ -261,48 +263,48 @@ communityRestRouter.post("/tracking/sync", async (c) => {
     const body = await c.req.json();
     const { logs } = syncTrackingSchema.parse(body);
 
-    const db = await getDb();
     const syncedIds: string[] = [];
     const skippedDuplicateIds: string[] = [];
 
-    // Process logs with idempotency on clientLogId
+    // Validate each optional group association before opening the restricted log transaction.
     for (const log of logs) {
-      if (log.groupId !== undefined) {
-        await assertGroupMember(user.id, log.groupId);
-      }
-
-      // Check if already synced using unique clientLogId
-      const existing = await db.query.readingLogs.findFirst({
-        where: eq(readingLogs.clientLogId, log.clientLogId),
-      });
-
-      if (existing) {
-        skippedDuplicateIds.push(log.clientLogId);
-        continue;
-      }
-
-      const inserted = await db.insert(readingLogs).values({
-        userId: user.id,
-        groupId: log.groupId ?? null,
-        contentId: log.contentId,
-        contentType: log.contentType,
-        bookNumber: log.bookNumber ?? null,
-        chapter: log.chapter ?? null,
-        translationCode: log.translationCode ?? null,
-        startVerse: log.startVerse ?? null,
-        endVerse: log.endVerse ?? null,
-        timeSpent: log.timeSpent,
-        versesRead: log.versesRead ?? 0,
-        sessionId: log.sessionId ?? crypto.randomUUID(),
-        scrollDepth: log.scrollDepth,
-        completedAt: new Date(log.completedAt),
-        clientLogId: log.clientLogId,
-        syncedAt: new Date(),
-      }).onConflictDoNothing({ target: readingLogs.clientLogId }).returning({ id: readingLogs.id });
-
-      if (inserted.length) syncedIds.push(log.clientLogId);
-      else skippedDuplicateIds.push(log.clientLogId);
+      if (log.groupId !== undefined) await assertGroupMember(user.id, log.groupId);
     }
+
+    await withReadingLogsDb(user.id, async (readingDb) => {
+      for (const log of logs) {
+        const existing = await readingDb.query.readingLogs.findFirst({
+          where: eq(readingLogs.clientLogId, log.clientLogId),
+        });
+        if (existing) {
+          skippedDuplicateIds.push(log.clientLogId);
+          continue;
+        }
+
+        const inserted = await readingDb.insert(readingLogs).values({
+          userId: user.id,
+          groupId: log.groupId ?? null,
+          contentId: log.contentId,
+          contentType: log.contentType,
+          bookNumber: log.bookNumber ?? null,
+          chapter: log.chapter ?? null,
+          translation: log.translation ?? log.translationCode ?? null,
+          translationCode: log.translationCode ?? log.translation ?? null,
+          startVerse: log.startVerse ?? null,
+          endVerse: log.endVerse ?? null,
+          timeSpent: log.timeSpent,
+          versesRead: log.versesRead ?? 0,
+          sessionId: log.sessionId ?? crypto.randomUUID(),
+          scrollDepth: log.scrollDepth,
+          completedAt: new Date(log.completedAt),
+          clientLogId: log.clientLogId,
+          syncedAt: new Date(),
+        }).onConflictDoNothing({ target: readingLogs.clientLogId }).returning({ id: readingLogs.id });
+
+        if (inserted.length) syncedIds.push(log.clientLogId);
+        else skippedDuplicateIds.push(log.clientLogId);
+      }
+    });
 
     return c.json({
       success: true,
@@ -375,37 +377,41 @@ communityRestRouter.get("/dashboard/roster", async (c) => {
 
     const studentUserIds = studentMemberships.map((s) => s.userId);
 
-    // 3. Optimized aggregation query: Chapters read, total time, and last activity
-    const readingAggregations = await db
-      .select({
-        userId: readingLogs.userId,
-        totalChaptersRead: sql<number>`count(distinct ${readingLogs.contentId})::int`,
-        totalTimeSpentSeconds: sql<number>`coalesce(sum(${readingLogs.timeSpent}), 0)::int`,
-        lastCompletedAt: sql<string>`max(${readingLogs.completedAt})`,
-      })
-      .from(readingLogs)
-      .where(and(inArray(readingLogs.userId, studentUserIds), eq(readingLogs.groupId, groupId)))
-      .groupBy(readingLogs.userId);
+    // Reading rows are visible here only to the authenticated teacher for this active group.
+    const { readingAggregations, recentReadingDates } = await withReadingLogsDb(user.id, async (readingDb) => {
+      const readingAggregations = await readingDb
+        .select({
+          userId: readingLogs.userId,
+          totalChaptersRead: sql<number>`count(distinct ${readingLogs.contentId})::int`,
+          totalTimeSpentSeconds: sql<number>`coalesce(sum(${readingLogs.timeSpent}), 0)::int`,
+          lastCompletedAt: sql<string>`max(${readingLogs.completedAt})`,
+        })
+        .from(readingLogs)
+        .where(and(inArray(readingLogs.userId, studentUserIds), eq(readingLogs.groupId, groupId)))
+        .groupBy(readingLogs.userId);
+
+      const recentReadingDates = await readingDb
+        .select({
+          userId: readingLogs.userId,
+          readingDate: sql<string>`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`,
+        })
+        .from(readingLogs)
+        .where(
+          and(
+            inArray(readingLogs.userId, studentUserIds),
+            eq(readingLogs.groupId, groupId),
+            sql`${readingLogs.completedAt} >= now() - interval '60 days'`
+          )
+        )
+        .groupBy(readingLogs.userId, sql`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`)
+        .orderBy(desc(sql`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`));
+
+      return { readingAggregations, recentReadingDates };
+    });
 
     const aggMap = new Map<string, any>(readingAggregations.map((a: any) => [a.userId, a]));
 
-    // 4. Calculate reading streaks per student (consecutive active days)
-    // Fetch unique reading dates for these students over the past 60 days
-    const recentReadingDates = await db
-      .select({
-        userId: readingLogs.userId,
-        readingDate: sql<string>`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`,
-      })
-      .from(readingLogs)
-      .where(
-        and(
-          inArray(readingLogs.userId, studentUserIds),
-          eq(readingLogs.groupId, groupId),
-          sql`${readingLogs.completedAt} >= now() - interval '60 days'`
-        )
-      )
-      .groupBy(readingLogs.userId, sql`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`)
-      .orderBy(desc(sql`to_char(${readingLogs.completedAt}, 'YYYY-MM-DD')`));
+    // 4. Calculate reading streaks from the RLS-scoped dates above.
 
     // Group dates by user
     const userDatesMap = new Map<string, Set<string>>();
@@ -694,24 +700,27 @@ communityRestRouter.get("/dashboard/reports/weekly", async (c) => {
 
     const studentIds = students.map((s) => s.userId);
 
-    // Current week readings (last 7 days)
-    const currentWeekLogs = studentIds.length > 0 ? await db
-      .select({
-        userId: readingLogs.userId,
-        chaptersCount: sql<number>`count(distinct ${readingLogs.contentId})::int`,
-        timeSpent: sql<number>`coalesce(sum(${readingLogs.timeSpent}), 0)::int`,
-      })
-      .from(readingLogs)
-      .where(and(inArray(readingLogs.userId, studentIds), eq(readingLogs.groupId, groupId), sql`${readingLogs.completedAt} >= now() - interval '7 days'`))
-      .groupBy(readingLogs.userId) : [];
+    // RLS limits these report rows to this teacher's active group membership.
+    const { currentWeekLogs, previousWeekLogs } = await withReadingLogsDb(user.id, async (readingDb: any) => {
+      const currentWeekLogs = studentIds.length > 0 ? await readingDb
+        .select({
+          userId: readingLogs.userId,
+          chaptersCount: sql<number>`count(distinct ${readingLogs.contentId})::int`,
+          timeSpent: sql<number>`coalesce(sum(${readingLogs.timeSpent}), 0)::int`,
+        })
+        .from(readingLogs)
+        .where(and(inArray(readingLogs.userId, studentIds), eq(readingLogs.groupId, groupId), sql`${readingLogs.completedAt} >= now() - interval '7 days'`))
+        .groupBy(readingLogs.userId) : [];
 
-    // Previous week readings (7 to 14 days ago)
-    const previousWeekLogs = studentIds.length > 0 ? await db
-      .select({
-        chaptersCount: sql<number>`count(distinct ${readingLogs.contentId})::int`,
-      })
-      .from(readingLogs)
-      .where(and(inArray(readingLogs.userId, studentIds), eq(readingLogs.groupId, groupId), sql`${readingLogs.completedAt} >= now() - interval '14 days' AND ${readingLogs.completedAt} < now() - interval '7 days'`)) : [];
+      const previousWeekLogs = studentIds.length > 0 ? await readingDb
+        .select({
+          chaptersCount: sql<number>`count(distinct ${readingLogs.contentId})::int`,
+        })
+        .from(readingLogs)
+        .where(and(inArray(readingLogs.userId, studentIds), eq(readingLogs.groupId, groupId), sql`${readingLogs.completedAt} >= now() - interval '14 days' AND ${readingLogs.completedAt} < now() - interval '7 days'`)) : [];
+
+      return { currentWeekLogs, previousWeekLogs };
+    });
 
     const currentWeekTotalChapters = currentWeekLogs.reduce((acc, row) => acc + row.chaptersCount, 0);
     const prevWeekTotalChapters = previousWeekLogs[0]?.chaptersCount ?? 0;

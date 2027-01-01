@@ -75,6 +75,7 @@ export function BibleScreen() {
     bookNumber: selectedBook.id,
     chapter: selectedChapter,
     translationCode: translation,
+    translation,
     startVerse: verses[0]?.verse,
     endVerse: verses[verses.length - 1]?.verse,
     versesRead: verses.length,

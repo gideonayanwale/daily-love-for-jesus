@@ -27,6 +27,7 @@ export class SyncService {
       bookNumber: z.number().int().positive().optional(),
       chapter: z.number().int().positive().optional(),
       translationCode: z.string().trim().min(1).max(20).optional(),
+      translation: z.string().trim().min(1).max(20).optional(),
       startVerse: z.number().int().positive().optional(),
       endVerse: z.number().int().positive().optional(),
       timeSpent: z.number().int().min(0).max(86400),
@@ -36,7 +37,10 @@ export class SyncService {
       clientLogId: z.string().trim().min(8).max(100),
       sessionId: z.string().uuid().optional(),
       groupId: z.number().int().positive().optional(),
-    });
+    }).refine(
+      (log) => log.startVerse === undefined || log.endVerse === undefined || log.endVerse >= log.startVerse,
+      { message: 'The ending verse must not be before the starting verse.' },
+    );
     const parsed = z.array(logSchema).min(1).max(100).safeParse(rawLogs);
     if (!parsed.success) {
       throw new BadRequestException('Reading activity payload is invalid or exceeds the 100-record batch limit.');
@@ -72,7 +76,8 @@ export class SyncService {
         contentType: log.contentType,
         bookNumber: log.bookNumber ?? null,
         chapter: log.chapter ?? null,
-        translationCode: log.translationCode ?? null,
+        translationCode: log.translationCode ?? log.translation ?? null,
+        translation: log.translation ?? log.translationCode ?? null,
         startVerse: log.startVerse ?? null,
         endVerse: log.endVerse ?? null,
         timeSpent: log.timeSpent,
@@ -98,9 +103,11 @@ export class SyncService {
       lastSignInAt: profileDate(profile?.lastSignInAt),
     }).onConflictDoNothing({ target: schema.users.id });
 
-    const inserted = await db.insert(schema.readingLogs).values(rows)
-      .onConflictDoNothing({ target: schema.readingLogs.clientLogId })
-      .returning({ id: schema.readingLogs.id });
+    const inserted: Array<{ id: number }> = await this.dbService.withReadingLogsDb(userId, (readingDb: any) =>
+      readingDb.insert(schema.readingLogs).values(rows)
+        .onConflictDoNothing({ target: schema.readingLogs.clientLogId })
+        .returning({ id: schema.readingLogs.id }),
+    );
     return { syncedCount: inserted.length, acceptedCount: rows.length };
   }
 

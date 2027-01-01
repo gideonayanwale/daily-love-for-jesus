@@ -9,10 +9,11 @@ interface ContentActivityOptions {
   contentType: TrackedContentType;
   bookNumber?: number;
   chapter?: number;
+  versesRead?: number;
+  translation?: string;
   translationCode?: string;
   startVerse?: number;
   endVerse?: number;
-  versesRead?: number;
   enabled?: boolean;
 }
 
@@ -23,19 +24,23 @@ export function useContentActivityTracker({
   contentType,
   bookNumber,
   chapter,
+  versesRead = 0,
+  translation,
   translationCode,
   startVerse,
   endVerse,
-  versesRead = 0,
   enabled = true,
 }: ContentActivityOptions) {
   const { isAuthenticated, hasProfile } = useAuth();
   const mutation = trpc.activity.record.useMutation();
+  const trpcUtils = trpc.useUtils();
   const mutateRef = useRef(mutation.mutate);
+  const utilsRef = useRef(trpcUtils);
 
   useEffect(() => {
     mutateRef.current = mutation.mutate;
-  }, [mutation.mutate]);
+    utilsRef.current = trpcUtils;
+  }, [mutation.mutate, trpcUtils]);
 
   useEffect(() => {
     if (!enabled || !contentId || !isAuthenticated || !hasProfile) return;
@@ -51,6 +56,8 @@ export function useContentActivityTracker({
     let completionRecorded = false;
     let visible = document.visibilityState === 'visible';
     let maxScrollDepth = 0;
+    let firstVerseRead: number | null = startVerse ?? null;
+    let lastVerseRead: number | null = endVerse ?? null;
 
     const updateScrollDepth = () => {
       const root = document.documentElement;
@@ -60,6 +67,14 @@ export function useContentActivityTracker({
         ? 100
         : Math.round(((window.scrollY + window.innerHeight) / fullHeight) * 100);
       maxScrollDepth = Math.max(maxScrollDepth, Math.min(100, Math.max(0, depth)));
+      document.querySelectorAll<HTMLElement>('[id^="verse-"]').forEach((element) => {
+        const bounds = element.getBoundingClientRect();
+        if (bounds.bottom <= 0 || bounds.top >= window.innerHeight) return;
+        const verseNumber = Number(element.id.slice("verse-".length));
+        if (!Number.isInteger(verseNumber) || verseNumber < 1) return;
+        firstVerseRead = firstVerseRead === null ? verseNumber : Math.min(firstVerseRead, verseNumber);
+        lastVerseRead = lastVerseRead === null ? verseNumber : Math.max(lastVerseRead, verseNumber);
+      });
     };
 
     const flush = (force = false) => {
@@ -78,15 +93,20 @@ export function useContentActivityTracker({
         sessionId,
         bookNumber,
         chapter,
-        translationCode,
-        startVerse,
-        endVerse,
+        // Count verses only on the completion record. Partial flushes retain their
+        // observed range but must not add the same cumulative span repeatedly.
         versesRead: isFirstCompletion ? versesRead : 0,
+        translation: translation ?? translationCode,
+        translationCode: translationCode ?? translation,
+        startVerse: firstVerseRead ?? undefined,
+        endVerse: lastVerseRead ?? undefined,
         timeSpent: Math.max(1, seconds),
         scrollDepth: maxScrollDepth,
         completedAt: new Date().toISOString(),
         clientLogId,
       }, {
+        // Refresh only the authenticated member's own history after a segment is accepted.
+        onSuccess: () => { void utilsRef.current.activity.summary.invalidate(); },
         onError: (error) => {
           if (isFirstCompletion) completionRecorded = false;
           console.warn('[activity] Could not record reading activity:', error.message);
@@ -120,5 +140,5 @@ export function useContentActivityTracker({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('dlfj:activity-complete', onForceComplete);
     };
-  }, [contentId, contentType, bookNumber, chapter, translationCode, startVerse, endVerse, versesRead, enabled, isAuthenticated, hasProfile]);
+  }, [contentId, contentType, bookNumber, chapter, versesRead, translation, translationCode, startVerse, endVerse, enabled, isAuthenticated, hasProfile]);
 }

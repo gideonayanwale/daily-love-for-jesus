@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar'
 import { SafeAreaView } from 'react-native'
 import { AppNavigator } from './src/navigation/AppNavigator'
 import { ReadingTrackerService } from './src/lib/readingTracker'
+import { MobileRealtimeService } from './src/lib/realtime'
 
 export default function App() {
   useEffect(() => {

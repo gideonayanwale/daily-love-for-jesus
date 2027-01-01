@@ -26,6 +26,9 @@ export const env = {
   // Get from: https://console.neon.tech → your project → Connection string
   neonDatabaseUrl: get("NEON_DATABASE_URL", ""),
 
+  // Dedicated NOBYPASSRLS connection used only for user-scoped reading_logs queries.
+  neonReadingLogsDatabaseUrl: get("NEON_READING_LOGS_DATABASE_URL", ""),
+
   // App & Security
   appId: get("APP_ID", "daily-love-app"),
   appSecret: get("APP_SECRET"),

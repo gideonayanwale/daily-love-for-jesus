@@ -42,6 +42,7 @@ function createService(options: {
   };
   const databaseService = {
     getDb: () => db,
+    withReadingLogsDb: async (_userId: string, operation: (tx: any) => Promise<any>) => operation(db),
     getAccountDb: () => accountDb,
     getAccountRestClient: () => ({
       from: () => ({

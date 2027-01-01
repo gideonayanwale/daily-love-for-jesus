@@ -29,6 +29,7 @@ import {
   queueMobileOfflineMessage,
   syncMobileOfflineMessages,
 } from '../lib/chatStorage';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
 export function CommunityScreen() {
   const navigation = useNavigation<any>();
@@ -125,11 +126,7 @@ export function CommunityScreen() {
   }
 
   useEffect(() => {
-    if (activeTab === 'chat') {
-      loadChatMessages();
-      const interval = setInterval(loadChatMessages, 5000);
-      return () => clearInterval(interval);
-    }
+    if (activeTab === 'chat') loadChatMessages();
   }, [activeTab, chatChannel, selectedGroup?.id]);
 
   const handleManageSecureDevices = async () => {
@@ -348,6 +345,28 @@ export function CommunityScreen() {
     }
   }
 
+  async function refreshCommunityData() {
+    const freshGroups = await mobileCommunityApi.getMyGroups();
+    setGroups(freshGroups);
+    const currentGroup = (selectedGroup && freshGroups.find((group) => group.id === selectedGroup.id))
+      || freshGroups[0]
+      || null;
+
+    setSelectedGroup(currentGroup);
+    if (!currentGroup) {
+      setGroupDetails(null);
+      setRoster([]);
+      setChatMessages([]);
+      return;
+    }
+
+    await loadGroupDetails(currentGroup.id);
+    if (activeTab === 'chat') await loadChatMessages();
+    if (activeTab === 'roster') await loadRoster(currentGroup.id);
+  }
+
+  useDatabaseRealtimeRefresh(refreshCommunityData);
+
   const handleJoinClass = async () => {
     if (!inviteCode.trim()) {
       Alert.alert('Required', 'Please enter a 6-digit class code (e.g. LF8421).');
@@ -473,7 +492,7 @@ export function CommunityScreen() {
             <Text className="text-white/60 text-xs font-bold uppercase tracking-wider mb-2">
               My Classes & Fellowships
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row gap-2">
+            <View className="flex-row flex-wrap gap-2">
               {groups.map((g) => (
                 <TouchableOpacity
                   key={g.id}
@@ -509,7 +528,7 @@ export function CommunityScreen() {
                   </View>
                 </TouchableOpacity>
               ))}
-            </ScrollView>
+            </View>
           </View>
         )}
 

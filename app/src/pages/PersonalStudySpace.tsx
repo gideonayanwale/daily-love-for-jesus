@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh';
 
 type Plan = { id: string; title: string; description: string | null; start_date: string | null; target_date: string | null; status: string; };
 type Note = { id: string; title: string; content: string; scripture_reference: string | null; tags: string[]; is_pinned: boolean; };
@@ -51,6 +52,8 @@ export default function PersonalStudySpace() {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load() updates state only after its asynchronous Supabase requests settle.
   useEffect(() => { void load(); }, [load]);
+
+  useDatabaseRealtimeRefresh(load);
 
   async function createPlan() {
     if (!user?.id || !planTitle.trim()) return;

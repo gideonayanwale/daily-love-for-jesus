@@ -6,6 +6,7 @@ interface UseReadingTrackerOptions {
   bookNumber: number;
   chapter: number;
   translationCode?: string;
+  translation?: string;
   startVerse?: number;
   endVerse?: number;
   versesRead?: number;
@@ -17,6 +18,7 @@ export function useReadingTracker({
   bookNumber,
   chapter,
   translationCode,
+  translation,
   startVerse,
   endVerse,
   versesRead,
@@ -79,7 +81,8 @@ export function useReadingTracker({
         contentType: "bible_chapter",
         bookNumber,
         chapter,
-        translationCode,
+        translationCode: translationCode ?? translation,
+        translation: translation ?? translationCode,
         startVerse,
         endVerse,
         timeSpentSeconds,
@@ -97,7 +100,7 @@ export function useReadingTracker({
     } catch (err) {
       console.warn("[useReadingTracker] Error marking read:", err);
     }
-  }, [contentId, bookNumber, chapter, translationCode, startVerse, endVerse, versesRead, groupId, onReadCompleted]); // scrollDepth removed from deps
+  }, [contentId, bookNumber, chapter, translationCode, translation, startVerse, endVerse, versesRead, groupId, onReadCompleted]); // scrollDepth removed from deps
 
   /**
    * Scroll handler listening for >= 90% scroll depth

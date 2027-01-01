@@ -111,7 +111,7 @@ export function TranslationSelectorModal({
 
           {/* Filter Pills */}
           {searchQuery.trim().length === 0 && (
-            <div className="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-1 scrollbar-none">
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pb-1">
               {(
                 [
                   { id: "popular", label: "Popular" },
@@ -125,7 +125,7 @@ export function TranslationSelectorModal({
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`max-w-full px-2.5 py-1 rounded-full text-center text-xs font-medium leading-4 transition-colors ${
                     activeTab === tab.id
                       ? "bg-amber-500 text-white shadow-sm"
                       : "bg-gray-100 text-gray-600 hover:bg-gray-200"

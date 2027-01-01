@@ -62,7 +62,45 @@ export default function AnonymousLogAdmin() {
             No anonymous visits recorded.
           </p>
         ) : (
-          <Table>
+          <>
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 lg:hidden">
+              {rows.map((row) => (
+                <article key={row.id} className="min-w-0 space-y-2.5 p-4">
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Visit time</span>
+                    <time className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      {format(new Date(row.occurredAt), 'MMM d, yyyy HH:mm')}
+                    </time>
+                  </div>
+                  <div className="grid min-w-0 gap-1.5 text-sm">
+                    <div className="grid min-w-0 grid-cols-[5.25rem_minmax(0,1fr)] gap-2">
+                      <span className="text-xs text-zinc-500">Visitor ID</span>
+                      <code className="min-w-0 break-all text-xs text-zinc-600 dark:text-zinc-400">
+                        {row.ipAddress ? row.ipAddress.slice(0, 12) + '…' : '—'}
+                      </code>
+                    </div>
+                    <div className="grid min-w-0 grid-cols-[5.25rem_minmax(0,1fr)] gap-2">
+                      <span className="text-xs text-zinc-500">Page</span>
+                      <span className="min-w-0 break-all text-zinc-700 dark:text-zinc-300">
+                        {row.resourceId ?? '—'}
+                      </span>
+                    </div>
+                    <div className="grid min-w-0 grid-cols-[5.25rem_minmax(0,1fr)] gap-2">
+                      <span className="text-xs text-zinc-500">Browser</span>
+                      <span className="min-w-0 break-words text-xs text-zinc-500 dark:text-zinc-400">
+                        {row.userAgent
+                          ? row.userAgent.length > 90
+                            ? `${row.userAgent.slice(0, 90)}...`
+                            : row.userAgent
+                          : '—'}
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="hidden min-w-0 lg:block">
+              <Table>
             <TableHeader>
               <TableRow className="border-zinc-200 dark:border-zinc-800">
                 <TableHead className="text-xs text-zinc-500 dark:text-zinc-400 font-semibold">
@@ -85,16 +123,16 @@ export default function AnonymousLogAdmin() {
                   key={row.id}
                   className="border-zinc-100 dark:border-zinc-800 text-sm"
                 >
-                  <TableCell className="text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-zinc-700 dark:text-zinc-300">
                     {format(new Date(row.occurredAt), 'MMM d, yyyy HH:mm')}
                   </TableCell>
-                  <TableCell className="font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                  <TableCell className="break-all font-mono text-xs text-zinc-600 dark:text-zinc-400">
                     {row.ipAddress ? row.ipAddress.slice(0, 12) + '…' : '—'}
                   </TableCell>
-                  <TableCell className="text-zinc-700 dark:text-zinc-300 max-w-[200px] truncate">
+                  <TableCell className="max-w-[200px] break-all text-zinc-700 dark:text-zinc-300">
                     {row.resourceId ?? '—'}
                   </TableCell>
-                  <TableCell className="text-zinc-500 dark:text-zinc-400 text-xs">
+                  <TableCell className="max-w-[260px] break-words text-xs text-zinc-500 dark:text-zinc-400">
                     {row.userAgent
                       ? row.userAgent.length > 60
                         ? `${row.userAgent.slice(0, 60)}...`
@@ -104,7 +142,9 @@ export default function AnonymousLogAdmin() {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+              </Table>
+            </div>
+          </>
         )}
       </div>
 
