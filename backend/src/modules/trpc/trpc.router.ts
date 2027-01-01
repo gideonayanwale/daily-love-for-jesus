@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import superjson from 'superjson';
 import { z } from 'zod';
 import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
+// @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
 import { createRealtime } from '@neon/realtime/server';
+// @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
 import { drizzleAdapter } from '@neon/realtime-drizzle';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
@@ -16,7 +18,7 @@ import { FavoritesService } from '../favorites/favorites.service';
 import { CommunityService } from '../community/community.service';
 import * as cookie from 'cookie';
 
-let realtimeServer: ReturnType<typeof createRealtime> | null = null;
+let realtimeServer: any = null;
 
 function getRealtimeServer() {
   const secret = process.env.NEON_REALTIME_SECRET?.trim();
