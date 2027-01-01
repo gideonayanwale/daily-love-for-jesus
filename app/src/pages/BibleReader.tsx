@@ -37,7 +37,6 @@ import {
 } from "@/lib/bibleOffline";
 import {
   lookupYorubaAudio,
-  downloadYorubaAudioChapter,
   deleteDownloadedYorubaAudio,
   type YorubaAudioInfo,
 } from "@/lib/yorubaAudio";
@@ -91,8 +90,6 @@ export default function BibleReader() {
   // Yoruba DaBible Audio State (lookup & download to local storage)
   const [yorubaAudio, setYorubaAudio] = useState<YorubaAudioInfo | null>(null);
   const [showYorubaBar, setShowYorubaBar] = useState(false);
-  const [isYorubaPlaying, setIsYorubaPlaying] = useState(false);
-  const [isDownloadingYoruba, setIsDownloadingYoruba] = useState(false);
   const yorubaAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Offline Download State
@@ -104,7 +101,6 @@ export default function BibleReader() {
     | { key: string; error: string; verses?: never }
     | null
   >(null);
-  const [yorubaDownloadProgress, setYorubaDownloadProgress] = useState(0);
   const [showDaBibleAudioEmbed, setShowDaBibleAudioEmbed] = useState(false);
 
   // Highlights state: { [verseNum]: colorId }
@@ -351,25 +347,6 @@ export default function BibleReader() {
     if (yorubaAudioRef.current) {
       yorubaAudioRef.current.pause();
     }
-    setIsYorubaPlaying((current) => !current);
-  };
-
-  const handleDownloadYorubaAudio = async () => {
-    if (isDownloadingYoruba) return;
-    setIsDownloadingYoruba(true);
-    toast.info("Downloading Yoruba audio straight to local storage...");
-    const res = await downloadYorubaAudioChapter(bookNum, chNum, (received, total) => setYorubaDownloadProgress(total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0), book?.name || "Genesis");
-    setIsDownloadingYoruba(false);
-    if (res.success) {
-      toast.success("✓ Yoruba audio saved to local storage!");
-      const refreshed = await lookupYorubaAudio(bookNum, chNum, book?.name || "Bibeli Mímọ́");
-      setYorubaAudio(refreshed);
-      if (yorubaAudioRef.current && refreshed.localBlobUrl) {
-        yorubaAudioRef.current.src = refreshed.localBlobUrl;
-      }
-    } else {
-      toast.error(res.error || "Failed to download Yoruba audio. Check the DaBible connection and browser download permissions.");
-    }
   };
 
   // Download translation for offline use
@@ -552,7 +529,7 @@ export default function BibleReader() {
             <button
               onClick={handleToggleYorubaAudio}
               className={`px-2 py-1 rounded-xl border text-[11px] font-semibold flex items-center gap-1 transition-colors ${
-                isYorubaPlaying
+                showDaBibleAudioEmbed
                   ? "bg-amber-600 border-amber-700 text-white shadow-sm"
                   : "bg-white hover:bg-amber-50 border-gray-200 text-amber-700"
               }`}
@@ -639,13 +616,13 @@ export default function BibleReader() {
               </div>
             )}
             <div className="flex items-center gap-2">
-              <span className={`w-2 h-2 rounded-full ${isYorubaPlaying ? "bg-emerald-500 animate-ping" : "bg-amber-400"}`} />
+              <span className={`w-2 h-2 rounded-full ${showDaBibleAudioEmbed ? "bg-emerald-500" : "bg-amber-400"}`} />
               <div className="flex flex-col">
                 <span className="text-gray-900 font-medium text-[11px]">
                   Bibeli Mímọ́ (Yorùbá) — Orí {chNum}
                 </span>
                 <span className="text-[10px] text-gray-500">
-                  {isDownloadingYoruba ? `Downloading from DaBible${yorubaDownloadProgress ? ` — ${yorubaDownloadProgress}%` : "…"}` : yorubaAudio?.isDownloaded ? `✓ Saved offline (${Math.max(1, Math.round((yorubaAudio.sizeBytes ?? 0) / 1024))} KB)` : "Official DaBible online audio reader"}
+                  {yorubaAudio?.isDownloaded ? `Saved offline (${Math.max(1, Math.round((yorubaAudio.sizeBytes ?? 0) / 1024))} KB)` : showDaBibleAudioEmbed ? "DaBible player open — playback is controlled by the publisher" : "Open the official DaBible player to listen"}
                 </span>
               </div>
             </div>
@@ -660,34 +637,15 @@ export default function BibleReader() {
               </button>
 
               <button
-                onClick={handleDownloadYorubaAudio}
-                disabled={isDownloadingYoruba || yorubaAudio?.isDownloaded}
-                className={`p-1.5 rounded-lg border transition-colors ${
-                  yorubaAudio?.isDownloaded
-                    ? "bg-emerald-100 border-emerald-300 text-emerald-700"
-                    : "bg-white hover:bg-gray-100 border-gray-200 text-gray-700"
-                }`}
-                title={yorubaAudio?.isDownloaded ? "Saved to local storage" : "Download Yoruba audio for offline listening"}
-              >
-                {isDownloadingYoruba ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
-                ) : yorubaAudio?.isDownloaded ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-              </button>
-
-              <button
                 onClick={async () => {
                   if (yorubaAudioRef.current) yorubaAudioRef.current.pause();
-                  setIsYorubaPlaying(false);
+                  setShowDaBibleAudioEmbed(false);
                   await deleteDownloadedYorubaAudio(bookNum, chNum);
                   const refreshed = await lookupYorubaAudio(bookNum, chNum, book?.name || "Genesis");
                   setYorubaAudio(refreshed);
                   toast.success("Downloaded chapter audio deleted from this browser.");
                 }}
-                disabled={!yorubaAudio?.isDownloaded || isDownloadingYoruba}
+                disabled={!yorubaAudio?.isDownloaded}
                 className="p-1.5 rounded-lg border border-gray-200 bg-white text-gray-500 hover:text-red-600 disabled:opacity-40"
                 title="Delete this downloaded chapter"
               >
@@ -696,7 +654,7 @@ export default function BibleReader() {
               <button
                 onClick={() => {
                   if (yorubaAudioRef.current) yorubaAudioRef.current.pause();
-                  setIsYorubaPlaying(false);
+                  setShowDaBibleAudioEmbed(false);
                   setShowYorubaBar(false);
                 }}
                 className="p-1 rounded text-gray-400 hover:text-gray-600"
