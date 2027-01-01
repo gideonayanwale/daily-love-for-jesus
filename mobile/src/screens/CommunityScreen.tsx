@@ -24,12 +24,12 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Audio } from 'expo-av';
 import { getSecureChannelKey, encryptSecureText, listSecureChatMessages, postSecureChatMessage, uploadSecureChatMedia, downloadSecureChatMedia, listSecureChatDevices, revokeSecureChatDevice, getCurrentSecureDeviceId, reEncryptQueuedSecureChatMessage, decryptSecureChatArchiveMessages } from '../lib/communityEncryption';
 import {
-import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
   getMobileLocalChatMessages,
   saveMobileLocalChatMessages,
   queueMobileOfflineMessage,
   syncMobileOfflineMessages,
 } from '../lib/chatStorage';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
 export function CommunityScreen() {
   const navigation = useNavigation<any>();
