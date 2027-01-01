@@ -33,7 +33,7 @@ export const appRouter = t.router({
       hymnSessions: 0, completedSessions: 0, completedBibleSessions: 0, completedDevotionalSessions: 0, completedHymnSessions: 0, completionPercent: 0, uniqueChapters: 0,
       uniqueBooks: 0, weekSessions: 0, monthSessions: 0, streakDays: 0, lastActivityAt: null as Date | null,
       daily: [] as Array<{ day: string; sessions: number; seconds: number }>,
-      recent: [] as Array<{ sessionId: string; contentId: string; contentType: string; bookNumber: number | null; chapter: number | null; translationCode: string | null; startVerse: number | null; endVerse: number | null; timeSpent: number; versesRead: number; scrollDepth: number | null; completedAt: Date }>,
+      recent: [] as Array<{ sessionId: string; contentId: string; contentType: string; bookNumber: number | null; bookName: string | null; chapter: number | null; translationCode: string | null; startVerse: number | null; endVerse: number | null; timeSpent: number; versesRead: number; scrollDepth: number | null; completedAt: Date }>,
     })),
   }),
   userActivity: t.router({
