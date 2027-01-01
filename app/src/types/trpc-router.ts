@@ -74,10 +74,20 @@ export const appRouter = t.router({
   superAdminOverview: t.procedure.query(async () => ({
     generatedAt: new Date().toISOString(),
     metrics: {
-      users: 0, elevatedAdmins: 0, communities: 0, activeCommunities: 0,
-      groups: 0, activeGroupMemberships: 0, readingLogs: 0, bibleTranslations: 0,
-      bibleVerses: 0, hymns: 0, devotionals: 0, chatMessages: 0,
-      notifications: 0, anonymousVisits: 0,
+      users: null as number | null, elevatedAdmins: null as number | null,
+      communities: null as number | null, activeCommunities: null as number | null,
+      groups: null as number | null, activeGroupMemberships: null as number | null,
+      readingLogs: null as number | null, bibleTranslations: null as number | null,
+      bibleVerses: null as number | null, hymns: null as number | null,
+      devotionals: null as number | null, chatMessages: null as number | null,
+      notifications: null as number | null, anonymousVisits: null as number | null,
+    },
+    metricErrors: {} as Record<string, string>,
+    accountMetricsError: null as string | null,
+    recentAuditEventsError: null as string | null,
+    schemaHealth: {
+      neon: { checked: false, missingTables: [] as string[] },
+      supabase: { checked: false, missingTables: [] as string[] },
     },
     databaseHealth: {
       neon: { connected: false, latencyMs: null as number | null, error: null as string | null },
