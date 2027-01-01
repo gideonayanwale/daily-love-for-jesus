@@ -621,7 +621,7 @@ export function buildAppRouter(
     superAdminOverview: strictAdminProcedure.query(async () => {
       const contentDb = databaseService.getContentDb();
       const countRows = async (db: any, table: any, where?: any) => {
-        const query = db.select({ count: sql<number>\`cast(count(*) as int)\` }).from(table);
+        const query = db.select({ count: sql<number>`cast(count(*) as int)` }).from(table);
         const rows = where ? await query.where(where) : await query;
         return rows[0]?.count ?? 0;
       };
@@ -711,7 +711,7 @@ export function buildAppRouter(
         recentAuditEvents: auditResult.events,
         auditEventsError: auditResult.error,
       };
-    }),,
+    }),
 
     auth: createRouter({
       me: protectedProcedure.query(({ ctx }) => ({ ...ctx.user, isSuperAdmin: ctx.isSuperAdmin === true })),
