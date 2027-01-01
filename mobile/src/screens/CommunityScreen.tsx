@@ -126,11 +126,7 @@ export function CommunityScreen() {
   }
 
   useEffect(() => {
-    if (activeTab === 'chat') {
-      loadChatMessages();
-      const interval = setInterval(loadChatMessages, 5000);
-      return () => clearInterval(interval);
-    }
+    if (activeTab === 'chat') loadChatMessages();
   }, [activeTab, chatChannel, selectedGroup?.id]);
 
   const handleManageSecureDevices = async () => {
