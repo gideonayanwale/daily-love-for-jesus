@@ -21,7 +21,7 @@ BEGIN
     payload => jsonb_build_object('changed', true),
     event => 'database_changed',
     topic => 'app:database',
-    private => true
+    private => false
   );
   RETURN NULL;
 END;
