@@ -6,6 +6,7 @@ import { NavBar } from '../components/NavBar';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { Modal } from '../components/Modal';
 import {
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
   mobileDevotionalsApi,
   mobileBibleApi,
   checkBackendConnection,
@@ -51,6 +52,8 @@ export function HomeScreen() {
       setLoadingData(false);
     }
   }
+
+  useDatabaseRealtimeRefresh(loadHomeData);
 
   async function testBackend() {
     setCheckingHealth(true);
