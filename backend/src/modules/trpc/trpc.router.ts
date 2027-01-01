@@ -621,7 +621,7 @@ export function buildAppRouter(
     superAdminOverview: strictAdminProcedure.query(async () => {
       const contentDb = databaseService.getContentDb();
       const countRows = async (db: any, table: any, where?: any) => {
-        const query = db.select({ count: sql<number>`cast(count(*) as int)` }).from(table);
+        const query = db.select({ count: sql<number>\`cast(count(*) as int)\` }).from(table);
         const rows = where ? await query.where(where) : await query;
         return rows[0]?.count ?? 0;
       };
@@ -654,30 +654,33 @@ export function buildAppRouter(
         }
       };
 
-      const [accountMetrics, contentMetrics] = await Promise.all([
+      // Isolate each metric so one missing or partially migrated table cannot
+      // take down the entire Super Admin dashboard.
+      const readMetric = async (key: string, table: any, where?: any) => {
+        try {
+          return { key, value: await countRows(contentDb, table, where), error: null as string | null };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Metric query failed';
+          return { key, value: null as number | null, error: message.slice(0, 240) };
+        }
+      };
+
+      const [accountMetrics, metricResults, databaseHealth, auditResult] = await Promise.all([
         accountCounts(),
         Promise.all([
-          countRows(contentDb, schema.communities),
-          countRows(contentDb, schema.communities, eq(schema.communities.status, 'active')),
-          countRows(contentDb, schema.groups),
-          countRows(contentDb, schema.groupMembers, eq(schema.groupMembers.status, 'active')),
-          countRows(contentDb, schema.readingLogs),
-          countRows(contentDb, schema.bibleTranslations),
-          countRows(contentDb, schema.bibleVerses),
-          countRows(contentDb, schema.hymns),
-          countRows(contentDb, schema.devotionals),
-          countRows(contentDb, schema.chatMessages),
-          countRows(contentDb, schema.notifications),
-          countRows(contentDb, schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
+          readMetric('communities', schema.communities),
+          readMetric('activeCommunities', schema.communities, eq(schema.communities.status, 'active')),
+          readMetric('groups', schema.groups),
+          readMetric('activeGroupMemberships', schema.groupMembers, eq(schema.groupMembers.status, 'active')),
+          readMetric('readingLogs', schema.readingLogs),
+          readMetric('bibleTranslations', schema.bibleTranslations),
+          readMetric('bibleVerses', schema.bibleVerses),
+          readMetric('hymns', schema.hymns),
+          readMetric('devotionals', schema.devotionals),
+          readMetric('chatMessages', schema.chatMessages),
+          readMetric('notifications', schema.notifications),
+          readMetric('anonymousVisits', schema.auditLogs, eq(schema.auditLogs.action, 'anonymous_visit')),
         ]),
-      ]);
-      const { users, elevatedAdmins } = accountMetrics;
-      const [
-        communities, activeCommunities, groups, activeGroupMemberships,
-        readingLogs, bibleTranslations, bibleVerses, hymns, devotionals, chatMessages,
-        notifications, anonymousVisits,
-      ] = contentMetrics;
-      const [databaseHealth, recentAuditEvents] = await Promise.all([
         databaseService.checkHealth(),
         contentDb.select({
           id: schema.auditLogs.id,
@@ -686,31 +689,29 @@ export function buildAppRouter(
           resourceType: schema.auditLogs.resourceType,
           resourceId: schema.auditLogs.resourceId,
           occurredAt: schema.auditLogs.occurredAt,
-        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12),
+        }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.occurredAt)).limit(12)
+          .then((events: any[]) => ({ events, error: null as string | null }))
+          .catch((error: unknown) => ({
+            events: [],
+            error: (error instanceof Error ? error.message : 'Audit event query failed').slice(0, 240),
+          })),
       ]);
+
+      const metrics = Object.fromEntries(metricResults.map(({ key, value }) => [key, value]));
+      const metricErrors = Object.fromEntries(
+        metricResults.filter(({ error }) => error).map(({ key, error }) => [key, error]),
+      );
+      const { users, elevatedAdmins } = accountMetrics;
 
       return {
         generatedAt: new Date().toISOString(),
-        metrics: {
-          users,
-          elevatedAdmins,
-          communities,
-          activeCommunities,
-          groups,
-          activeGroupMemberships,
-          readingLogs,
-          bibleTranslations,
-          bibleVerses,
-          hymns,
-          devotionals,
-          chatMessages,
-          notifications,
-          anonymousVisits,
-        },
+        metrics: { users, elevatedAdmins, ...metrics },
+        metricErrors,
         databaseHealth,
-        recentAuditEvents,
+        recentAuditEvents: auditResult.events,
+        auditEventsError: auditResult.error,
       };
-    }),
+    }),,
 
     auth: createRouter({
       me: protectedProcedure.query(({ ctx }) => ({ ...ctx.user, isSuperAdmin: ctx.isSuperAdmin === true })),
