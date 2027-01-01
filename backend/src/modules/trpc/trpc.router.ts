@@ -419,6 +419,7 @@ export function buildAppRouter(
           contentType: schema.readingLogs.contentType,
           bookNumber: sql<number | null>`max(${schema.readingLogs.bookNumber})`,
           chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
+          bookName: sql<string | null>`max(${schema.bibleBooks.name})`,
           translationCode: sql<string | null>`max(${schema.readingLogs.translationCode})`,
           startVerse: sql<number | null>`min(${schema.readingLogs.startVerse})`,
           endVerse: sql<number | null>`max(${schema.readingLogs.endVerse})`,
@@ -427,6 +428,7 @@ export function buildAppRouter(
           scrollDepth: sql<number | null>`max(${schema.readingLogs.scrollDepth})`,
           completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
         }).from(schema.readingLogs)
+          .leftJoin(schema.bibleBooks, eq(schema.readingLogs.bookNumber, schema.bibleBooks.bookNumber))
           .where(eq(schema.readingLogs.userId, ctx.user.id))
           .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
           .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
