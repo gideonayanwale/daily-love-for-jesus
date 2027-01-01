@@ -11,7 +11,17 @@ import {
   uniqueIndex,
   boolean,
   uuid,
+  pgSchema,
 } from "drizzle-orm/pg-core";
+
+// This schema contains only operational metadata used to invalidate live client queries.
+// It is not exposed through the public Supabase/PostgREST schema.
+const appPrivate = pgSchema("app_private");
+export const realtimeChangeClock = appPrivate.table("realtime_change_clock", {
+  id: varchar("id", { length: 16 }).primaryKey(),
+  version: bigint("version", { mode: "number" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+});
 
 // ─── Users (Synced with Supabase Auth auth.users) ────────────────────────────
 export const users = pgTable(
