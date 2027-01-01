@@ -378,8 +378,16 @@ export default function Dashboard() {
               {(activity?.recent ?? []).slice(0, 5).map((item, index) => (
                 <div key={`${item.contentId}:${item.completedAt}:${index}`} className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2 text-xs last:border-0 dark:border-zinc-800">
                   <div className="min-w-0">
-                    <p className="truncate font-medium capitalize text-zinc-800 dark:text-zinc-200">{item.contentType.replace(/_/g, ' ')} · {item.contentId}</p>
-                    <p className="text-zinc-500">{item.versesRead ? `${item.versesRead} verses` : `${item.scrollDepth ?? 0}% read`}</p>
+                    <p className="truncate font-medium capitalize text-zinc-800 dark:text-zinc-200">
+                      {item.contentType === 'bible_chapter'
+                        ? `${item.bookName ?? (item.bookNumber ? `Book ${item.bookNumber}` : 'Bible')} · Chapter ${item.chapter ?? '—'}`
+                        : `${item.contentType.replace(/_/g, ' ')} · ${item.contentId}`}
+                    </p>
+                    <p className="text-zinc-500">
+                      {item.contentType === 'bible_chapter'
+                        ? `${item.translationCode ?? 'Translation not captured'} · ${item.startVerse && item.endVerse ? `Verses ${item.startVerse}–${item.endVerse}` : 'Verse range not captured'}`
+                        : item.versesRead ? `${item.versesRead} verses` : `${item.scrollDepth ?? 0}% read`}
+                    </p>
                   </div>
                   <time className="shrink-0 text-zinc-500">{format(new Date(item.completedAt), 'MMM d, p')}</time>
                 </div>
