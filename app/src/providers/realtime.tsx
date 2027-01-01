@@ -27,8 +27,9 @@ function invalidateActiveApplicationQueries(queryClient: ReturnType<typeof useQu
   if (applicationInvalidationTimer) clearTimeout(applicationInvalidationTimer);
   applicationInvalidationTimer = setTimeout(() => {
     applicationInvalidationTimer = null;
+    // Mark both active and inactive caches stale. Active screens refetch
+    // immediately; a screen opened later fetches again instead of showing stale data.
     void queryClient.invalidateQueries({
-      type: "active",
       predicate: (query) => !JSON.stringify(query.queryKey).includes('"realtime"'),
     });
     // Pages that hold state from direct REST/Supabase calls also pull again.
