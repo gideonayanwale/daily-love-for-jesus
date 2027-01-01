@@ -151,9 +151,20 @@ export function TheGatheringScreen() {
         {!eligibility.identityProtectionConfigured && <GlassCard title="Posting temporarily unavailable"><Text className="text-rose-200 text-xs">The server identity encryption key is not configured. You can read discussions, but cannot contribute yet.</Text></GlassCard>}
         <View className="flex-row items-center justify-between mt-3 mb-2"><Text className="text-white font-bold text-base">Suggestion boxes</Text>{eligibility.canManageBoxes && <TouchableOpacity onPress={() => setShowBoxForm((value) => !value)}><Text className="text-amber-300 text-xs">Create box</Text></TouchableOpacity>}</View>
         {showBoxForm && <GlassCard title="New suggestion box"><TextInput value={boxTitle} onChangeText={setBoxTitle} placeholder="Box title" placeholderTextColor="#94a3b8" className="mb-2 rounded-xl border border-white/10 bg-white/5 p-3 text-white" /><TextInput value={boxDescription} onChangeText={setBoxDescription} placeholder="Description" placeholderTextColor="#94a3b8" multiline className="rounded-xl border border-white/10 bg-white/5 p-3 text-white" /><TouchableOpacity onPress={async () => { try { await mobileGatheringApi.createBox(boxTitle, boxDescription); setBoxTitle(''); setBoxDescription(''); setShowBoxForm(false); setBoxes(await mobileGatheringApi.getBoxes()); } catch (error) { Alert.alert('Suggestion box', error instanceof Error ? error.message : 'Unable to create box.'); } }} className="mt-3 rounded-xl bg-amber-500 p-3"><Text className="text-slate-950 text-center text-xs font-bold">Create box</Text></TouchableOpacity></GlassCard>}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
-          {boxes.map((box) => <TouchableOpacity key={box.id} onPress={() => { setBoxId(box.id); setThreadId(null); }} className={`mr-2 rounded-xl border px-3 py-2 ${activeBoxId === box.id ? 'border-amber-400 bg-amber-500/20' : 'border-white/10 bg-white/5'}`}><Text className="text-white text-xs font-semibold">{box.title} · {box.status}</Text></TouchableOpacity>)}
-        </ScrollView>
+        <View className="mb-3 flex-row flex-wrap">
+          {boxes.map((box) => (
+            <TouchableOpacity
+              key={box.id}
+              onPress={() => { setBoxId(box.id); setThreadId(null); }}
+              className={`mb-2 mr-2 max-w-full rounded-xl border px-3 py-2 ${activeBoxId === box.id ? 'border-amber-400 bg-amber-500/20' : 'border-white/10 bg-white/5'}`}
+              style={{ maxWidth: '100%' }}
+            >
+              <Text className="shrink text-white text-xs font-semibold" style={{ flexShrink: 1 }}>
+                {box.title} · {box.status}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
         <View className="flex-row items-center justify-between mb-2"><Text className="text-white font-bold text-base">Discussions</Text><TouchableOpacity disabled={!eligibility.identityProtectionConfigured} onPress={() => { setThreadId("__new__"); setReplyTo(null); }}><Text className={`text-xs font-semibold ${eligibility.identityProtectionConfigured ? "text-amber-300" : "text-white/30"}`}>New discussion</Text></TouchableOpacity></View>
         {threads.map((thread) => <TouchableOpacity key={thread.id} onPress={() => setThreadId(thread.id)} className={`mb-2 rounded-xl p-3 border ${activeThreadId === thread.id ? 'border-amber-400 bg-amber-500/10' : 'border-white/10 bg-white/5'}`}><Text className="text-white text-sm font-semibold">{thread.title}</Text><Text className="text-white/40 text-xs mt-1">{thread.status}</Text></TouchableOpacity>)}
         {!threads.length && <Text className="text-white/50 text-xs mb-3">No discussions yet. Start one below.</Text>}
