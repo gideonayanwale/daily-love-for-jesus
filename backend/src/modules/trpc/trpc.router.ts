@@ -650,7 +650,14 @@ export function buildAppRouter(
     }),
 
     superAdminOverview: strictAdminProcedure.query(async () => {
-      const contentDb = databaseService.getContentDb();
+      let contentDb: any = null;
+      let contentDbUnavailable = false;
+      try {
+        contentDb = databaseService.getContentDb();
+      } catch (error) {
+        contentDbUnavailable = true;
+        console.error('[super-admin-overview] content database unavailable:', error);
+      }
       const metricErrors: Record<string, string> = {};
 
       const countRows = async (db: any, table: any, where?: any) => {
@@ -661,6 +668,7 @@ export function buildAppRouter(
 
       const safeContentCount = async (key: string, table: any, where?: any): Promise<number | null> => {
         try {
+          if (!contentDb) throw new Error('Content database is not configured.');
           return await countRows(contentDb, table, where);
         } catch (error) {
           metricErrors[key] = 'This metric is temporarily unavailable. Check the table, schema and database permissions.';
@@ -727,6 +735,7 @@ export function buildAppRouter(
       }> = [];
       let recentAuditEventsError: string | null = null;
       try {
+        if (!contentDb) throw new Error('Content database is not configured.');
         recentAuditEvents = await contentDb.select({
           id: schema.auditLogs.id,
           actorId: schema.auditLogs.actorId,
