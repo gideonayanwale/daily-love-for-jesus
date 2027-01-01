@@ -74,6 +74,9 @@ export function BibleScreen() {
   } = useReadingTracker({
     bookNumber: selectedBook.id,
     chapter: selectedChapter,
+    translationCode: translation,
+    startVerse: verses[0]?.verse,
+    endVerse: verses[verses.length - 1]?.verse,
     versesRead: verses.length,
   });
 
