@@ -5,12 +5,12 @@
 DO $role$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'dlfj_reading_logs') THEN
-    EXECUTE 'CREATE ROLE dlfj_reading_logs NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS';
+    RAISE EXCEPTION 'Provision the dlfj_reading_logs NOBYPASSRLS login role before applying this migration';
   END IF;
 END
 $role$;
 
-ALTER ROLE dlfj_reading_logs NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+ALTER ROLE dlfj_reading_logs NOINHERIT;
 GRANT USAGE ON SCHEMA public TO dlfj_reading_logs;
 GRANT USAGE ON SCHEMA app_private TO dlfj_reading_logs;
 
@@ -66,8 +66,9 @@ AS $function$
   )
 $function$;
 
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app_private FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app_private FROM dlfj_reading_logs;
+REVOKE ALL ON FUNCTION app_private.current_reading_user_id() FROM PUBLIC, dlfj_reading_logs;
+REVOKE ALL ON FUNCTION app_private.has_active_group_membership(integer, uuid) FROM PUBLIC, dlfj_reading_logs;
+REVOKE ALL ON FUNCTION app_private.can_read_group_reading_logs(integer, uuid) FROM PUBLIC, dlfj_reading_logs;
 GRANT EXECUTE ON FUNCTION app_private.current_reading_user_id() TO dlfj_reading_logs;
 GRANT EXECUTE ON FUNCTION app_private.has_active_group_membership(integer, uuid) TO dlfj_reading_logs;
 GRANT EXECUTE ON FUNCTION app_private.can_read_group_reading_logs(integer, uuid) TO dlfj_reading_logs;
