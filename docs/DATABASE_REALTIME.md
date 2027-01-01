@@ -40,7 +40,7 @@ SELECT app_private.install_realtime_change_triggers();
 
 ### Supabase
 
-Migration `app/db/migrations/0010_supabase_database_realtime.sql` is **Supabase-only**. Apply it to the Supabase project after the core schema (including `public.users`) and the devotional Realtime policies are present. Do not run this file against Neon because it uses Supabase's `realtime` schema and Broadcast API.
+Migration `app/db/migrations/0010_supabase_database_realtime.sql` is **Supabase-only**. Apply it to the Supabase project after the core schema (including `public.users`) and the devotional Realtime policies are present. Do not run this file against Neon because it uses Supabase's `realtime` schema and Broadcast API. It is intentionally **not** registered in the Drizzle `_journal.json`; apply it with the Supabase migration workflow (or the Supabase SQL editor), not `drizzle-kit migrate`.
 
 The migration creates a public metadata-only Broadcast topic and attaches statement-level triggers to the current public tables. It is public so signed-out readers can receive invalidations; clients cannot publish to it without the separate Realtime INSERT authorization. When adding a new public table in the future, call:
 
