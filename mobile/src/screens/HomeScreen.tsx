@@ -6,13 +6,13 @@ import { NavBar } from '../components/NavBar';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { Modal } from '../components/Modal';
 import {
-import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
   mobileDevotionalsApi,
   mobileBibleApi,
   checkBackendConnection,
   MobileDevotional,
   MobileVerseOfTheDay,
 } from '../lib/api-client';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
 export function HomeScreen() {
   const navigation = useNavigation<any>();
