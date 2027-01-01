@@ -2,7 +2,7 @@ import { DeviceEventEmitter } from "react-native";
 import { createRealtimeClient } from "@neon/realtime/client";
 import type { SealedLiveQuery } from "@neon/realtime/client";
 import { getApiBaseUrl } from "./api-client";
-import { getMobileAuthToken, supabase } from "./supabase";
+import { getMobileAuthToken, isMobileSupabaseConfigured, supabase } from "./supabase";
 
 const CHANGE_EVENT = "dlfj:database-changed";
 
@@ -29,25 +29,29 @@ export class MobileRealtimeService {
   private static previousVersion: string | null = null;
   private static realtimeUrl: string | null = null;
   private static lifecycle = 0;
+  private static supabaseChannel: ReturnType<typeof supabase.channel> | null = null;
 
   static start(): void {
     if (this.authSubscription) return;
 
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      void this.connectSupabaseBroadcast(session?.access_token).catch((error) => {
+        console.warn("[mobile-realtime] Could not connect Supabase broadcast:", error);
+      });
       if (session?.access_token) {
         void this.connect(session.access_token).catch((error) => {
-          console.warn("[mobile-realtime] Could not connect after auth change:", error);
+          console.warn("[mobile-realtime] Could not connect Neon Realtime:", error);
         });
       } else {
-        this.disconnect();
+        this.disconnectNeon();
       }
     });
     this.authSubscription = data.subscription;
 
     // Auth state may already be restored before App mounts.
-    void getMobileAuthToken().then((token) => {
-      if (token) return this.connect(token);
-      return undefined;
+    void getMobileAuthToken().then(async (token) => {
+      await this.connectSupabaseBroadcast(token ?? undefined);
+      if (token) await this.connect(token);
     }).catch((error) => {
       console.warn("[mobile-realtime] Could not initialize auth:", error);
     });
@@ -56,10 +60,12 @@ export class MobileRealtimeService {
   static stop(): void {
     this.authSubscription?.unsubscribe();
     this.authSubscription = null;
-    this.disconnect();
+    this.disconnectNeon();
+    if (this.supabaseChannel) void supabase.removeChannel(this.supabaseChannel);
+    this.supabaseChannel = null;
   }
 
-  private static disconnect(): void {
+  private static disconnectNeon(): void {
     this.subscription?.unsubscribe();
     this.subscription = null;
     this.client?.close();
@@ -68,6 +74,27 @@ export class MobileRealtimeService {
     this.previousVersion = null;
     this.lifecycle += 1;
     this.connecting = null;
+  }
+
+  private static async connectSupabaseBroadcast(accessToken?: string): Promise<void> {
+    if (!isMobileSupabaseConfigured) return;
+    if (accessToken) await supabase.realtime.setAuth(accessToken);
+    if (this.supabaseChannel) return;
+
+    const channel = supabase
+      .channel("app:database", { config: { private: true } })
+      .on("broadcast", { event: "database_changed" }, () => {
+        // This event is only an invalidation signal. Screens refetch through
+        // their existing authenticated APIs; no database row is broadcast.
+        DeviceEventEmitter.emit(CHANGE_EVENT, { version: String(Date.now()) });
+      });
+
+    this.supabaseChannel = channel;
+    channel.subscribe((status, error) => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        console.warn("[mobile-realtime] Supabase database channel unavailable:", error?.message ?? status);
+      }
+    });
   }
 
   private static async fetchSealedClock(accessToken?: string): Promise<SealedClockResponse> {
