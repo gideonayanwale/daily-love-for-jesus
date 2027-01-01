@@ -492,7 +492,7 @@ export function CommunityScreen() {
             <Text className="text-white/60 text-xs font-bold uppercase tracking-wider mb-2">
               My Classes & Fellowships
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row gap-2">
+            <View className="flex-row flex-wrap gap-2">
               {groups.map((g) => (
                 <TouchableOpacity
                   key={g.id}
@@ -528,7 +528,7 @@ export function CommunityScreen() {
                   </View>
                 </TouchableOpacity>
               ))}
-            </ScrollView>
+            </View>
           </View>
         )}
 

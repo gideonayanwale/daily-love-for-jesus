@@ -500,7 +500,7 @@ export default function Community() {
           <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
             My Enrolled Classes
           </label>
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div className="flex flex-wrap gap-2 pb-1">
             {myGroups.map((g) => {
               const isActive = g.id === activeGroupId
               return (
@@ -510,7 +510,7 @@ export default function Community() {
                     setSelectedGroupId(g.id)
                     setTeacherTab('overview')
                   }}
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                  className={`max-w-full break-words px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-amber-600 text-white shadow-sm'
                       : 'bg-white text-gray-700 border border-gray-200 hover:border-amber-400'
@@ -570,10 +570,10 @@ export default function Community() {
             </div>
 
             {/* Workstation & Fellowship Tabs */}
-            <div className="pt-2 border-t border-gray-100 flex gap-1.5 overflow-x-auto">
+            <div className="flex flex-wrap gap-1.5 border-t border-gray-100 pt-2">
               <button
                 onClick={() => setTeacherTab('overview')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`max-w-full whitespace-normal px-3 py-1.5 text-left text-xs font-semibold leading-4 transition-all ${
                   teacherTab === 'overview'
                     ? 'bg-amber-100 text-amber-900'
                     : 'text-gray-500 hover:bg-gray-50'
@@ -584,7 +584,7 @@ export default function Community() {
 
               <button
                 onClick={() => setTeacherTab('chat')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                className={`max-w-full whitespace-normal px-3 py-1.5 text-left text-xs font-semibold leading-4 transition-all flex items-center gap-1.5 ${
                   teacherTab === 'chat'
                     ? 'bg-amber-100 text-amber-900'
                     : 'text-gray-500 hover:bg-gray-50'
