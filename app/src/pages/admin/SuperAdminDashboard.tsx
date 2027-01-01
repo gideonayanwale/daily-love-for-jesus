@@ -11,7 +11,7 @@ import {
 
 function MetricCard({ label, value, icon: Icon }: {
   label: string;
-  value: number;
+  value: number | null;
   icon: ComponentType<{ className?: string }>;
 }) {
   return (
@@ -22,7 +22,7 @@ function MetricCard({ label, value, icon: Icon }: {
           <Icon className="h-4 w-4" />
         </span>
       </div>
-      <p className="mt-3 text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white sm:text-3xl">{value.toLocaleString()}</p>
+      <p className="mt-3 text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white sm:text-3xl">{value === null ? "Unavailable" : value.toLocaleString()}</p>
     </article>
   );
 }
@@ -63,6 +63,16 @@ export default function SuperAdminDashboard() {
         </Button>
       </header>
 
+      {!query.isLoading && !query.error && Object.keys(query.data?.metricErrors ?? {}).length > 0 && (
+        <section role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <p className="font-semibold">Some metrics are temporarily unavailable.</p>
+          <p className="mt-1">The rest of the dashboard is still available. Check the affected metric's data source or migration status.</p>
+          <ul className="mt-2 list-inside list-disc">
+            {Object.keys(query.data?.metricErrors ?? {}).map((key) => <li key={key}>{key.replace(/([A-Z])/g, ' $1').toLowerCase()}</li>)}
+          </ul>
+        </section>
+      )}
+
       {query.isLoading ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: 7 }).map((_, index) => <div key={index} className="h-28 animate-pulse rounded-2xl bg-zinc-100 dark:bg-zinc-900" />)}
@@ -78,18 +88,18 @@ export default function SuperAdminDashboard() {
           <section aria-label="Application metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <MetricCard label="Registered users" value={metrics?.users ?? 0} icon={Users} />
             <MetricCard label="Elevated admins" value={metrics?.elevatedAdmins ?? 0} icon={ShieldCheck} />
-            <MetricCard label="Communities" value={metrics?.communities ?? 0} icon={Building2} />
-            <MetricCard label="Active communities" value={metrics?.activeCommunities ?? 0} icon={Activity} />
-            <MetricCard label="Groups / classes" value={metrics?.groups ?? 0} icon={GraduationCap} />
-            <MetricCard label="Active memberships" value={metrics?.activeGroupMemberships ?? 0} icon={Users} />
-            <MetricCard label="Reading records" value={metrics?.readingLogs ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Hymns" value={metrics?.hymns ?? 0} icon={Music} />
-            <MetricCard label="Devotionals" value={metrics?.devotionals ?? 0} icon={BookOpenCheck} />
-            <MetricCard label="Chat messages" value={metrics?.chatMessages ?? 0} icon={MessageSquare} />
-            <MetricCard label="Notifications" value={metrics?.notifications ?? 0} icon={Bell} />
-            <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? 0} icon={Eye} />
+            <MetricCard label="Communities" value={metrics?.communities ?? null} icon={Building2} />
+            <MetricCard label="Active communities" value={metrics?.activeCommunities ?? null} icon={Activity} />
+            <MetricCard label="Groups / classes" value={metrics?.groups ?? null} icon={GraduationCap} />
+            <MetricCard label="Active memberships" value={metrics?.activeGroupMemberships ?? null} icon={Users} />
+            <MetricCard label="Reading records" value={metrics?.readingLogs ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Bible translations" value={metrics?.bibleTranslations ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Bible verses" value={metrics?.bibleVerses ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Hymns" value={metrics?.hymns ?? null} icon={Music} />
+            <MetricCard label="Devotionals" value={metrics?.devotionals ?? null} icon={BookOpenCheck} />
+            <MetricCard label="Chat messages" value={metrics?.chatMessages ?? null} icon={MessageSquare} />
+            <MetricCard label="Notifications" value={metrics?.notifications ?? null} icon={Bell} />
+            <MetricCard label="Anonymous visits" value={metrics?.anonymousVisits ?? null} icon={Eye} />
           </section>
 
           <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:p-5">
@@ -180,7 +190,9 @@ export default function SuperAdminDashboard() {
                 <span className="text-xs text-zinc-500">Latest 12</span>
               </div>
               <div className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
-                {(query.data?.recentAuditEvents ?? []).length === 0 ? (
+                {query.data?.auditEventsError ? (
+                  <p role="status" className="py-5 text-sm text-amber-700 dark:text-amber-300">Administrative events are temporarily unavailable.</p>
+                ) : (query.data?.recentAuditEvents ?? []).length === 0 ? (
                   <p className="py-5 text-sm text-zinc-500">No audit events recorded yet.</p>
                 ) : query.data?.recentAuditEvents.map((event) => (
                   <div key={event.id} className="flex items-start justify-between gap-3 py-3">
