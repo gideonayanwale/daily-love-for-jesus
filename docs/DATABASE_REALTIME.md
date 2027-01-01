@@ -63,3 +63,14 @@ Neon Realtime does not enforce Postgres RLS on the live query subscription. The 
 - The frontend/backend implementation is still staged in draft PR #22. It is not live on the production domain until the reviewed PR is merged and Vercel successfully deploys that commit. The latest successful GitHub CI run is on the PR code; Vercel's one-deployment-per-day API limit prevented a fresh preview build after the earlier preview failure on an older commit.
 
 The Broadcast/live-query payloads contain only invalidation metadata. Application data continues to be pulled through existing authenticated APIs and RLS policies.
+
+
+## Reading activity row-level security
+
+Production Neon uses the dedicated `dlfj_reading_logs` login role with `NOBYPASSRLS` and `NOINHERIT`. The role can select/insert only `public.reading_logs`, read the Bible book and translation lookup tables required by personal activity summaries, and use the reading-log sequence. RLS is enabled and forced on `public.reading_logs`.
+
+Every request-scoped read-log operation uses `NEON_READING_LOGS_DATABASE_URL` and sets the authenticated user UUID transaction-locally as `app.user_id`. Policies allow a member to read/insert their own logs and allow an active teacher/assistant teacher to read only logs associated with their active group. Group-linked inserts must reference an active membership.
+
+Both Hono REST/tRPC paths and Nest sync/tRPC/community-service paths route reading-log writes, personal summaries, teacher rosters, weekly reports and teacher activity counts through the scoped connection. A missing secure URL fails closed for these paths. The Super Admin dashboard retains aggregate-only row counts and does not expose individual reading histories.
+
+The Supabase direct PostgreSQL role still has `BYPASSRLS`; reading-history application paths therefore use the Neon scoped connection rather than falling back to Supabase direct PostgreSQL access. Supabase's table policies are not presented as protecting its bypass-capable direct connection.

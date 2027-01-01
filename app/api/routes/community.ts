@@ -370,7 +370,7 @@ communityRestRouter.get("/dashboard/roster", async (c) => {
     const studentUserIds = studentMemberships.map((s) => s.userId);
 
     // Reading rows are visible here only to the authenticated teacher for this active group.
-    const { readingAggregations, recentReadingDates } = await withReadingLogsDb(user.id, async (readingDb: any) => {
+    const { readingAggregations, recentReadingDates } = await withReadingLogsDb(user.id, async (readingDb) => {
       const readingAggregations = await readingDb
         .select({
           userId: readingLogs.userId,
