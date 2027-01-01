@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import superjson from 'superjson';
 import { z } from 'zod';
 import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
+import { createRealtime } from '@neon/realtime/server';
+import { drizzleAdapter } from '@neon/realtime-drizzle';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { AuthService } from '../auth/auth.service';
@@ -14,6 +16,20 @@ import { FavoritesService } from '../favorites/favorites.service';
 import { CommunityService } from '../community/community.service';
 import * as cookie from 'cookie';
 
+let realtimeServer: ReturnType<typeof createRealtime> | null = null;
+
+function getRealtimeServer() {
+  const secret = process.env.NEON_REALTIME_SECRET?.trim();
+  if (!secret) return null;
+  if (!realtimeServer) {
+    realtimeServer = createRealtime({
+      secret,
+      db: process.env.NEON_DATABASE_NAME || 'neondb',
+      adapter: drizzleAdapter(),
+    });
+  }
+  return realtimeServer;
+}
 export interface TrpcContext {
   req: any;
   res: any;
@@ -176,6 +192,24 @@ export function buildAppRouter(
   };
 
   return createRouter({
+    realtime: createRouter({
+      // The capability exposes only a metadata counter, never application rows.
+      // Public reading screens need the same invalidation signal before sign-in.
+      changeClock: publicProcedure.query(async () => {
+        const db = databaseService.getNeonDb();
+        const realtime = getRealtimeServer();
+        if (!db || !realtime) {
+          throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Database realtime is not configured.' });
+        }
+        const query = db.select({
+          id: schema.realtimeChangeClock.id,
+          version: schema.realtimeChangeClock.version,
+        }).from(schema.realtimeChangeClock)
+          .where(eq(schema.realtimeChangeClock.id, 'all'));
+        const sealedQuery = await realtime.query(query).seal();
+        return { query: sealedQuery };
+      }),
+    }),
     anonymousLog: createRouter({
       list: strictAdminProcedure
         .input(z.object({
