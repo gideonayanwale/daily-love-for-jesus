@@ -13,7 +13,7 @@ import {
   mobileNotificationsApi,
   type MobileNotification,
 } from '../lib/api-client';
-import { supabase } from '../lib/supabase';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
 export function NotificationsScreen() {
   const navigation = useNavigation<any>();
@@ -38,25 +38,12 @@ export function NotificationsScreen() {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
     void loadNotifications(true);
-    const refreshInterval = setInterval(() => { void loadNotifications(false); }, 60_000);
-    void supabase.auth.getUser().then(({ data }) => {
-      if (cancelled || !data.user) return;
-      channel = supabase
-        .channel(`user-notifications:${data.user.id}`, { config: { private: true } })
-        .on('broadcast', { event: 'notification_created' }, () => {
-          void loadNotifications(false);
-        })
-        .subscribe();
-    });
-    return () => {
-      cancelled = true;
-      clearInterval(refreshInterval);
-      if (channel) void supabase.removeChannel(channel);
-    };
   }, [loadNotifications]);
+
+  // The shared database-change channel covers notification inserts, read-state
+  // changes, and other server-side updates without a periodic polling loop.
+  useDatabaseRealtimeRefresh(loadNotifications);
 
   const markRead = async (id: number) => {
     setBusyId(id);
