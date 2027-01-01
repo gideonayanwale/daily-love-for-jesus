@@ -24,6 +24,8 @@ Set these values in the matching production server/browser environments before e
 
 Do not name the server secret with a `VITE_` or `EXPO_PUBLIC_` prefix.
 
+Neon Realtime is already enabled on the production branch. Its current `allowed_origins` list is empty, which Neon defines as allowing browser connections from any origin. The live-query capability still exposes only the metadata clock, but the origin list should be narrowed to the confirmed production and preview web origins during the approved rollout. Changing this setting restarts project computes, so it is not changed by this PR.
+
 ## Database setup
 
 ### Neon
