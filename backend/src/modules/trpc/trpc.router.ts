@@ -625,6 +625,39 @@ export function buildAppRouter(
             total,
           };
         }),
+      detail: strictAdminProcedure
+        .input(z.object({
+          userId: z.string().uuid(),
+          limit: z.number().int().min(1).max(100).default(30),
+          offset: z.number().int().min(0).max(100000).default(0),
+        }))
+        .query(async ({ input }) => {
+          const contentDb = databaseService.getContentDb();
+          const rows = await contentDb.select({
+            id: schema.readingLogs.id,
+            contentId: schema.readingLogs.contentId,
+            contentType: schema.readingLogs.contentType,
+            bookNumber: schema.readingLogs.bookNumber,
+            bookName: schema.bibleBooks.name,
+            chapter: schema.readingLogs.chapter,
+            translationCode: schema.readingLogs.translationCode,
+            startVerse: schema.readingLogs.startVerse,
+            endVerse: schema.readingLogs.endVerse,
+            versesRead: schema.readingLogs.versesRead,
+            timeSpent: schema.readingLogs.timeSpent,
+            scrollDepth: schema.readingLogs.scrollDepth,
+            completedAt: schema.readingLogs.completedAt,
+          }).from(schema.readingLogs)
+            .leftJoin(schema.bibleBooks, eq(schema.readingLogs.bookNumber, schema.bibleBooks.bookNumber))
+            .where(eq(schema.readingLogs.userId, input.userId))
+            .orderBy(desc(schema.readingLogs.completedAt))
+            .limit(input.limit)
+            .offset(input.offset);
+          const countRows = await contentDb.select({
+            count: sql<number>`count(*)::int`,
+          }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, input.userId));
+          return { items: rows, total: countRows[0]?.count ?? 0 };
+        }),
     }),
 
     superAdminOverview: strictAdminProcedure.query(async () => {
