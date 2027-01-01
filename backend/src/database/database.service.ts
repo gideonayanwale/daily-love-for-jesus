@@ -131,7 +131,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       }
     };
 
-    const [neon, supabase] = await Promise.all([
+    const [neon, directSupabase] = await Promise.all([
       inspect(this.neonClient, [
         'users', 'communities', 'groups', 'group_members', 'reading_logs',
         'bible_translations', 'bible_verses', 'hymns', 'devotionals',
@@ -139,6 +139,19 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       ]),
       inspect(this.supabaseClient, ['users']),
     ]);
+    let supabase = directSupabase;
+    if (!supabase.checked && this.supabaseRestClient) {
+      try {
+        const { error } = await this.supabaseRestClient
+          .from('users')
+          .select('id', { count: 'exact', head: true });
+        supabase = error
+          ? { checked: false, missingTables: ['users'] }
+          : { checked: true, missingTables: [] };
+      } catch {
+        supabase = { checked: false, missingTables: ['users'] };
+      }
+    }
     return { neon, supabase };
   }
 
