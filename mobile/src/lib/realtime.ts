@@ -78,7 +78,8 @@ export class MobileRealtimeService {
     if (this.supabaseChannel) return;
 
     const channel = supabase
-      .channel("app:database", { config: { private: true } })
+      // Public topic: payload is only { changed: true }, never application data.
+      .channel("app:database", { config: { private: false } })
       .on("broadcast", { event: "database_changed" }, () => {
         // This event is only an invalidation signal. Screens refetch through
         // their existing authenticated APIs; no database row is broadcast.
