@@ -1,0 +1,53 @@
+# Database Realtime Updates
+
+## Delivery model
+
+The app uses two database-owned invalidation signals:
+
+- **Neon** emits a change-clock update whenever a statement writes to a public application table. The Realtime subscription exposes only the metadata clock. The browser or mobile client then pulls fresh data from the existing API.
+- **Supabase** uses a statement-level trigger to send a private Broadcast event on `app:database`. Its payload is only `{ "changed": true }`. The client then pulls fresh data from the API using its normal access checks.
+
+No scripture, profile, notification body, reading history, study note, attendance row, chat message, or media record is included in a Realtime payload. The event is a signal to refetch, not a replacement for API authorization.
+
+The web app refreshes active TanStack Query/tRPC queries. Mobile uses the same change signal to refresh the active Home, Bible, Devotional, Hymns, Community, and Notifications screens. Existing public-content offline caches remain available when the network is unavailable.
+
+## Required runtime configuration
+
+Set these values in the matching production server/browser environments before enabling the feature:
+
+| Variable | Runtime | Purpose |
+| --- | --- | --- |
+| `NEON_REALTIME_SECRET` | Hono API and NestJS API | Server-only key used to sign short-lived Neon query capabilities. Never expose it to a browser or mobile bundle. |
+| `NEON_REALTIME_URL` | NestJS API | Neon Realtime endpoint returned to the authenticated/public mobile API client. |
+| `VITE_NEON_REALTIME_URL` | Web build | Public Neon Realtime endpoint used by the browser client. This is an endpoint URL, not a secret. |
+| `EXPO_PUBLIC_API_URL` | Mobile build | Existing public NestJS API base URL used by the mobile app. |
+
+Do not name the server secret with a `VITE_` or `EXPO_PUBLIC_` prefix.
+
+## Database setup
+
+### Neon
+
+Migration `app/db/migrations/0009_realtime_change_clock.sql` creates the metadata clock and statement triggers for all current public base/partitioned tables. It is registered in the Drizzle migration journal.
+
+Apply it to the intended Neon branch using the normal migration workflow. After adding a new public application table in the future, call:
+
+```sql
+SELECT app_private.install_realtime_change_triggers();
+```
+
+### Supabase
+
+Migration `app/db/migrations/0010_supabase_database_realtime.sql` is **Supabase-only**. Apply it to the Supabase project after the core schema (including `public.users`) and the devotional Realtime policies are present. Do not run this file against Neon because it uses Supabase's `realtime` schema and Broadcast API.
+
+The migration creates a private Broadcast topic and attaches statement-level triggers to the current public tables. When adding a new public table in the future, call:
+
+```sql
+SELECT app_private.install_dlfj_database_change_triggers();
+```
+
+## Security and rollout status
+
+Neon Realtime currently does not enforce Postgres RLS on the live query subscription. The live query therefore reads only the non-sensitive metadata clock in the private `app_private` schema. Personal rows continue to be retrieved through the authenticated application API; the outstanding dedicated non-bypass DB role work for `reading_logs` remains separate from this invalidation feature.
+
+The code and migration files are staged in PR #22. The two production migrations and runtime variables are not applied/configured by this change. Live production updates will begin after the migrations are applied to the intended Neon and Supabase projects and the runtime variables are set on the actual deployment projects.
