@@ -31,11 +31,16 @@ export default function SuperAdminDashboard() {
   const { isSuperAdmin } = useAuth();
   const [activitySearch, setActivitySearch] = useState('');
   const [activityOffset, setActivityOffset] = useState(0);
+  const [selectedActivityUserId, setSelectedActivityUserId] = useState<string | null>(null);
   const userActivity = trpc.userActivity.list.useQuery({ limit: 25, offset: activityOffset, search: activitySearch.trim() || undefined }, {
     enabled: isSuperAdmin,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });
+  const accountActivityDetail = trpc.userActivity.detail.useQuery(
+    { userId: selectedActivityUserId ?? '', limit: 30, offset: 0 },
+    { enabled: isSuperAdmin && Boolean(selectedActivityUserId), refetchInterval: 30_000, refetchOnWindowFocus: true },
+  );
   const query = trpc.superAdminOverview.useQuery(undefined, {
     enabled: isSuperAdmin,
     refetchInterval: 30_000,
@@ -122,6 +127,9 @@ export default function SuperAdminDashboard() {
                         <p className="break-all text-xs text-zinc-500">{account.email || account.id}</p>
                         <p className="mt-1 text-xs capitalize text-zinc-500">{account.role.replace(/_/g, ' ')} · {account.lastActivityAt ? `Last active ${new Date(account.lastActivityAt).toLocaleString()}` : 'No reading activity yet'}</p>
                       </div>
+                      <Button size="sm" variant="outline" onClick={() => setSelectedActivityUserId((current) => current === account.id ? null : account.id)}>
+                        {selectedActivityUserId === account.id ? 'Hide history' : 'View history'}
+                      </Button>
                       <div className="grid grid-cols-3 gap-2 text-right sm:min-w-[280px]">
                         <div><p className="text-base font-semibold tabular-nums">{account.totalSessions}</p><p className="text-[11px] text-zinc-500">Sessions</p></div>
                         <div><p className="text-base font-semibold tabular-nums">{account.completionPercent}%</p><p className="text-[11px] text-zinc-500">Completed</p></div>
@@ -140,6 +148,38 @@ export default function SuperAdminDashboard() {
                 ))}
               </div>
             )}
+            {selectedActivityUserId ? (
+              <section aria-label="Selected account reading history" className="mt-4 rounded-xl border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-900 dark:bg-amber-950/10">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Detailed activity history</h3>
+                  <Button size="sm" variant="ghost" onClick={() => setSelectedActivityUserId(null)}>Close</Button>
+                </div>
+                {accountActivityDetail.isLoading ? (
+                  <p className="py-4 text-xs text-zinc-500">Loading activity history…</p>
+                ) : accountActivityDetail.error ? (
+                  <p role="alert" className="py-4 text-xs text-rose-600">{accountActivityDetail.error.message}</p>
+                ) : accountActivityDetail.data?.items.length ? (
+                  <div className="mt-2 divide-y divide-zinc-200 dark:divide-zinc-800">
+                    {accountActivityDetail.data.items.map((item) => (
+                      <article key={item.id} className="py-3 text-xs">
+                        <p className="font-semibold capitalize text-zinc-900 dark:text-zinc-100">
+                          {item.contentType === 'bible_chapter'
+                            ? `${item.bookName ?? (item.bookNumber ? `Book ${item.bookNumber}` : 'Bible')} · Chapter ${item.chapter ?? '—'}`
+                            : `${item.contentType.replace(/_/g, ' ')} · ${item.contentId}`}
+                        </p>
+                        <p className="mt-1 text-zinc-500">
+                          {item.contentType === 'bible_chapter' ? `${item.translationCode ?? 'Translation not captured'} · ${item.startVerse && item.endVerse ? `Verses ${item.startVerse}–${item.endVerse}` : 'Verse range not captured'} · ${item.versesRead} verses` : `${item.scrollDepth ?? 0}% viewed`}
+                          {' · '}{Math.floor(item.timeSpent / 60)} min
+                        </p>
+                        <time className="mt-1 block text-zinc-500">{new Date(item.completedAt).toLocaleString()}</time>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="py-4 text-xs text-zinc-500">No activity records are available for this account.</p>
+                )}
+              </section>
+            ) : null}
             <div className="mt-4 flex items-center justify-between gap-3">
               <p className="text-xs text-zinc-500">Showing {userActivity.data?.items.length ?? 0} of {userActivity.data?.total ?? 0} accounts</p>
               <div className="flex gap-2">
