@@ -18,6 +18,10 @@ function identityKeys() {
   return { key, indexKey };
 }
 
+export function assertIdentityProtectionConfigured(): void {
+  identityKeys();
+}
+
 export function identityIndex(userId: string, indexKey: Buffer): string {
   return createHmac('sha256', indexKey).update(userId).digest('hex');
 }
@@ -389,6 +393,8 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
       .mutation(async ({ ctx, input }: any) => {
         const db = databaseService.getDb();
         await assertEligible(db, ctx.user.id);
+        // Do not issue upload signatures when anonymous identity protection is unavailable.
+        assertIdentityProtectionConfigured();
         const cloud = cloudinaryCredentials();
         const publicId = `the-gathering/${randomBytes(18).toString('hex')}`;
         const timestamp = Math.floor(Date.now() / 1000);

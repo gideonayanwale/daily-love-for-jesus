@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDecipheriv, randomBytes } from 'node:crypto';
-import { encryptIdentity, identityIndex } from './gathering.router';
+import { assertIdentityProtectionConfigured, encryptIdentity, identityIndex } from './gathering.router';
 
 test('anonymous identity is encrypted with authenticated AES-256-GCM ciphertext', () => {
   const key = randomBytes(32);
@@ -31,4 +31,21 @@ test('identity lookup index is deterministic and does not expose account identif
   assert.equal(first, repeat);
   assert.notEqual(first, second);
   assert.equal(first.includes('account-one'), false);
+});
+
+test('media-signature gate fails closed until a valid identity encryption key is configured', () => {
+  const previous = process.env.GATHERING_IDENTITY_ENCRYPTION_KEY;
+  try {
+    delete process.env.GATHERING_IDENTITY_ENCRYPTION_KEY;
+    assert.throws(
+      () => assertIdentityProtectionConfigured(),
+      /identity encryption key is not configured correctly/i,
+    );
+
+    process.env.GATHERING_IDENTITY_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+    assert.doesNotThrow(() => assertIdentityProtectionConfigured());
+  } finally {
+    if (previous === undefined) delete process.env.GATHERING_IDENTITY_ENCRYPTION_KEY;
+    else process.env.GATHERING_IDENTITY_ENCRYPTION_KEY = previous;
+  }
 });
