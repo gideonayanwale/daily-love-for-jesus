@@ -9,7 +9,7 @@ The app uses two database-owned invalidation signals:
 
 No scripture, profile, notification body, reading history, study note, attendance row, chat message, or media record is included in a Realtime payload. The event is a signal to refetch, not a replacement for API authorization.
 
-The web app refreshes active TanStack Query/tRPC queries. Mobile uses the same change signal to refresh the active Home, Bible, Devotional, Hymns, Community, and Notifications screens. Existing public-content offline caches remain available when the network is unavailable.
+The web app refreshes active TanStack Query/tRPC queries and notifies direct-fetch screens through a shared browser event. This covers private study plans/notes/jottings, community teacher rosters and reports, chat messages, community-owner administration, and the signed-in profile query. The mobile app uses the same change signal to refresh active Home, Bible, Devotional, Hymns, Community, and Notifications screens. Five-second chat polling and 30-second dashboard/inbox polling were removed where the realtime bridge now supplies updates. Existing public-content offline caches remain available when the network is unavailable.
 
 ## Required runtime configuration
 
