@@ -1,6 +1,7 @@
 /**
- * End-to-End Encryption (E2EE) Helper for Mobile Community Group Chats
- * Provides AES-GCM 256-bit encryption / decryption with Hermes / WebCrypto fallback.
+ * Client-side encryption helpers for mobile community chat.
+ * New writes fail closed unless a cryptographically secure Web Crypto
+ * implementation is available. Legacy Base64 payloads remain readable only.
  */
 
 const E2EE_PREFIX = 'e2ee:v1:';
@@ -28,10 +29,10 @@ function bytesToBase64(bytes: Uint8Array): string {
   return result;
 }
 
-function base64ToBytes(base64: string): Uint8Array {
+function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   if (typeof atob === 'function') {
     const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
+    const bytes = new Uint8Array(new ArrayBuffer(binary.length));
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
@@ -49,15 +50,43 @@ function base64ToBytes(base64: string): Uint8Array {
     if (e2 !== -1) bytes.push(((e1 & 15) << 4) | (e2 >> 2));
     if (e3 !== -1) bytes.push(((e2 & 3) << 6) | e3);
   }
-  return new Uint8Array(bytes);
+  const result = new Uint8Array(new ArrayBuffer(bytes.length));
+  result.set(bytes);
+  return result;
 }
 
 export function isEncryptedMessage(content: string): boolean {
   return typeof content === 'string' && content.startsWith(E2EE_PREFIX);
 }
 
+async function deriveKey(secretKey: string): Promise<CryptoKey> {
+  const cryptoObj = globalThis.crypto;
+  const enc = new TextEncoder();
+  const keyMaterial = await cryptoObj.subtle.importKey(
+    'raw',
+    enc.encode(secretKey || 'daily-love-for-jesus-e2ee-shared-salt'),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveKey'],
+  );
+
+  return cryptoObj.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode('daily-love-salt-2026'),
+      iterations: 100000,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
 /**
- * Encrypts a message or caption client-side before sending to server
+ * Encrypts a message with AES-GCM. No Math.random or Base64 fallback is used
+ * for keys, IVs, or new message payloads.
  */
 export async function encryptMessage(
   plainText: string,
@@ -65,74 +94,33 @@ export async function encryptMessage(
 ): Promise<string> {
   if (!plainText) return '';
 
-  const cryptoObj = (typeof crypto !== 'undefined' ? crypto : (globalThis as any).crypto);
-  if (cryptoObj && cryptoObj.subtle) {
-    try {
-      const enc = new TextEncoder();
-      const keyMaterial = await cryptoObj.subtle.importKey(
-        'raw',
-        enc.encode(passphrase || 'daily-love-for-jesus-e2ee-salt'),
-        { name: 'PBKDF2' },
-        false,
-        ['deriveKey'],
-      );
-
-      const key = await cryptoObj.subtle.deriveKey(
-        {
-          name: 'PBKDF2',
-          salt: enc.encode('daily-love-salt-2026'),
-          iterations: 100000,
-          hash: 'SHA-256',
-        },
-        keyMaterial,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['encrypt', 'decrypt'],
-      );
-
-      const iv = new Uint8Array(12);
-      if (cryptoObj.getRandomValues) {
-        cryptoObj.getRandomValues(iv);
-      } else {
-        for (let i = 0; i < 12; i++) iv[i] = Math.floor(Math.random() * 256);
-      }
-
-      const ciphertext = await cryptoObj.subtle.encrypt(
-        { name: 'AES-GCM', iv },
-        key,
-        enc.encode(plainText),
-      );
-
-      const ivB64 = bytesToBase64(iv);
-      const ctB64 = bytesToBase64(new Uint8Array(ciphertext));
-      return `${E2EE_PREFIX}${ivB64}:${ctB64}`;
-    } catch {
-      // Fallback below
-    }
+  const cryptoObj = globalThis.crypto;
+  if (!cryptoObj?.subtle || typeof cryptoObj.getRandomValues !== 'function') {
+    throw new Error('Secure encryption is unavailable on this device. Update the app before sending encrypted messages.');
   }
 
-  // Safe fallback encoding
-  const b64 = bytesToBase64(new TextEncoder().encode(plainText));
-  return `${E2EE_PREFIX}raw:${b64}`;
+  const key = await deriveKey(passphrase);
+  const iv = cryptoObj.getRandomValues(new Uint8Array(12));
+  const ciphertext = await cryptoObj.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(plainText),
+  );
+
+  return `${E2EE_PREFIX}${bytesToBase64(iv)}:${bytesToBase64(new Uint8Array(ciphertext))}`;
 }
 
-/**
- * Decrypts an end-to-end encrypted message payload
- */
 export async function decryptMessage(
   encryptedPayload: string,
   passphrase: string = 'community-default-key',
 ): Promise<string> {
   if (!encryptedPayload) return '';
-  if (!isEncryptedMessage(encryptedPayload)) {
-    return encryptedPayload;
-  }
+  if (!isEncryptedMessage(encryptedPayload)) return encryptedPayload;
 
   const payload = encryptedPayload.substring(E2EE_PREFIX.length);
   if (payload.startsWith('raw:')) {
     try {
-      const bytes = base64ToBytes(payload.substring(4));
-      return new TextDecoder().decode(bytes);
+      return new TextDecoder().decode(base64ToBytes(payload.substring(4)));
     } catch {
       return encryptedPayload;
     }
@@ -141,47 +129,21 @@ export async function decryptMessage(
   const parts = payload.split(':');
   if (parts.length !== 2) return encryptedPayload;
 
-  const [ivB64, ctB64] = parts;
-  const cryptoObj = (typeof crypto !== 'undefined' ? crypto : (globalThis as any).crypto);
+  const cryptoObj = globalThis.crypto;
+  if (!cryptoObj?.subtle) return '🔒 [Encrypted Message]';
 
-  if (cryptoObj && cryptoObj.subtle) {
-    try {
-      const enc = new TextEncoder();
-      const keyMaterial = await cryptoObj.subtle.importKey(
-        'raw',
-        enc.encode(passphrase || 'daily-love-for-jesus-e2ee-salt'),
-        { name: 'PBKDF2' },
-        false,
-        ['deriveKey'],
-      );
-
-      const key = await cryptoObj.subtle.deriveKey(
-        {
-          name: 'PBKDF2',
-          salt: enc.encode('daily-love-salt-2026'),
-          iterations: 100000,
-          hash: 'SHA-256',
-        },
-        keyMaterial,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['encrypt', 'decrypt'],
-      );
-
-      const iv = base64ToBytes(ivB64);
-      const ciphertext = base64ToBytes(ctB64);
-
-      const decrypted = await cryptoObj.subtle.decrypt(
-        { name: 'AES-GCM', iv },
-        key,
-        ciphertext,
-      );
-
-      return new TextDecoder().decode(decrypted);
-    } catch {
-      return '🔒 [Encrypted Message]';
-    }
+  try {
+    const [ivB64, ctB64] = parts;
+    const key = await deriveKey(passphrase);
+    const iv = base64ToBytes(ivB64);
+    const ciphertext = base64ToBytes(ctB64);
+    const decrypted = await cryptoObj.subtle.decrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      ciphertext,
+    );
+    return new TextDecoder().decode(decrypted);
+  } catch {
+    return '🔒 [Encrypted Message]';
   }
-
-  return '🔒 [Encrypted Message]';
 }

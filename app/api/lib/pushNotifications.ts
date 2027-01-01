@@ -1,5 +1,5 @@
-import { getDb } from "../queries/connection";
-import { pushTokens, notifications, groupMembers } from "@db/schema";
+import { getDb, getSupabaseDb } from "../queries/connection";
+import { pushTokens, notifications, groupMembers, users } from "@db/schema";
 import { eq, inArray, and } from "drizzle-orm";
 import { env } from "./env";
 
@@ -29,9 +29,44 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
     recipientIds = members.map((m) => m.userId);
   }
 
+  recipientIds = [...new Set(recipientIds)];
   if (recipientIds.length === 0) {
     return { sent: 0, recipientCount: 0 };
   }
+
+  // Mirror only the minimal verified account profile into the content database
+  // before inserting notification rows that reference users(id).
+  const accountDb = await getSupabaseDb();
+  if (accountDb) {
+    const profiles = await accountDb.select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      avatar: users.avatar,
+      createdAt: users.createdAt,
+      lastSignInAt: users.lastSignInAt,
+    }).from(users).where(inArray(users.id, recipientIds));
+    recipientIds = profiles.map((profile: { id: string }) => profile.id);
+    if (profiles.length) {
+      const now = new Date();
+      await db.insert(users).values(profiles.map((profile) => ({
+        id: profile.id,
+        email: profile.email,
+        name: profile.name ?? "Believer",
+        avatar: profile.avatar ?? null,
+        role: "user",
+        createdAt: profile.createdAt ?? now,
+        updatedAt: now,
+        lastSignInAt: profile.lastSignInAt ?? now,
+      }))).onConflictDoNothing({ target: users.id });
+    }
+  } else {
+    const existingProfiles = await db.select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, recipientIds));
+    recipientIds = existingProfiles.map((profile: { id: string }) => profile.id);
+  }
+  if (recipientIds.length === 0) return { sent: 0, recipientCount: 0 };
 
   // 1. Create in-app notifications for each recipient
   const notificationRows = recipientIds.map((userId) => ({
@@ -47,7 +82,9 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
 
   let stored = false;
   try {
-    await db.insert(notifications).values(notificationRows);
+    for (let offset = 0; offset < notificationRows.length; offset += 500) {
+      await db.insert(notifications).values(notificationRows.slice(offset, offset + 500));
+    }
     stored = true;
   } catch (err) {
     console.error("[push] Failed to record in-app notifications:", err);
@@ -83,15 +120,16 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
   const tokens = await db
     .select({ token: pushTokens.token, platform: pushTokens.platform })
     .from(pushTokens)
-    .where(inArray(pushTokens.userId, recipientIds));
+    .where(and(inArray(pushTokens.userId, recipientIds), eq(pushTokens.platform, "expo")));
 
   if (tokens.length === 0) {
     return { sent: 0, recipientCount: recipientIds.length };
   }
 
   // 3. Dispatch to Expo Push API
-  const messages = tokens.map((t) => ({
-    to: t.token,
+  const uniqueTokens = [...new Set(tokens.map((token) => token.token))];
+  const messages = uniqueTokens.map((token) => ({
+    to: token,
     sound: "default",
     title: options.title,
     body: options.body,
@@ -99,21 +137,53 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
     badge: 1,
   }));
 
-  try {
-    const response = await fetch("https://exp.host/--/api/v2/push/send", {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Accept-Encoding": "gzip, deflate",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(messages),
-    });
-
-    const result = await response.json();
-    return { sent: messages.length, recipientCount: recipientIds.length, result };
-  } catch (err) {
-    console.warn("[push] Expo push dispatch error (will still show in-app):", err);
-    return { sent: 0, recipientCount: recipientIds.length, error: String(err) };
+  // Expo accepts at most 100 messages per request. Keep successful tickets
+  // when a later batch fails so a partial provider outage is reported accurately.
+  const tickets: unknown[] = [];
+  const errors: string[] = [];
+  let sent = 0;
+  for (let offset = 0; offset < messages.length; offset += 100) {
+    try {
+      const response = await fetch("https://exp.host/--/api/v2/push/send", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Accept-Encoding": "gzip, deflate",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(messages.slice(offset, offset + 100)),
+      });
+      if (!response.ok) throw new Error(`Expo HTTP ${response.status}`);
+      const result = await response.json() as { data?: unknown[] };
+      const batchTickets = Array.isArray(result.data) ? result.data : [];
+      tickets.push(...batchTickets);
+      sent += batchTickets.filter((ticket) =>
+        typeof ticket === "object" && ticket !== null && "status" in ticket && ticket.status === "ok"
+      ).length;
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+      console.warn("[push] Expo push batch failed (in-app notification remains available):", err);
+    }
   }
+  return {
+    sent,
+    recipientCount: recipientIds.length,
+    attempted: messages.length,
+    tickets,
+    ...(errors.length ? { errors } : {}),
+  };
+}
+
+
+/** Sends a personal devotional/announcement notification to every registered account. */
+export async function sendNotificationToAllUsers(
+  options: Omit<SendPushOptions, "userIds" | "groupId">,
+) {
+  const accountDb = await getSupabaseDb();
+  if (!accountDb) throw new Error("Supabase account database is unavailable.");
+  const accounts = await accountDb.select({ userId: users.id }).from(users);
+  return sendTargetedPushNotification({
+    ...options,
+    userIds: accounts.map((account: { userId: string }) => account.userId),
+  });
 }

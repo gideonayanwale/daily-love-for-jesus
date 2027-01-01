@@ -4,6 +4,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { ConfigService } from '@nestjs/config';
@@ -23,13 +24,15 @@ export interface SendPushOptions {
 
 export interface ReadingLogItemDto {
   contentId: string;
-  contentType?: 'bible_chapter' | 'devotional' | 'reading_assignment';
+  contentType?: 'bible_chapter' | 'devotional' | 'hymn' | 'reading_assignment';
   bookNumber?: number;
   chapter?: number;
   timeSpent?: number;
+  versesRead?: number;
   scrollDepth?: number;
   completedAt: string;
   clientLogId: string;
+  sessionId?: string;
   groupId?: number;
 }
 
@@ -60,6 +63,7 @@ export class CommunityService {
       recipientIds = members.map((m: any) => m.userId);
     }
 
+    recipientIds = [...new Set(recipientIds)];
     if (recipientIds.length === 0) {
       return { sent: 0, recipientCount: 0 };
     }
@@ -76,25 +80,56 @@ export class CommunityService {
       isRead: false,
     }));
 
+    let notificationsStored = false;
     try {
-      await db.insert(schema.notifications).values(rows);
+      for (let offset = 0; offset < rows.length; offset += 500) {
+        await db.insert(schema.notifications).values(rows.slice(offset, offset + 500));
+      }
+      notificationsStored = true;
     } catch (err: any) {
       this.logger.error(`Failed to record in-app notifications: ${err.message}`);
+    }
+
+    const supabaseUrl = (this.configService.get<string>('SUPABASE_URL') || process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+    const serviceRoleKey = this.configService.get<string>('SUPABASE_SERVICE_ROLE_KEY') || process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (notificationsStored && supabaseUrl && serviceRoleKey) {
+      for (let offset = 0; offset < recipientIds.length; offset += 100) {
+        const messages = recipientIds.slice(offset, offset + 100).map((userId) => ({
+          topic: `user-notifications:${userId}`,
+          event: 'notification_created',
+          payload: { category: options.category ?? 'announcement' },
+        }));
+        try {
+          const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+            },
+            body: JSON.stringify({ messages }),
+          });
+          if (!response.ok) this.logger.warn(`Realtime notification broadcast failed: ${response.status}`);
+        } catch (error: any) {
+          this.logger.warn(`Realtime notification broadcast error: ${error.message}`);
+        }
+      }
     }
 
     // 2. Fetch tokens
     const tokens = await db
       .select({ token: schema.pushTokens.token, platform: schema.pushTokens.platform })
       .from(schema.pushTokens)
-      .where(inArray(schema.pushTokens.userId, recipientIds));
+      .where(and(inArray(schema.pushTokens.userId, recipientIds), eq(schema.pushTokens.platform, 'expo')));
 
     if (tokens.length === 0) {
       return { sent: 0, recipientCount: recipientIds.length };
     }
 
     // 3. Dispatch to Expo
-    const messages = tokens.map((t: any) => ({
-      to: t.token,
+    const uniqueTokens = [...new Set(tokens.map((token: { token: string }) => token.token))];
+    const messages = uniqueTokens.map((token) => ({
+      to: token,
       sound: 'default',
       title: options.title,
       body: options.body,
@@ -102,22 +137,41 @@ export class CommunityService {
       badge: 1,
     }));
 
-    try {
-      const response = await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Accept-Encoding': 'gzip, deflate',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(messages),
-      });
-      const result = await response.json();
-      return { sent: messages.length, recipientCount: recipientIds.length, result };
-    } catch (err: any) {
-      this.logger.warn(`Expo push dispatch warning: ${err.message}`);
-      return { sent: 0, recipientCount: recipientIds.length, error: String(err) };
+    // Expo accepts at most 100 messages per request. Report partial success
+    // without hiding tickets already accepted when a later batch fails.
+    const tickets: unknown[] = [];
+    const errors: string[] = [];
+    let sent = 0;
+    for (let offset = 0; offset < messages.length; offset += 100) {
+      try {
+        const response = await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Accept-Encoding': 'gzip, deflate',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(messages.slice(offset, offset + 100)),
+        });
+        if (!response.ok) throw new Error(`Expo HTTP ${response.status}`);
+        const result = await response.json() as { data?: unknown[] };
+        const batchTickets = Array.isArray(result.data) ? result.data : [];
+        tickets.push(...batchTickets);
+        sent += batchTickets.filter((ticket) =>
+          typeof ticket === 'object' && ticket !== null && 'status' in ticket && ticket.status === 'ok'
+        ).length;
+      } catch (err: any) {
+        errors.push(err instanceof Error ? err.message : String(err));
+        this.logger.warn(`Expo push batch failed: ${err.message}`);
+      }
     }
+    return {
+      sent,
+      recipientCount: recipientIds.length,
+      attempted: messages.length,
+      tickets,
+      ...(errors.length ? { errors } : {}),
+    };
   }
 
   // ─── Helpers: Role checks ──────────────────────────────────────────────────
@@ -1278,15 +1332,33 @@ export class CommunityService {
 
   // ─── User Roles & Admin Hierarchy ──────────────────────────────────────────
   async getUserRole(userId: string): Promise<string> {
-    const db = this.dbService.getAccountDb();
-    const user = await db
-      .select({ role: schema.users.role, email: schema.users.email })
-      .from(schema.users)
-      .where(eq(schema.users.id, userId))
-      .limit(1);
+    let user: { role?: string | null; email?: string | null } | undefined;
+    try {
+      const db = this.dbService.getAccountDb();
+      const rows = await db
+        .select({ role: schema.users.role, email: schema.users.email })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .limit(1);
+      user = rows[0];
+    } catch (databaseError) {
+      this.logger.warn(
+        `Direct Supabase account lookup failed; retrying role read through Supabase REST: ${databaseError instanceof Error ? databaseError.message : 'unknown database error'}`,
+      );
+      const { data, error } = await this.dbService.getAccountRestClient()
+        .from('users')
+        .select('role,email')
+        .eq('id', userId)
+        .maybeSingle();
+      if (error) {
+        this.logger.error(`Supabase REST role lookup failed: ${error.message}`);
+        throw new ServiceUnavailableException('The account role could not be verified.');
+      }
+      user = data ?? undefined;
+    }
 
     const configuredSuperAdmin = isConfiguredSuperAdmin(
-      { id: userId, email: user[0]?.email },
+      { id: userId, email: user?.email },
       {
         userId: this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
         email: this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
@@ -1294,7 +1366,7 @@ export class CommunityService {
     );
     if (configuredSuperAdmin) return 'superadmin';
 
-    const storedRole = user[0]?.role || 'user';
+    const storedRole = user?.role || 'user';
     return storedRole === 'admin' || storedRole === 'superadmin' ? 'user' : storedRole;
   }
 
@@ -1391,19 +1463,42 @@ export class CommunityService {
     }
 
     // The account directory and platform roles are authoritative in Supabase.
-    const db = this.dbService.getAccountDb();
-    return db
-      .select({
-        id: schema.users.id,
-        name: schema.users.name,
-        email: schema.users.email,
-        avatar: schema.users.avatar,
-        role: schema.users.role,
-        createdAt: schema.users.createdAt,
-        lastSignInAt: schema.users.lastSignInAt,
-      })
-      .from(schema.users)
-      .orderBy(asc(schema.users.name));
+    try {
+      const db = this.dbService.getAccountDb();
+      return await db
+        .select({
+          id: schema.users.id,
+          name: schema.users.name,
+          email: schema.users.email,
+          avatar: schema.users.avatar,
+          role: schema.users.role,
+          createdAt: schema.users.createdAt,
+          lastSignInAt: schema.users.lastSignInAt,
+        })
+        .from(schema.users)
+        .orderBy(asc(schema.users.name));
+    } catch (databaseError) {
+      this.logger.warn(
+        `Direct Supabase directory query failed; retrying through Supabase REST: ${databaseError instanceof Error ? databaseError.message : 'unknown database error'}`,
+      );
+      const { data, error } = await this.dbService.getAccountRestClient()
+        .from('users')
+        .select('id,name,email,avatar,role,created_at,last_sign_in_at')
+        .order('name', { ascending: true });
+      if (error) {
+        this.logger.error(`Supabase REST directory query failed: ${error.message}`);
+        throw new ServiceUnavailableException('The account directory is temporarily unavailable.');
+      }
+      return (data ?? []).map((user: any) => ({
+        id: user.id,
+        name: user.name ?? null,
+        email: user.email ?? null,
+        avatar: user.avatar ?? null,
+        role: user.role ?? 'user',
+        createdAt: user.created_at,
+        lastSignInAt: user.last_sign_in_at,
+      }));
+    }
   }
 
   // ─── Custom Fellowships / Communities ──────────────────────────────────────

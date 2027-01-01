@@ -27,6 +27,7 @@ vi.mock("./queries/connection", () => {
     groupBy: vi.fn().mockReturnThis(),
     insert: vi.fn().mockReturnThis(),
     values: vi.fn().mockReturnThis(),
+    onConflictDoNothing: vi.fn().mockReturnThis(),
     returning: vi.fn().mockResolvedValue([{ id: 1 }]),
     update: vi.fn().mockReturnThis(),
     set: vi.fn().mockReturnThis(),

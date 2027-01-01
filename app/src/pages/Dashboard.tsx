@@ -36,6 +36,7 @@ export default function Dashboard() {
   const today = new Date();
 
   const { data: devotional, isLoading: devLoading } = trpc.devotional.today.useQuery();
+  const { data: activity } = trpc.activity.summary.useQuery(undefined, { enabled: !!user, refetchInterval: 30_000, refetchOnWindowFocus: true });
 
   const { data: myCommunities } = trpc.community.myCommunities.useQuery(undefined, { enabled: !!user });
   const communityRole = myCommunities?.some((community) => community.role === 'COMMUNITY_OWNER')
@@ -321,6 +322,73 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+      <section aria-label="Your reading activity" className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-[#0c0c0f] sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">Your reading activity</h2>
+            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Private to your account · updates as you read</p>
+          </div>
+          <div className="flex flex-wrap gap-3 text-xs font-semibold text-amber-700 dark:text-amber-400"><span>{activity?.completionPercent ?? 0}% completed</span><span>{activity?.streakDays ?? 0}-day streak</span></div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            { label: 'Reading sessions', value: activity?.totalSessions ?? 0 },
+            { label: 'Bible chapters', value: activity?.uniqueChapters ?? 0 },
+            { label: 'Verses read', value: activity?.totalVersesRead ?? 0 },
+            { label: 'Devotional reads', value: activity?.devotionalSessions ?? 0 },
+            { label: 'Hymn reads', value: activity?.hymnSessions ?? 0 },
+            { label: 'Last 7 days', value: activity?.weekSessions ?? 0 },
+          ].map((item) => (
+            <div key={item.label} className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-900">
+              <p className="text-xl font-semibold tabular-nums text-zinc-950 dark:text-white">{item.value.toLocaleString()}</p>
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{item.label}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+          {activity?.totalSeconds ? `${Math.floor(activity.totalSeconds / 60)} minutes recorded` : 'Your reading time will appear here as you use the Bible, devotionals and hymns.'}
+          {activity?.lastActivityAt ? ` · Last active ${format(new Date(activity.lastActivityAt), 'PP p')}` : ''}
+        </p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          Completed: {activity?.completedBibleSessions ?? 0} Bible · {activity?.completedDevotionalSessions ?? 0} devotionals · {activity?.completedHymnSessions ?? 0} hymns
+        </p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          {activity?.uniqueBooks ?? 0} Bible books read · {activity?.monthSessions ?? 0} sessions in the last 30 days
+        </p>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Daily progress · last 7 active days</h3>
+            <div className="mt-2 space-y-2">
+              {(activity?.daily ?? []).slice(-7).map((day) => (
+                <div key={day.day} className="flex items-center gap-2 text-xs">
+                  <span className="w-20 shrink-0 text-zinc-500">{day.day}</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                    <div className="h-full rounded-full bg-amber-500" style={{ width: `${Math.min(100, day.sessions * 12)}%` }} />
+                  </div>
+                  <span className="w-8 text-right tabular-nums text-zinc-600 dark:text-zinc-300">{day.sessions}</span>
+                </div>
+              ))}
+              {(activity?.daily ?? []).length === 0 ? <p className="text-xs text-zinc-500">No daily activity recorded yet.</p> : null}
+            </div>
+          </div>
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Recent reading history</h3>
+            <div className="mt-2 space-y-2">
+              {(activity?.recent ?? []).slice(0, 5).map((item, index) => (
+                <div key={`${item.contentId}:${item.completedAt}:${index}`} className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2 text-xs last:border-0 dark:border-zinc-800">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium capitalize text-zinc-800 dark:text-zinc-200">{item.contentType.replace(/_/g, ' ')} · {item.contentId}</p>
+                    <p className="text-zinc-500">{item.versesRead ? `${item.versesRead} verses` : `${item.scrollDepth ?? 0}% read`}</p>
+                  </div>
+                  <time className="shrink-0 text-zinc-500">{format(new Date(item.completedAt), 'MMM d, p')}</time>
+                </div>
+              ))}
+              {(activity?.recent ?? []).length === 0 ? <p className="text-xs text-zinc-500">Your completed and in-progress reading sessions will appear here.</p> : null}
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* ── Quick Links ──────────────────────────────────────────────────────── */}
       <div>

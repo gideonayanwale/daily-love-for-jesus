@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import GlassCard from '../components/GlassCard';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { mobileSupabase } from '../lib/supabase';
+import { mobileNotificationsApi } from '../lib/api-client';
 
 export function AuthScreen() {
   const [isSignUp, setIsSignUp] = useState(false);
@@ -28,6 +29,7 @@ export function AuthScreen() {
           Alert.alert('Sign Up Failed', res.error.message);
         } else {
           if (res.data.session) {
+            void mobileNotificationsApi.recordSecurityEvent('account_created').catch((error) => console.warn('[AuthScreen] Account notification failed:', error));
             Alert.alert('Success', 'Account created! Welcome to Daily Love For Jesus.');
             navigation.replace('Home');
           } else {
@@ -40,6 +42,7 @@ export function AuthScreen() {
         if (res.error) {
           Alert.alert('Login Failed', res.error.message);
         } else {
+          void mobileNotificationsApi.recordSecurityEvent('sign_in').catch((error) => console.warn('[AuthScreen] Sign-in notification failed:', error));
           navigation.replace('Home');
         }
       }

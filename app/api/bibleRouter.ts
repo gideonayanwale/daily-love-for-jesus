@@ -15,15 +15,23 @@ export const bibleRouter = createRouter({
         .from(bibleTranslations)
         .where(eq(bibleTranslations.isActive, true))
         .orderBy(bibleTranslations.sortOrder);
-      const merged = new Map(list.map((item) => [(item.code ?? item.shortName).toUpperCase(), item]));
+      const merged = new Map<string, (typeof list)[number]>();
+      const add = (item: (typeof list)[number]) => {
+        const aliases = [item.code, item.shortName]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.toUpperCase());
+        if (aliases.includes("NIV")) return;
+        for (const alias of aliases) merged.set(alias, item);
+      };
+      for (const item of list) add(item);
       for (const row of catalog) {
-        merged.set(row.code.toUpperCase(), {
+        add({
           code: row.code,
           shortName: row.shortName,
           fullName: row.fullName,
           language: row.language,
           isPopular: row.isPopular,
-          deliveryMode: row.deliveryMode,
+          deliveryMode: row.deliveryMode as "local" | "external" | "provider",
           externalUrl: row.externalUrl,
           license: row.license,
           publisher: row.publisher,
@@ -31,7 +39,7 @@ export const bibleRouter = createRouter({
           attribution: row.attribution,
         });
       }
-      return [...merged.values()];
+      return [...new Set(merged.values())];
     } catch {
       return POPULAR_TRANSLATIONS;
     }
@@ -45,20 +53,23 @@ export const bibleRouter = createRouter({
         .from(bibleTranslations)
         .where(and(eq(bibleTranslations.isActive, true), eq(bibleTranslations.isPopular, true)))
         .orderBy(bibleTranslations.sortOrder);
-      const merged = new Map(
-        POPULAR_TRANSLATIONS.map((item) => [
-          (item.code ?? item.shortName).toUpperCase(),
-          item,
-        ]),
-      );
+      const merged = new Map<string, (typeof POPULAR_TRANSLATIONS)[number]>();
+      const add = (item: (typeof POPULAR_TRANSLATIONS)[number]) => {
+        const aliases = [item.code, item.shortName]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.toUpperCase());
+        if (aliases.includes("NIV")) return;
+        for (const alias of aliases) merged.set(alias, item);
+      };
+      for (const item of POPULAR_TRANSLATIONS) add(item);
       for (const row of catalog) {
-        merged.set(row.code.toUpperCase(), {
+        add({
           code: row.code,
           shortName: row.shortName,
           fullName: row.fullName,
           language: row.language,
           isPopular: row.isPopular,
-          deliveryMode: row.deliveryMode,
+          deliveryMode: row.deliveryMode as "local" | "external" | "provider",
           externalUrl: row.externalUrl,
           license: row.license,
           publisher: row.publisher,
@@ -66,7 +77,7 @@ export const bibleRouter = createRouter({
           attribution: row.attribution,
         });
       }
-      return [...merged.values()];
+      return [...new Set(merged.values())];
     } catch {
       return POPULAR_TRANSLATIONS;
     }
@@ -213,7 +224,14 @@ export const bibleRouter = createRouter({
       })
     )
     .query(async ({ input }) => {
-      const versions = input.translations ?? ["KJV", "WEB", "ESV", "NIV"];
+      const requestedVersions = input.translations?.length
+        ? input.translations
+        : ["KJV", "WEB", "ESV"];
+      const selectedVersions = [...new Set(
+        requestedVersions.map((value) => value.toUpperCase()).filter((value) => value !== "NIV"),
+      )];
+      const versions = selectedVersions.length > 0 ? selectedVersions : ["KJV", "WEB", "ESV"];
+
       let db: Awaited<ReturnType<typeof getDb>> | null = null;
       try {
         db = await getDb();
@@ -222,8 +240,7 @@ export const bibleRouter = createRouter({
       }
 
       const results = await Promise.allSettled(
-        versions.map(async (value) => {
-          const translation = value.toUpperCase();
+        versions.map(async (translation) => {
           if (db) {
             try {
               const rows = await db

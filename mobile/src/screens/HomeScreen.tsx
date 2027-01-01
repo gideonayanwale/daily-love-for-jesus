@@ -179,6 +179,13 @@ export function HomeScreen() {
               onPress={() => navigation.navigate('Community')}
             />
           </GlassCard>
+
+          <GlassCard title="Personal Notifications" subtitle="Devotional updates, messages & account notices">
+            <PrimaryButton
+              title="Open Notifications"
+              onPress={() => navigation.navigate('Notifications')}
+            />
+          </GlassCard>
         </View>
       </ScrollView>
 
