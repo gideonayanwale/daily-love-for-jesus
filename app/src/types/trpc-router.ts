@@ -7,11 +7,19 @@
 import { initTRPC } from "@trpc/server";
 import superjson from "superjson";
 import { z } from "zod";
+import type { SealedLiveQuery } from "@neon/realtime/client";
+
+type RealtimeChangeClockRow = { id: string; version: number };
 
 const t = initTRPC.create({ transformer: superjson });
 
 export const appRouter = t.router({
   ping: t.procedure.query(() => ({ ok: true, ts: Date.now() })),
+  realtime: t.router({
+    changeClock: t.procedure.query(async () => ({
+      query: {} as SealedLiveQuery<RealtimeChangeClockRow>,
+    })),
+  }),
   activity: t.router({
     record: t.procedure.input(z.object({
       contentId: z.string().min(1).max(100),
