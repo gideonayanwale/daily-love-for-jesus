@@ -51,6 +51,19 @@ export const appRouter = t.router({
       }>,
       total: 0,
     })),
+    detail: t.procedure.input(z.object({
+      userId: z.string().uuid(),
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).optional(),
+    })).query(async () => ({
+      items: [] as Array<{
+        id: number; contentId: string; contentType: string; bookNumber: number | null;
+        bookName: string | null; chapter: number | null; translationCode: string | null;
+        startVerse: number | null; endVerse: number | null; versesRead: number;
+        timeSpent: number; scrollDepth: number | null; completedAt: Date;
+      }>,
+      total: 0,
+    })),
   }),
 
   notifications: t.router({
