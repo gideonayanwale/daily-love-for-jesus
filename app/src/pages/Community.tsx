@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router'
 import { useAuth } from '@/hooks/useAuth'
+import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh'
 import { trpc } from '@/providers/trpc'
 import {
   Users,
@@ -199,6 +200,17 @@ export default function Community() {
       }
     }
   }, [activeGroupId, teacherTab, isTeacher, fetchRoster, fetchWeeklyReport])
+
+  const refreshTeacherData = useCallback(async () => {
+    if (!activeGroupId || !isTeacher) return
+    if (teacherTab === 'roster' || teacherTab === 'attendance') {
+      await fetchRoster()
+    } else if (teacherTab === 'report') {
+      await fetchWeeklyReport()
+    }
+  }, [activeGroupId, isTeacher, teacherTab, fetchRoster, fetchWeeklyReport])
+
+  useDatabaseRealtimeRefresh(refreshTeacherData)
 
   // Join group using 6-digit code
   const handleJoin = async (e: React.FormEvent) => {
