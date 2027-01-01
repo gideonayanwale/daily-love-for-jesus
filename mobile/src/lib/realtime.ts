@@ -28,6 +28,7 @@ export class MobileRealtimeService {
   private static connecting: Promise<void> | null = null;
   private static previousVersion: string | null = null;
   private static realtimeUrl: string | null = null;
+  private static lifecycle = 0;
 
   static start(): void {
     if (this.authSubscription) return;
@@ -65,6 +66,7 @@ export class MobileRealtimeService {
     this.client = null;
     this.realtimeUrl = null;
     this.previousVersion = null;
+    this.lifecycle += 1;
     this.connecting = null;
   }
 
@@ -94,9 +96,10 @@ export class MobileRealtimeService {
     if (this.subscription) return;
     if (this.connecting) return this.connecting;
 
+    const lifecycle = this.lifecycle;
     this.connecting = (async () => {
       const initial = await this.fetchSealedClock(accessToken);
-      if (this.subscription) return;
+      if (lifecycle !== this.lifecycle || this.subscription) return;
 
       if (!this.client || this.realtimeUrl !== initial.url) {
         this.client?.close();
@@ -135,7 +138,7 @@ export class MobileRealtimeService {
         this.previousVersion = version;
       });
     })().finally(() => {
-      this.connecting = null;
+      if (lifecycle === this.lifecycle) this.connecting = null;
     });
 
     return this.connecting;
