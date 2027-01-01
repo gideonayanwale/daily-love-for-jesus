@@ -650,12 +650,23 @@ export function buildAppRouter(
     }),
 
     superAdminOverview: strictAdminProcedure.query(async () => {
+      let databaseHealth: Awaited<ReturnType<typeof databaseService.checkHealth>> = {
+        neon: { connected: false, error: 'health_check_failed' },
+        supabase: { connected: false, error: 'health_check_failed' },
+      };
+      try {
+        // Refresh connection state before selecting the active content database.
+        // This allows the configured Supabase fallback to be selected when Neon
+        // is unreachable instead of repeatedly querying a stale Neon client.
+        databaseHealth = await databaseService.checkHealth();
+      } catch (error) {
+        console.error('[super-admin-overview] database connectivity check failed:', error);
+      }
+
       let contentDb: any = null;
-      let contentDbUnavailable = false;
       try {
         contentDb = databaseService.getContentDb();
       } catch (error) {
-        contentDbUnavailable = true;
         console.error('[super-admin-overview] content database unavailable:', error);
       }
       const metricErrors: Record<string, string> = {};
@@ -752,19 +763,14 @@ export function buildAppRouter(
         console.error('[super-admin-overview] audit events failed:', error);
       }
 
-      let databaseHealth: Awaited<ReturnType<typeof databaseService.checkHealth>> = {
-        neon: { connected: false, error: 'health_check_failed' },
-        supabase: { connected: false, error: 'health_check_failed' },
-      };
       let schemaHealth = {
         neon: { checked: false, missingTables: [] as string[] },
         supabase: { checked: false, missingTables: [] as string[] },
       };
       try {
-        databaseHealth = await databaseService.checkHealth();
         schemaHealth = await databaseService.checkSchemaHealth();
       } catch (error) {
-        console.error('[super-admin-overview] database health check failed:', error);
+        console.error('[super-admin-overview] database schema check failed:', error);
       }
 
       return {
