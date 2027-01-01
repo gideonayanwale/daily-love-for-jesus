@@ -24,6 +24,7 @@ import {
   Mic,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh';
 import { getSupabaseAccessToken } from '@/lib/supabase';
 import { format } from 'date-fns';
 import { decryptMessage as decryptLegacyMessage, isEncryptedMessage } from '@/lib/e2ee';
