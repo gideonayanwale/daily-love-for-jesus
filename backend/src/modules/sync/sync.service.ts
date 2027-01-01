@@ -100,9 +100,11 @@ export class SyncService {
       lastSignInAt: profileDate(profile?.lastSignInAt),
     }).onConflictDoNothing({ target: schema.users.id });
 
-    const inserted = await db.insert(schema.readingLogs).values(rows)
-      .onConflictDoNothing({ target: schema.readingLogs.clientLogId })
-      .returning({ id: schema.readingLogs.id });
+    const inserted = await this.dbService.withReadingLogsDb(userId, (readingDb: any) =>
+      readingDb.insert(schema.readingLogs).values(rows)
+        .onConflictDoNothing({ target: schema.readingLogs.clientLogId })
+        .returning({ id: schema.readingLogs.id }),
+    );
     return { syncedCount: inserted.length, acceptedCount: rows.length };
   }
 

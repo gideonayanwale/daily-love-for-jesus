@@ -18,13 +18,14 @@ Set these values in the matching production server/browser environments before e
 | Variable | Runtime | Purpose |
 | --- | --- | --- |
 | `NEON_REALTIME_SECRET` | Hono API and NestJS API | Server-only key used to sign short-lived Neon query capabilities. Never expose it to a browser or mobile bundle. |
+| `NEON_READING_LOGS_DATABASE_URL` | Hono API and NestJS API | Server-only connection string for the dedicated `dlfj_reading_logs` role. Never expose it to web/mobile bundles. |
 | `NEON_REALTIME_URL` | NestJS API | Neon Realtime endpoint returned to the authenticated/public mobile API client. |
 | `VITE_NEON_REALTIME_URL` | Web build | Public Neon Realtime endpoint used by the browser client. This is an endpoint URL, not a secret. |
 | `EXPO_PUBLIC_API_URL` | Mobile build | Existing public NestJS API base URL used by the mobile app. |
 
 Do not name the server secret with a `VITE_` or `EXPO_PUBLIC_` prefix.
 
-Neon Realtime is already enabled on the production branch. Its current `allowed_origins` list is empty, which Neon defines as allowing browser connections from any origin. The live-query capability still exposes only the metadata clock, but the origin list should be narrowed to the confirmed production and preview web origins during the approved rollout. Changing this setting restarts project computes, so it is not changed by this PR.
+Neon Realtime is enabled on the production branch. Its `allowed_origins` list is restricted to `https://daily-love-for-jesus-beryl.vercel.app`. Applying this restriction restarted the production compute; the configuration was subsequently verified.
 
 ## Database setup
 
@@ -50,14 +51,15 @@ SELECT app_private.install_dlfj_database_change_triggers();
 
 ## Security and rollout status
 
-Neon Realtime currently does not enforce Postgres RLS on the live query subscription. The live query therefore reads only the non-sensitive metadata clock in the private `app_private` schema. Personal rows continue to be retrieved through the authenticated application API; the outstanding dedicated non-bypass DB role work for `reading_logs` remains separate from this invalidation feature.
+Neon Realtime does not enforce Postgres RLS on the live query subscription. The live query therefore reads only the non-sensitive metadata clock in the private `app_private` schema. Personal rows are retrieved through authenticated APIs. Reading-log reads and writes now use a separate `dlfj_reading_logs` connection with `NOBYPASSRLS` and a transaction-local verified user ID.
 
 ## Production rollout record (2027-01-01)
 
 - Neon production branch `br-rapid-forest-az9pevic` in project `solitary-mud-89928704`: migrations `0006` through `0009` are applied and recorded in `drizzle.__drizzle_migrations`. The metadata clock advanced in a no-row-update smoke test, and 35 public-table statement triggers are installed.
 - Supabase project `dailyloveforjesus` (`jxkjxrcycuvozcnezhua`): migration `database_realtime_invalidations_20270101` is recorded. It installed 33 public-table statement triggers and the metadata-only read policy; a no-row-update smoke test emitted a `database_changed` Broadcast.
 - Vercel project `daily-love-for-jesus` (the `daily-love-for-jesus-beryl.vercel.app` production domain): production environment variables `NEON_REALTIME_SECRET`, `NEON_REALTIME_URL`, and `VITE_NEON_REALTIME_URL` are configured. The same values are scoped to the `redesign/super-admin-experience` preview branch.
-- Neon Realtime is enabled, but `allowed_origins` remains empty. Narrowing it to the production origin restarts Neon computes and requires an approved maintenance window.
+- Neon Realtime is enabled and its origin allowlist is restricted to the production domain.
+- The Neon-only security migration `0011_reading_logs_rls.sql` is registered in the Drizzle journal. It forces RLS on `public.reading_logs`, restricts the dedicated role to that table and two public lookup tables, and grants owner/active-teacher group policies. `NEON_READING_LOGS_DATABASE_URL` must be configured as a sensitive server-only environment variable before deployment.
 - The frontend/backend implementation is still staged in draft PR #22. It is not live on the production domain until the reviewed PR is merged and Vercel successfully deploys that commit. The latest successful GitHub CI run is on the PR code; Vercel's one-deployment-per-day API limit prevented a fresh preview build after the earlier preview failure on an older commit.
 
 The Broadcast/live-query payloads contain only invalidation metadata. Application data continues to be pulled through existing authenticated APIs and RLS policies.

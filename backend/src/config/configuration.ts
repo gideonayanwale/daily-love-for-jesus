@@ -10,6 +10,7 @@ export interface AppConfig {
   database: {
     databaseUrl: string;
     neonDatabaseUrl: string;
+    neonReadingLogsDatabaseUrl: string;
   };
   security: {
     adminUserId: string;
@@ -50,6 +51,7 @@ export default (): AppConfig => ({
   database: {
     databaseUrl: process.env.DATABASE_URL || '',
     neonDatabaseUrl: process.env.NEON_DATABASE_URL || '',
+    neonReadingLogsDatabaseUrl: process.env.NEON_READING_LOGS_DATABASE_URL || '',
   },
   security: {
     adminUserId: process.env.ADMIN_USER_ID || '',

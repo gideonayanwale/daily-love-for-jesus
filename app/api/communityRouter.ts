@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createRouter, authedQuery, elevatedAdminQuery } from "./middleware";
 import { getDb, getSupabaseDb } from "./queries/connection";
+import { withReadingLogsDb } from "./lib/db";
 import {
   communities,
   communityMembers,
@@ -177,15 +178,17 @@ export const communityRouter = createRouter({
       const totalStudents = studentCountResult[0]?.count ?? 0;
 
       // 2. Active students in the last 7 days
-      const activeWeekResult = await db
-        .select({ count: sql<number>`count(distinct ${readingLogs.userId})::int` })
-        .from(readingLogs)
-        .where(
-          and(
-            eq(readingLogs.groupId, input.groupId),
-            sql`${readingLogs.completedAt} >= now() - interval '7 days'`
-          )
-        );
+      const activeWeekResult = await withReadingLogsDb(ctx.user.id, (readingDb: any) =>
+        readingDb
+          .select({ count: sql<number>`count(distinct ${readingLogs.userId})::int` })
+          .from(readingLogs)
+          .where(
+            and(
+              eq(readingLogs.groupId, input.groupId),
+              sql`${readingLogs.completedAt} >= now() - interval '7 days'`
+            )
+          ),
+      );
       const activeThisWeek = activeWeekResult[0]?.count ?? 0;
 
       // 3. Current active reading assignment completion rate
