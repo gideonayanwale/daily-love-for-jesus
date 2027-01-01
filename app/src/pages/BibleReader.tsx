@@ -215,20 +215,18 @@ export default function BibleReader() {
   const isLoading = translation === "DABIBLE_YO" ? !daBibleVerses && !daBibleError : isQueryLoading && !offlineVerses;
   useContentActivityTracker({ contentId: `bible:${bookNum}:${chNum}`, contentType: "bible_chapter", bookNumber: bookNum, chapter: chNum, versesRead: verses?.length ?? 0, enabled: Boolean(verses?.length && !isLoading) });
 
-  // Cleanup audio on unmount or navigation
+  // Stop the built-in narrator when the reader changes chapter or unmounts.
   useEffect(() => {
     return () => {
       bibleNarrator.stop();
-      }
     };
   }, [bNum, chNum, translation]);
 
-  // Sync Yoruba audio lookup (DaBible / Bibeli Mímọ́)
+  // Sync locally saved Yoruba audio metadata for the current chapter.
   useEffect(() => {
     lookupYorubaAudio(bookNum, chNum, book?.name || "Bibeli Mímọ́").then((info) => {
       setYorubaAudio(info);
     });
-    }
   }, [bNum, chNum, book?.name, bookNum]);
 
   // Reading tracking & Sunday School accountability
@@ -334,12 +332,10 @@ export default function BibleReader() {
   };
 
   const handleToggleYorubaAudio = () => {
-    // Use DaBible's official listen-online reader so the actual publisher-hosted
-    // Yoruba narration is played without copying its recordings into our databases.
+    // Use DaBible's official listen-online reader; playback remains controlled by DaBible.
     if (isPlayingAudio) handleStopAudio();
     setShowYorubaBar(true);
     setShowDaBibleAudioEmbed((current) => !current);
-    }
   };
 
   // Download translation for offline use
