@@ -11,6 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import { NavBar } from '../components/NavBar';
 import GlassCard from '../components/GlassCard';
 import { mobileHymnsApi, MobileHymn } from '../lib/api-client';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
 export function HymnsScreen() {
   const navigation = useNavigation<any>();
@@ -40,6 +41,8 @@ export function HymnsScreen() {
       setLoading(false);
     }
   }
+
+  useDatabaseRealtimeRefresh(loadHymns);
 
   const filtered = hymns.filter((h) => {
     if (!search) return true;
