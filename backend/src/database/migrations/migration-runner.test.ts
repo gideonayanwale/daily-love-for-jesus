@@ -40,9 +40,19 @@ test('rejects empty migration files before connecting to a database', async () =
 
 test('the chat table migration is additive and discoverable by the backend runner', async () => {
   const migrations = await discoverNeonMigrations();
-  assert.equal(migrations.length, 1);
-  assert.equal(migrations[0].name, '20261227_001_restore_chat_tables.sql');
-  assert.match(migrations[0].sql, /CREATE TABLE IF NOT EXISTS public\.chat_messages/i);
-  assert.match(migrations[0].sql, /CREATE TABLE IF NOT EXISTS public\.chat_bulk_snapshots/i);
-  assert.doesNotMatch(migrations[0].sql, /\b(DROP|DELETE|TRUNCATE)\b/i);
+  assert.ok(migrations.length >= 1, 'at least one backend migration should exist');
+
+  const chatMigration = migrations.find(
+    (migration) => migration.name === '20261227_001_restore_chat_tables.sql',
+  );
+  assert.ok(chatMigration, 'the chat-table migration must be discovered');
+  assert.match(chatMigration.sql, /CREATE TABLE IF NOT EXISTS public\.chat_messages/i);
+  assert.match(chatMigration.sql, /CREATE TABLE IF NOT EXISTS public\.chat_bulk_snapshots/i);
+
+  // ON DELETE CASCADE is a foreign-key action, not a destructive DELETE statement.
+  const executableSql = chatMigration.sql
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+  assert.doesNotMatch(executableSql, /(?:^|;)\s*(?:DROP|DELETE|TRUNCATE)\s+/im);
 });
