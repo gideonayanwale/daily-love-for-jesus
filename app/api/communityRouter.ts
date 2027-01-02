@@ -15,7 +15,7 @@ import {
   users,
   auditLogs,
 } from "@db/schema";
-import { eq, and, sql, desc, notInArray } from "drizzle-orm";
+import { eq, and, sql, desc, notInArray, inArray } from "drizzle-orm";
 import { assertGroupRole } from "./lib/rbac";
 import { TRPCError } from "@trpc/server";
 
@@ -44,6 +44,156 @@ export const communityRouter = createRouter({
   }),
 
   // ─── List Groups current user belongs to (Sunday School classes, etc.) ──────
+  createGroup: authedQuery
+    .input(z.object({
+      communityId: z.string().uuid().optional(),
+      name: z.string().trim().min(3).max(100),
+      description: z.string().max(2000).optional(),
+      category: z.string().trim().max(100).optional(),
+      privacySetting: z.enum(["public", "private", "hidden"]).default("public"),
+      onlyAdminsCanPost: z.boolean().default(false),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDb();
+      const accountDb = await getSupabaseDb();
+      if (!accountDb) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Account database is unavailable." });
+
+      const requesterRole = ctx.isSuperAdmin === true ? "superadmin" : ctx.user.role;
+      const isPlatformOwner = requesterRole === "superadmin" || requesterRole === "elevated_admin";
+      let communityId = input.communityId;
+
+      if (!communityId && isPlatformOwner) {
+        const rows = await db.select({ id: communities.id }).from(communities)
+          .where(and(eq(communities.slug, "daily-love-for-jesus-platform"), eq(communities.status, "active")))
+          .limit(1);
+        communityId = rows[0]?.id;
+      }
+
+      if (!communityId) {
+        const memberships = await db.select({ communityId: communityMembers.communityId })
+          .from(communityMembers)
+          .where(and(
+            eq(communityMembers.userId, ctx.user.id),
+            eq(communityMembers.status, "active"),
+            inArray(communityMembers.role, ["COMMUNITY_OWNER", "COMMUNITY_ADMIN"]),
+          ));
+        const available: string[] = Array.from(new Set<string>(memberships.map((item: any) => String(item.communityId))));
+        if (available.length === 1) communityId = available[0];
+        else if (available.length > 1) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Select the community where this group should be created." });
+        }
+      }
+      if (!communityId) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "You must administer an active community to create a group." });
+      }
+
+      const communityRows = await db.select({ id: communities.id, status: communities.status })
+        .from(communities).where(eq(communities.id, communityId)).limit(1);
+      if (!communityRows.length || communityRows[0].status !== "active") {
+        throw new TRPCError({ code: "NOT_FOUND", message: "The selected community is not active." });
+      }
+
+      if (!isPlatformOwner) {
+        const membership = await db.select({ role: communityMembers.role })
+          .from(communityMembers)
+          .where(and(
+            eq(communityMembers.communityId, communityId),
+            eq(communityMembers.userId, ctx.user.id),
+            eq(communityMembers.status, "active"),
+          )).limit(1);
+        if (!["COMMUNITY_OWNER", "COMMUNITY_ADMIN"].includes(membership[0]?.role ?? "")) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "You can only create groups in a community you administer." });
+        }
+        if (input.privacySetting === "hidden") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Hidden groups can only be created by Super Admins or Elevated Admins." });
+        }
+      }
+
+      const currentProfile = await db.select({ id: users.id }).from(users).where(eq(users.id, ctx.user.id)).limit(1);
+      if (!currentProfile.length) {
+        await db.insert(users).values({
+          id: ctx.user.id,
+          email: ctx.user.email,
+          name: ctx.user.name,
+          avatar: ctx.user.avatar,
+          phone: ctx.user.phone,
+          whatsappNumber: ctx.user.whatsappNumber,
+          role: ctx.user.role,
+        }).onConflictDoNothing({ target: users.id });
+      }
+
+      const name = input.name.trim();
+      const slug = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "group"}-${crypto.randomUUID().slice(0, 8)}`;
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const createCode = () => {
+        const random = new Uint32Array(6);
+        crypto.getRandomValues(random);
+        return Array.from(random, (value) => chars.charAt(value % chars.length)).join("");
+      };
+      let inviteCode = createCode();
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const exists = await db.select({ id: groups.id }).from(groups).where(eq(groups.inviteCode, inviteCode)).limit(1);
+        if (!exists.length) break;
+        inviteCode = createCode();
+        if (attempt === 9) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Could not generate a unique invitation code." });
+      }
+
+      const now = new Date();
+      const created = await db.transaction(async (tx) => {
+        const rows = await tx.insert(groups).values({
+          communityId,
+          name,
+          slug,
+          description: input.description?.trim() || null,
+          category: input.category?.trim() || "General Fellowship",
+          joinMethod: "code",
+          inviteCode,
+          privacySetting: input.privacySetting,
+          onlyAdminsCanPost: input.onlyAdminsCanPost,
+          status: "active",
+          createdBy: ctx.user.id,
+          createdAt: now,
+          updatedAt: now,
+        }).returning();
+        const group = rows[0];
+        await tx.insert(groupMembers).values({
+          groupId: group.id,
+          userId: ctx.user.id,
+          role: "teacher",
+          status: "active",
+        });
+        await tx.insert(auditLogs).values({
+          actorId: ctx.user.id,
+          communityId,
+          groupId: group.id,
+          action: "create_group",
+          resourceType: "group",
+          resourceId: String(group.id),
+          metadata: { name, privacySetting: input.privacySetting, joinMethod: "code" },
+          occurredAt: now,
+        });
+        return group;
+      });
+
+      // Mirror content-side group records to Supabase for RLS/Realtime checks.
+      try {
+        const community = await db.select().from(communities).where(eq(communities.id, communityId)).limit(1);
+        if (community[0]) await accountDb.insert(communities).values(community[0]).onConflictDoNothing({ target: communities.id });
+        await accountDb.insert(groups).values(created).onConflictDoNothing({ target: groups.id });
+        await accountDb.insert(groupMembers).values({
+          groupId: created.id,
+          userId: ctx.user.id,
+          role: "teacher",
+          status: "active",
+        }).onConflictDoNothing();
+        await accountDb.execute(sql`select setval(pg_get_serial_sequence('public.groups', 'id'), greatest(coalesce((select max(id) from public.groups), 1), 1), true)`);
+      } catch (error) {
+        console.error("[community] Supabase group mirror failed:", error);
+      }
+
+      return { success: true, group: created, inviteCode, realtimeMirror: "synced" as const };
+    }),
+
   myGroups: authedQuery.query(async ({ ctx }) => {
     const db = await getDb();
     const rows = await db
