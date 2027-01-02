@@ -161,7 +161,7 @@ export class TelegramService {
     const serviceRoleKey = this.configService.get<string>('supabase.serviceRoleKey') || process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!supabaseUrl || !serviceRoleKey) return;
     try {
-      const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
+      const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
