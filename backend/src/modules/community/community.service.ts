@@ -2166,18 +2166,17 @@ export class CommunityService {
     const mirrored = await db.select({ id: schema.users.id })
       .from(schema.users).where(eq(schema.users.id, requesterId)).limit(1);
     if (!mirrored.length) {
-      const accountDb = this.dbService.getAccountDb();
-      const profileRows = await accountDb.select({
-        id: schema.users.id,
-        email: schema.users.email,
-        name: schema.users.name,
-        avatar: schema.users.avatar,
-        phone: schema.users.phone,
-        whatsappNumber: schema.users.whatsappNumber,
-        role: schema.users.role,
-      }).from(schema.users).where(eq(schema.users.id, requesterId)).limit(1);
-      if (!profileRows.length) throw new ServiceUnavailableException('Your account profile could not be synchronized to the community database.');
-      await db.insert(schema.users).values(profileRows[0]).onConflictDoNothing({ target: schema.users.id });
+      const profile = await this.getAccountUserProfile(requesterId);
+      if (!profile) throw new ServiceUnavailableException('Your account profile could not be synchronized to the community database.');
+      await db.insert(schema.users).values({
+        id: profile.id,
+        email: profile.email,
+        name: profile.name,
+        avatar: profile.avatar,
+        phone: profile.phone,
+        whatsappNumber: profile.whatsappNumber,
+        role: profile.role,
+      }).onConflictDoNothing({ target: schema.users.id });
     }
 
     const name = data.name.trim();
@@ -2388,12 +2387,8 @@ export class CommunityService {
     if (!selectedOwnerId) {
       throw new BadRequestException('Select a registered user to own this community before approving it.');
     }
-    const accountDb = this.dbService.getAccountDb();
-    const ownerRows = await accountDb.select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.id, selectedOwnerId))
-      .limit(1);
-    if (!ownerRows.length) throw new NotFoundException('Selected community owner is not a registered user.');
+    const ownerProfile = await this.getAccountUserProfile(selectedOwnerId);
+    if (!ownerProfile) throw new NotFoundException('Selected community owner is not a registered user.');
     const mirroredOwner = await db.select({ id: schema.users.id })
       .from(schema.users)
       .where(eq(schema.users.id, selectedOwnerId))
