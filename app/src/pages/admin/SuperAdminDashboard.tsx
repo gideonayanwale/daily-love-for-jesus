@@ -4,6 +4,7 @@ import type { ComponentType } from 'react';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import DashboardNotifications from '@/components/DashboardNotifications';
+import AdminGroupCreator from '@/components/admin/AdminGroupCreator';
 import { Button } from '@/components/ui/button';
 import {
   Activity,
@@ -163,6 +164,7 @@ export default function SuperAdminDashboard() {
         </div>
       </header>
 
+      <AdminGroupCreator />
       <DashboardNotifications />
 
       {query.isLoading ? (

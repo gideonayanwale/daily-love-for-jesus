@@ -303,6 +303,7 @@ export const appRouter = t.router({
   }),
   community: t.router({
     myCommunities: t.procedure.query(async () => [] as any[]),
+    listForGroupCreation: t.procedure.query(async () => [] as Array<{ id: string; name: string; slug: string }>),
     myGroups: t.procedure.query(async () => [] as any[]),
     groupDetails: t.procedure.input(z.any()).query(async () => ({} as any)),
     teacherOverview: t.procedure.input(z.any()).query(async () => ({} as any)),

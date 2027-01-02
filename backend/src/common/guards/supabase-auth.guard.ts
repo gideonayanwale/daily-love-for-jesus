@@ -15,7 +15,6 @@ import { createClient } from '@supabase/supabase-js';
 import * as cookie from 'cookie';
 import * as schema from '@db/schema';
 import { eq } from 'drizzle-orm';
-import { isConfiguredSuperAdmin } from './super-admin-identity';
 
 @Injectable()
 export class SupabaseAuthGuard implements CanActivate {
@@ -87,13 +86,6 @@ export class SupabaseAuthGuard implements CanActivate {
       }
 
       const authUser = data.user;
-      request.isSuperAdmin = isConfiguredSuperAdmin(
-        { id: authUser.id, email: authUser.email },
-        {
-          userId: this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
-          email: this.configService?.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
-        },
-      );
       const insertData = {
         id: authUser.id,
         email: authUser.email ?? null,
@@ -109,6 +101,7 @@ export class SupabaseAuthGuard implements CanActivate {
       };
 
       let appUser: typeof schema.users.$inferSelect | undefined;
+      let appUserFromSupabase = false;
       try {
         // Account identity and profile writes belong to Supabase, not the
         // currently selected public-content database.
@@ -120,6 +113,7 @@ export class SupabaseAuthGuard implements CanActivate {
           .where(eq(schema.users.id, authUser.id))
           .limit(1);
         appUser = existing[0];
+        appUserFromSupabase = Boolean(appUser);
 
         if (!appUser) {
           const inserted = await accountDb
@@ -130,6 +124,7 @@ export class SupabaseAuthGuard implements CanActivate {
           appUser = inserted[0] ?? (
             await accountDb.select().from(schema.users).where(eq(schema.users.id, authUser.id)).limit(1)
           )[0];
+          appUserFromSupabase = Boolean(appUser);
         }
       } catch (accountDbError) {
         this.logger.warn(
@@ -157,6 +152,7 @@ export class SupabaseAuthGuard implements CanActivate {
           this.logger.warn(`Supabase profile REST lookup failed: ${profileError.message}`);
         } else {
           appUser = profile ?? undefined;
+          appUserFromSupabase = Boolean(appUser);
         }
       }
 
@@ -180,8 +176,21 @@ export class SupabaseAuthGuard implements CanActivate {
         throw new UnauthorizedException('User profile could not be loaded from Supabase or its Neon replica.');
       }
 
-      // Role is read only from the server-controlled application profile.
-      // Sign-in never promotes, demotes, or overwrites an existing role.
+      // The database's single authority pointer decides Super Admin access.
+      // A stale environment variable or Neon profile must never preserve it.
+      request.isSuperAdmin = false;
+      if (appUserFromSupabase && this.getSupabaseAdmin()) {
+        const { data: settings, error: settingsError } = await this.getSupabaseAdmin()
+          .from('platform_admin_settings')
+          .select('super_admin_user_id')
+          .eq('id', 'primary')
+          .maybeSingle();
+        if (settingsError) {
+          this.logger.warn(`Platform admin settings lookup failed: ${settingsError.message}`);
+        } else {
+          request.isSuperAdmin = settings?.super_admin_user_id === authUser.id;
+        }
+      }
       request.user = appUser;
       return true;
     } catch (error: any) {

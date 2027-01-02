@@ -7,9 +7,9 @@ type CloudinaryBindings = { CLOUDINARY_CLOUD_NAME?: string; CLOUDINARY_API_KEY?:
 type KeyEnvelopeInput = { recipientDeviceId: string; nonce: string; ciphertext: string; signature: string };
 import { authenticateRequestUser, AuthorizationError } from "../lib/rbac";
 import { env } from "../lib/env";
-import { isConfiguredSuperAdmin } from "../lib/super-admin-identity";
 import { pseudonymizeChatSender } from "./chat-privacy";
 import { canAttachUploadedChatMedia } from "./chat-media";
+import { getPlatformRole } from "../lib/admin-ring";
 import { v2 as cloudinary } from "cloudinary";
 import nacl from "tweetnacl";
 import {
@@ -41,7 +41,9 @@ async function isVerifiedPlatformModerator(userId: string): Promise<boolean> {
   const accountDb = await getSupabaseDb();
   if (!accountDb) throw new AuthorizationError("Supabase account database is unavailable", 503);
   const profile = await accountDb.query.users.findFirst({ where: eq(users.id, userId) });
-  return Boolean(profile && (profile.role === "elevated_admin" || isConfiguredSuperAdmin({ id: profile.id, email: profile.email })));
+  if (!profile) return false;
+  const role = await getPlatformRole(userId, profile.role);
+  return role === "superadmin" || role === "elevated_admin";
 }
 
 async function toPublicChatMessage<T extends { channelType: string; communityId?: string | null; groupId?: number | null; senderId: string; senderName?: string | null; senderAvatar?: string | null; senderRole?: string | null }>(message: T, viewerId: string) {

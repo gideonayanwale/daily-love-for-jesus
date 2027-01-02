@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getUserMock, findUserByIdMock, upsertUserMock } = vi.hoisted(() => ({
+const { getUserMock, findUserByIdMock, upsertUserMock, getPlatformRoleMock } = vi.hoisted(() => ({
   getUserMock: vi.fn(),
   findUserByIdMock: vi.fn(),
   upsertUserMock: vi.fn(),
+  getPlatformRoleMock: vi.fn(),
 }));
 
 vi.mock("./lib/supabase", () => ({
@@ -13,6 +14,10 @@ vi.mock("./lib/supabase", () => ({
 vi.mock("./queries/users", () => ({
   findUserById: findUserByIdMock,
   upsertUser: upsertUserMock,
+}));
+
+vi.mock("./lib/admin-ring", () => ({
+  getPlatformRole: getPlatformRoleMock,
 }));
 
 import { createContext } from "./context";
@@ -43,6 +48,7 @@ describe("authenticated profile provisioning", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    getPlatformRoleMock.mockResolvedValue("user");
   });
 
   it("creates a least-privileged profile for a valid first-time signup", async () => {
@@ -187,10 +193,11 @@ describe("authenticated profile provisioning", () => {
     );
   });
 
-  it("derives Super Admin status only from the verified Supabase UUID and email pair", async () => {
+  it("derives Super Admin status from the active platform settings authority pointer", async () => {
     const profile = makeProfile("user");
-    vi.stubEnv("ADMIN_USER_ID", profile.id);
-    vi.stubEnv("ADMIN_EMAIL", profile.email);
+    vi.stubEnv("ADMIN_USER_ID", "99999999-9999-4999-8999-999999999999");
+    vi.stubEnv("ADMIN_EMAIL", "stale-admin@example.test");
+    getPlatformRoleMock.mockResolvedValue("superadmin");
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,
@@ -201,14 +208,14 @@ describe("authenticated profile provisioning", () => {
 
     const context = await makeContext("Bearer valid-access-token");
 
+    expect(getPlatformRoleMock).toHaveBeenCalledWith(profile.id, "user");
     expect(context.isSuperAdmin).toBe(true);
     expect(context.user?.role).toBe("user");
   });
 
-  it("rejects Super Admin when the verified email does not match the configured account", async () => {
+  it("denies Super Admin when the active platform settings pointer names another account", async () => {
     const profile = makeProfile("user");
-    vi.stubEnv("ADMIN_USER_ID", profile.id);
-    vi.stubEnv("ADMIN_EMAIL", "different@example.test");
+    getPlatformRoleMock.mockResolvedValue("user");
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,
@@ -222,7 +229,7 @@ describe("authenticated profile provisioning", () => {
     expect(context.isSuperAdmin).toBe(false);
   });
 
-  it("does not grant Super Admin from profile or user metadata without ADMIN_USER_ID", async () => {
+  it("does not grant Super Admin from profile or user metadata without the authority pointer", async () => {
     const profile = makeProfile("superadmin");
     getUserMock.mockResolvedValue({
       id: profile.id,
