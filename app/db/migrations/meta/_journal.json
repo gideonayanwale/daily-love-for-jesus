@@ -78,20 +78,6 @@
       "when": 1798830600000,
       "tag": "0013_reading_activity_details",
       "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "7",
-      "when": 1798907425000,
-      "tag": "0014_supabase_group_and_device_rls_20270102",
-      "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "7",
-      "when": 1798907520000,
-      "tag": "0015_assignment_submission_write_hardening_20270102",
-      "breakpoints": true
     }
   ]
 }
