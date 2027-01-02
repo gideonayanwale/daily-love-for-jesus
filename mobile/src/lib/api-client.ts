@@ -4,9 +4,11 @@
 // ==============================================================================
 
 import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getMobileAuthToken } from './supabase';
-import { cacheDevotionals, getCachedDevotional, getCachedDevotionals } from './devotionalStorage';
+import { getDurableValue, setDurableValue } from './durableStorage';
+import { cacheDevotional, getCachedContent, getCachedDevotionalList, getLatestCachedDevotional } from './offlineStore';
+import { getMobileAuthToken, getMobileSessionContext } from './supabase';
+import { queueDashboardNotificationRead } from './dashboardNotificationStorage';
+import { recordMobileActivity } from './activitySync';
 
 // Auto-resolve API base URL based on platform & environment
 export function getApiBaseUrl(): string {
@@ -27,20 +29,48 @@ const BASE_URL = getApiBaseUrl();
 
 // ── Generic Fetch Helper ─────────────────────────────────────────────────────
 const PUBLIC_CACHE_PREFIX = '@daily_love_public_cache:';
+const PRIVATE_CACHE_PREFIX = '@daily_love_private_cache:';
 
 function isPublicContentEndpoint(endpoint: string): boolean {
   return /^\/api\/(devotionals|hymns|bible)(\/|\?|$)/.test(endpoint);
 }
 
+function isPrivateOfflineReadableEndpoint(endpoint: string): boolean {
+  return [
+    /^\/api\/community\/my-groups$/,
+    /^\/api\/community\/groups\/\d+$/,
+    /^\/api\/dashboard\/roster\?groupId=\d+$/,
+    /^\/api\/dashboard\/reports\/weekly\?groupId=\d+$/,
+    /^\/api\/announcements(?:\?.*)?$/,
+    /^\/api\/notifications$/,
+    /^\/api\/mobile\/notifications$/,
+    /^\/api\/mobile\/reading-journey\/catalog$/,
+    /^\/api\/mobile\/reading-journey\/active$/,
+    /^\/api\/mobile\/reading-journey\/analytics$/,
+    /^\/api\/mobile\/gathering\/eligibility$/,
+    /^\/api\/mobile\/gathering\/boxes$/,
+    /^\/api\/mobile\/gathering\/boxes\/[^/?]+\/threads$/,
+    /^\/api\/mobile\/gathering\/threads\/[^/?]+\/posts$/,
+  ].some((pattern) => pattern.test(endpoint));
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
-  const shouldCache = method === 'GET' && isPublicContentEndpoint(endpoint);
-  const cacheKey = `${PUBLIC_CACHE_PREFIX}${endpoint}`;
+  const shouldCachePublic = method === 'GET' && isPublicContentEndpoint(endpoint);
+  const shouldCachePrivate = method === 'GET' && isPrivateOfflineReadableEndpoint(endpoint);
+  const sessionContext = shouldCachePrivate ? await getMobileSessionContext() : null;
+  const userId = sessionContext?.userId ?? null;
+  const cacheKey = shouldCachePublic
+    ? PUBLIC_CACHE_PREFIX + endpoint
+    : userId
+      ? PRIVATE_CACHE_PREFIX + userId + ':' + endpoint
+      : '';
+  const shouldCache = shouldCachePublic || (shouldCachePrivate && Boolean(userId));
   let cached: T | null = null;
 
-  if (shouldCache) {
+  if (shouldCache && cacheKey) {
     try {
-      const raw = await AsyncStorage.getItem(cacheKey);
+      const raw = await getDurableValue(cacheKey);
       if (raw) cached = JSON.parse(raw) as T;
     } catch {
       // A cache read failure must not prevent an online request.
@@ -50,13 +80,23 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   const url = `${BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   try {
-    const token = await getMobileAuthToken();
+    const token = sessionContext ? sessionContext.accessToken : (shouldCachePrivate ? null : await getMobileAuthToken());
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers as Record<string, string> || {}),
     };
+
+    const isAuditedMutation = method !== 'GET'
+      && !/^\/api\/(auth|tracking\/events|tracking\/sync)(\/|\?|$)/.test(endpoint)
+      && endpoint.split('?')[0] !== '/api/chat/messages';
+    if (isAuditedMutation) {
+      const route = endpoint.split('?')[0]
+        .replace(/\/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '/:id')
+        .replace(/\/\d+(?=\/|$)/g, '/:id');
+      await recordMobileActivity('api.mutation_attempted', { method, route }).catch(() => undefined);
+    }
 
     const response = await fetch(url, { ...options, headers });
     if (!response.ok) {
@@ -71,17 +111,25 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     }
 
     const data = await response.json() as T;
+    if (method !== 'GET' && !/^\/api\/(auth|tracking\/events)(\/|\?|$)/.test(endpoint)) {
+      const route = endpoint.split('?')[0]
+        .replace(/\/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '/:id')
+        .replace(/\/\d+(?=\/|$)/g, '/:id');
+      if (route !== '/api/chat/messages') {
+        void recordMobileActivity('api.mutation_succeeded', { method, route }).catch(() => undefined);
+      }
+    }
     if (shouldCache) {
       try {
-        await AsyncStorage.setItem(cacheKey, JSON.stringify(data));
+        await setDurableValue(cacheKey, JSON.stringify(data));
       } catch (error) {
-        console.warn('[mobile-api] Could not cache public content:', error);
+        console.warn('[mobile-api] Could not cache response locally:', error);
       }
     }
     return data;
   } catch (error) {
     if (shouldCache && cached !== null) {
-      console.info(`[mobile-api] Serving cached public content for ${endpoint}`);
+      console.info(`[mobile-api] Serving cached content for ${endpoint}`);
       return cached;
     }
     throw error;
@@ -105,41 +153,49 @@ export interface MobileDevotional {
 
 export const mobileDevotionalsApi = {
   getToday: async (): Promise<MobileDevotional | null> => {
+    const local = await getLatestCachedDevotional<MobileDevotional>();
+    if (local) {
+      void request<MobileDevotional>('/api/devotionals/today')
+        .then((item) => item && cacheDevotional(item))
+        .catch(() => undefined);
+      return local;
+    }
     try {
       const item = await request<MobileDevotional>('/api/devotionals/today');
-      if (item) await cacheDevotionals([item]);
+      if (item) await cacheDevotional(item);
       return item;
     } catch (err) {
-      console.warn("[mobile-api] Serving today's devotional from the offline archive:", err);
-      const cached = await getCachedDevotionals<MobileDevotional>();
-      const today = new Date().toISOString().slice(0, 10);
-      return cached.find((item) => item.devotionalDate?.slice(0, 10) === today) ?? cached[0] ?? null;
+      console.warn('[mobile-api] Failed to fetch today devotional:', err);
+      return null;
     }
   },
 
   getList: async (limit = 20, offset = 0): Promise<{ items: MobileDevotional[]; total: number }> => {
-    try {
-      const data = await request<{ items: MobileDevotional[]; total: number }>(
+    const cached = await getCachedDevotionalList<MobileDevotional>(Math.max(30, limit + offset));
+    if (cached.length) {
+      void request<{ items: MobileDevotional[]; total: number }>(
         `/api/devotionals?limit=${limit}&offset=${offset}`
-      );
-      await cacheDevotionals(data.items || []);
-      return data;
-    } catch (err) {
-      console.warn('[mobile-api] Serving devotionals from the offline archive:', err);
-      const cached = await getCachedDevotionals<MobileDevotional>();
+      ).then(async (result) => {
+        for (const item of result.items ?? []) await cacheDevotional(item);
+      }).catch(() => undefined);
       return { items: cached.slice(offset, offset + limit), total: cached.length };
     }
+    const result = await request<{ items: MobileDevotional[]; total: number }>(
+      `/api/devotionals?limit=${limit}&offset=${offset}`
+    );
+    for (const item of result.items ?? []) await cacheDevotional(item);
+    return result;
   },
 
   getById: async (id: number): Promise<MobileDevotional> => {
     try {
       const item = await request<MobileDevotional>(`/api/devotionals/${id}`);
-      await cacheDevotionals([item]);
+      await cacheDevotional(item);
       return item;
-    } catch (err) {
-      const cached = await getCachedDevotional<MobileDevotional>(id);
+    } catch (error) {
+      const cached = await getCachedContent<MobileDevotional>('devotional', String(id));
       if (cached) return cached;
-      throw err;
+      throw error;
     }
   },
 };
@@ -332,11 +388,24 @@ export const mobileCommunityApi = {
     mediaUrl?: string;
     isAnnouncement?: boolean;
     isEncrypted?: boolean;
+    clientMessageId?: string;
+    /** Internal sync override; never included in the JSON request body. */
+    accessToken?: string;
   }) => {
-    return request<any>('/api/chat/messages', {
+    const { accessToken, ...messageData } = data;
+    const result = await request<any>('/api/chat/messages', {
       method: 'POST',
-      body: JSON.stringify(data),
+      headers: accessToken ? { Authorization: 'Bearer ' + accessToken } : undefined,
+      body: JSON.stringify(messageData),
     });
+    if (!accessToken) {
+      void recordMobileActivity('chat.message_sent', {
+        channelType: data.channelType,
+        groupId: data.groupId ?? null,
+        communityId: data.communityId ?? null,
+      }).catch(() => undefined);
+    }
+    return result;
   },
 
   listChatMessages: async (channelType: string, options: { groupId?: number; communityId?: string } = {}) => {
@@ -423,18 +492,68 @@ export interface MobileNotificationSummary {
   canSend: boolean;
 }
 
+async function updateCachedNotifications(
+  ownerUserId: string,
+  update: (items: MobileNotification[]) => MobileNotification[],
+): Promise<void> {
+  const session = await getMobileSessionContext();
+  if (!session || session.userId !== ownerUserId) {
+    throw new Error('The signed-in account changed; notification update was not applied.');
+  }
+  const key = PRIVATE_CACHE_PREFIX + ownerUserId + ':/api/notifications';
+  const raw = await getDurableValue(key);
+  const items = raw ? JSON.parse(raw) as MobileNotification[] : [];
+  await setDurableValue(key, JSON.stringify(update(items)));
+}
+
+function isNetworkUnavailable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /network request failed|networkerror|failed to fetch|fetch failed|offline|timed out|timeout/i.test(message)
+    && !/HTTP\s+[45]\d\d/i.test(message);
+}
+
 export const mobileNotificationsApi = {
   getList: () => request<MobileNotification[]>('/api/notifications'),
-  markRead: (id: number) => request<{ success: boolean }>(`/api/notifications/${id}/read`, { method: 'PATCH' }),
-  markAllRead: () => request<{ success: boolean; updated: number }>('/api/notifications/read-all', { method: 'PATCH' }),
+  markRead: async (id: number) => {
+    const session = await getMobileSessionContext();
+    if (!session) throw new Error('Sign in to update notifications.');
+    try {
+      return await request<{ success: boolean }>('/api/notifications/' + id + '/read', {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer ' + session.accessToken },
+      });
+    } catch (error) {
+      if (!isNetworkUnavailable(error)) throw error;
+      await updateCachedNotifications(session.userId, (items) => items.map((item) => item.id === id ? { ...item, isRead: true } : item));
+      await recordMobileActivity('notification.mark_read', { notificationId: id }, session.userId);
+      return { success: true };
+    }
+  },
+  markAllRead: async () => {
+    const session = await getMobileSessionContext();
+    if (!session) throw new Error('Sign in to update notifications.');
+    try {
+      return await request<{ success: boolean; updated: number }>('/api/notifications/read-all', {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer ' + session.accessToken },
+      });
+    } catch (error) {
+      if (!isNetworkUnavailable(error)) throw error;
+      await updateCachedNotifications(session.userId, (items) => items.map((item) => ({ ...item, isRead: true })));
+      await recordMobileActivity('notification.mark_all_read', {}, session.userId);
+      return { success: true, updated: 0 };
+    }
+  },
   recordSecurityEvent: (eventType: 'sign_in' | 'account_created') =>
     request<{ recorded: boolean }>('/api/notifications/security-event', {
       method: 'POST',
       body: JSON.stringify({ eventType }),
     }),
   getSummary: () => request<MobileNotificationSummary>('/api/mobile/notifications'),
-  markDashboardRead: (id: number) =>
-    request<{ success: boolean }>(`/api/mobile/notifications/${id}/read`, { method: 'POST', body: JSON.stringify({}) }),
+  markDashboardRead: async (id: number) => {
+    await queueDashboardNotificationRead(id);
+    return { success: true };
+  },
   broadcast: (title: string, body: string, category: 'announcement' | 'reminder' | 'system' = 'announcement') =>
     request<{ success: boolean; recipientCount: number; realtimeDelivered: boolean }>('/api/mobile/notifications/broadcast', {
       method: 'POST', body: JSON.stringify({ title, body, category }),
@@ -466,13 +585,35 @@ export const mobileGatheringApi = {
   createBox: (title: string, description?: string) => request<any>('/api/mobile/gathering/boxes', { method: 'POST', body: JSON.stringify({ title, description }) }),
   getThreads: (boxId: string) => request<any[]>(`/api/mobile/gathering/boxes/${encodeURIComponent(boxId)}/threads`),
   getPosts: (threadId: string) => request<MobileGatheringPost[]>(`/api/mobile/gathering/threads/${encodeURIComponent(threadId)}/posts`),
-  createThread: (boxId: string, title: string, body: string, attachments: MobileAttachment[] = []) =>
-    request<{ id: string; title: string; status: string }>(`/api/mobile/gathering/boxes/${encodeURIComponent(boxId)}/threads`, {
-      method: 'POST', body: JSON.stringify({ title, body, attachments }),
-    }),
-  createPost: (threadId: string, body: string, parentPostId?: string, attachments: MobileAttachment[] = []) =>
-    request<any>(`/api/mobile/gathering/threads/${encodeURIComponent(threadId)}/posts`, {
-      method: 'POST', body: JSON.stringify({ body, parentPostId, attachments }),
+  createThread: (
+    boxId: string,
+    title: string,
+    body: string,
+    attachments: MobileAttachment[] = [],
+    clientMutationId?: string,
+    initialPostMutationId?: string,
+    accessToken?: string,
+  ) =>
+    request<{ id: string; title: string; status: string; deduplicated?: boolean }>(
+      '/api/mobile/gathering/boxes/' + encodeURIComponent(boxId) + '/threads',
+      {
+        method: 'POST',
+        headers: accessToken ? { Authorization: 'Bearer ' + accessToken } : undefined,
+        body: JSON.stringify({ title, body, attachments, clientMutationId, initialPostMutationId }),
+      },
+    ),
+  createPost: (
+    threadId: string,
+    body: string,
+    parentPostId?: string,
+    attachments: MobileAttachment[] = [],
+    clientMutationId?: string,
+    accessToken?: string,
+  ) =>
+    request<any>('/api/mobile/gathering/threads/' + encodeURIComponent(threadId) + '/posts', {
+      method: 'POST',
+      headers: accessToken ? { Authorization: 'Bearer ' + accessToken } : undefined,
+      body: JSON.stringify({ body, parentPostId, attachments, clientMutationId }),
     }),
   uploadSignature: (resourceType: 'image' | 'video' | 'raw' = 'image') =>
     request<{ uploadUrl: string; publicId: string; resourceType: string; fields: Record<string, string | number | boolean> }>('/api/mobile/gathering/uploads/signature', {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeDailySchedule, streakMetrics, type ChapterItem } from './reading-journey.router';
+import { isRetryForSameReadingPlan, makeDailySchedule, streakMetrics, type ChapterItem } from './reading-journey.router';
 
 test('daily reading schedule covers every chapter exactly once and balances verse load', () => {
   const chapters: ChapterItem[] = [
@@ -29,4 +29,10 @@ test('reading streak calculation deduplicates dates and counts consecutive days'
   const result = streakMetrics(['2026-01-01', '2026-01-02', '2026-01-02', '2026-01-04']);
   assert.equal(result.longestStreak, 2);
   assert.ok(result.currentStreak >= 0);
+});
+
+
+test('reading journey start retry IDs only acknowledge the same plan', () => {
+  assert.equal(isRetryForSameReadingPlan('plan-a', 'plan-a'), true);
+  assert.equal(isRetryForSameReadingPlan('plan-a', 'plan-b'), false);
 });

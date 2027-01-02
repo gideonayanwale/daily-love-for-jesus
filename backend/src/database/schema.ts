@@ -647,6 +647,7 @@ export const chatMessages = pgTable(
     groupId: integer("group_id").references(() => groups.id, { onDelete: "cascade" }),
     senderId: uuid("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     receiverId: uuid("receiver_id").references(() => users.id, { onDelete: "cascade" }), // Populated for DM
+    clientMessageId: varchar("client_message_id", { length: 100 }),
     content: text("content").notNull(),
     mediaUrl: text("media_url"),
     isEncrypted: boolean("is_encrypted").default(false).notNull(),
@@ -664,6 +665,7 @@ export const chatMessages = pgTable(
     index("idx_chat_dm").on(table.senderId, table.receiverId),
     index("idx_chat_created").on(table.createdAt),
     index("idx_chat_expires").on(table.expiresAt),
+    uniqueIndex("uq_chat_sender_client_message").on(table.senderId, table.clientMessageId),
   ]
 );
 
@@ -833,3 +835,27 @@ export const realtimeChangeClock = appPrivateSchema.table("realtime_change_clock
   id: text("id").primaryKey(),
   version: bigint("version", { mode: "number" }).notNull(),
 });
+
+// ─── Mobile Activity Events (Offline Outbox / Idempotent Sync) ───────────────
+export const mobileActivityEvents = pgTable(
+  "mobile_activity_events",
+  {
+    id: serial("id").primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    clientEventId: varchar("client_event_id", { length: 100 }).notNull(),
+    eventType: varchar("event_type", { length: 80 }).notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().default({}).notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    deviceId: varchar("device_id", { length: 100 }),
+    appVersion: varchar("app_version", { length: 40 }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_mobile_activity_user_event").on(table.userId, table.clientEventId),
+    index("idx_mobile_activity_user_occurred").on(table.userId, table.occurredAt),
+    index("idx_mobile_activity_event_type").on(table.eventType, table.occurredAt),
+  ],
+);
+
+export type MobileActivityEvent = typeof mobileActivityEvents.$inferSelect;
+export type InsertMobileActivityEvent = typeof mobileActivityEvents.$inferInsert;

@@ -31,6 +31,10 @@ import {
 } from '../lib/chatStorage';
 import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
+function createClientMessageId(): string {
+  return `msg_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export function CommunityScreen() {
   const navigation = useNavigation<any>();
   const [inviteCode, setInviteCode] = useState('');
@@ -100,12 +104,12 @@ export function CommunityScreen() {
           return mobileCommunityApi.sendChatMessage(payload);
         }
         try {
-          return await postSecureChatMessage(payload.groupId, payload.content, payload.mediaUrl);
+          return await postSecureChatMessage(payload.groupId, payload.content, payload.mediaUrl, payload.clientMessageId, payload.accessToken);
         } catch (error) {
           const staleEpoch = error instanceof Error && /channel key|key rotation|refresh the channel/i.test(error.message);
           if (!staleEpoch) throw error;
           const refreshed = await reEncryptQueuedSecureChatMessage(payload);
-          return postSecureChatMessage(payload.groupId, refreshed.content, refreshed.mediaUrl);
+          return postSecureChatMessage(payload.groupId, refreshed.content, refreshed.mediaUrl, payload.clientMessageId, payload.accessToken);
         }
       });
 
@@ -187,6 +191,7 @@ export function CommunityScreen() {
     setIsSendingMessage(true);
     const storageKey = getMobileChannelKey();
     const shouldEncrypt = chatChannel === 'group';
+    const clientMessageId = createClientMessageId();
     const textToSend = chatInputText.trim();
     let finalContent: string | null = null;
     let mediaId: string | undefined;
@@ -198,11 +203,11 @@ export function CommunityScreen() {
         if (chatAttachment) mediaId = await uploadSecureChatMedia(selectedGroup.id, chatAttachment.uri, chatAttachment.name, chatAttachment.mimeType, channel.key, channel.epoch);
         finalContent = encryptSecureText(textToSend, channel.key, channel.epoch);
         securePrepared = true;
-        await postSecureChatMessage(selectedGroup.id, finalContent, mediaId);
+        await postSecureChatMessage(selectedGroup.id, finalContent, mediaId, clientMessageId);
       } else {
         if (chatAttachment) throw new Error('Attachments and voice notes are available only in encrypted class groups.');
         finalContent = textToSend;
-        await mobileCommunityApi.sendChatMessage({ channelType: chatChannel, content: finalContent, isEncrypted: false });
+        await mobileCommunityApi.sendChatMessage({ channelType: chatChannel, content: finalContent, isEncrypted: false, clientMessageId });
       }
       setChatInputText(''); setChatAttachment(null); setIsVoiceRecording(false); loadChatMessages();
     } catch (err: any) {
@@ -211,7 +216,7 @@ export function CommunityScreen() {
         return;
       }
       try {
-        await queueMobileOfflineMessage({ channelType: chatChannel, groupId: chatChannel === 'group' ? selectedGroup?.id : undefined, content: finalContent ?? textToSend, mediaUrl: mediaId, isEncrypted: shouldEncrypt });
+        await queueMobileOfflineMessage({ channelType: chatChannel, groupId: chatChannel === 'group' ? selectedGroup?.id : undefined, content: finalContent ?? textToSend, mediaUrl: mediaId, isEncrypted: shouldEncrypt, clientMessageId });
         const offlineItem = {
           id: Date.now(), channelType: chatChannel, groupId: chatChannel === 'group' ? selectedGroup?.id : undefined,
           senderId: 'me', content: finalContent ?? textToSend, mediaUrl: mediaId, decryptedContent: textToSend,

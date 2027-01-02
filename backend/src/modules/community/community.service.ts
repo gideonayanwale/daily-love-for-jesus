@@ -2149,6 +2149,7 @@ export class CommunityService {
       mediaUrl?: string;
       isAnnouncement?: boolean;
       isEncrypted?: boolean;
+      clientMessageId?: string;
     },
   ) {
     const db = this.dbService.getDb();
@@ -2249,23 +2250,41 @@ export class CommunityService {
       if (!receiver.length) throw new NotFoundException('Message recipient not found.');
     }
 
+    if (data.clientMessageId !== undefined &&
+      (typeof data.clientMessageId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(data.clientMessageId))) {
+      throw new BadRequestException('clientMessageId must be 8 to 100 safe characters.');
+    }
+
     const expiresAt =
       data.channelType === 'community' || data.channelType === 'group'
         ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
         : null;
 
-    const inserted = await db.insert(schema.chatMessages).values({
+    const messageValues = {
       channelType: data.channelType,
       communityId: data.communityId || null,
       groupId: data.groupId || null,
       senderId,
       receiverId: data.receiverId || null,
+      clientMessageId: data.clientMessageId || null,
       content: data.content.trim(),
       mediaUrl: data.mediaUrl || null,
       isEncrypted: Boolean(data.isEncrypted),
       isAnnouncement: data.isAnnouncement || data.channelType === 'general',
       expiresAt,
-    }).returning();
+    };
+    const inserted = data.clientMessageId
+      ? await db.insert(schema.chatMessages).values(messageValues).onConflictDoNothing({
+          target: [schema.chatMessages.senderId, schema.chatMessages.clientMessageId],
+        }).returning()
+      : await db.insert(schema.chatMessages).values(messageValues).returning();
+    const finalMessage = inserted[0] ?? (data.clientMessageId
+      ? (await db.select().from(schema.chatMessages).where(and(
+          eq(schema.chatMessages.senderId, senderId),
+          eq(schema.chatMessages.clientMessageId, data.clientMessageId),
+        )).limit(1))[0]
+      : undefined);
+    if (!finalMessage) throw new Error('The message could not be confirmed after insertion.');
 
     const senderRows = await db.select({
       id: schema.users.id,
@@ -2274,7 +2293,7 @@ export class CommunityService {
       role: schema.users.role,
     }).from(schema.users).where(eq(schema.users.id, senderId)).limit(1);
 
-    return { success: true, message: inserted[0], sender: senderRows[0] || null };
+    return { success: true, message: finalMessage, sender: senderRows[0] || null, deduplicated: inserted.length === 0 };
   }
 
     async listChatMessages(

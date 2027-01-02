@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getDurableKeys, getDurableValue, removeDurableValue, setDurableValue } from './durableStorage';
 import * as FileSystem from 'expo-file-system';
 
 const STORAGE_PREFIX = '@dailylove_dabible_audio:';
@@ -47,9 +47,9 @@ export async function lookupMobileDaBibleAudio(bookNumber: number, chapter: numb
   const sizeBytes = "size" in info && typeof info.size === "number" ? info.size : undefined;
   const isDownloaded = info.exists && !info.isDirectory && (sizeBytes ?? 0) > 1024;
   if (isDownloaded) {
-    await AsyncStorage.setItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify({ bookNumber, chapter, bookName, uri, sizeBytes, downloadedAt: Date.now() }));
+    await setDurableValue(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify({ bookNumber, chapter, bookName, uri, sizeBytes, downloadedAt: Date.now() }));
   } else {
-    await AsyncStorage.removeItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`);
+    await removeDurableValue(`${STORAGE_PREFIX}${bookNumber}:${chapter}`);
   }
   return { bookNumber, chapter, bookName, remoteUrl, localUri: isDownloaded ? uri : undefined, isDownloaded, sizeBytes };
 }
@@ -82,20 +82,21 @@ export async function downloadMobileDaBibleAudio(
     throw new Error('The downloaded file is empty or incomplete.');
   }
   const metadata = { bookNumber, chapter, bookName, uri: result.uri, sizeBytes, downloadedAt: Date.now(), source: remoteUrl };
-  await AsyncStorage.setItem(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify(metadata));
+  await setDurableValue(`${STORAGE_PREFIX}${bookNumber}:${chapter}`, JSON.stringify(metadata));
+  await pruneMobileDaBibleAudio(100);
   return { bookNumber, chapter, bookName, remoteUrl, localUri: result.uri, isDownloaded: true, sizeBytes };
 }
 
 export async function deleteMobileDaBibleAudio(bookNumber: number, chapter: number): Promise<void> {
   const key = `${STORAGE_PREFIX}${bookNumber}:${chapter}`;
-  const raw = await AsyncStorage.getItem(key);
+  const raw = await getDurableValue(key);
   const fallbackUri = localFileUri(bookNumber, chapter);
   if (raw) {
     try {
       const metadata = JSON.parse(raw) as { uri?: string };
       if (metadata.uri) await FileSystem.deleteAsync(metadata.uri, { idempotent: true });
     } finally {
-      await AsyncStorage.removeItem(key);
+      await removeDurableValue(key);
     }
   } else {
     await FileSystem.deleteAsync(fallbackUri, { idempotent: true });
@@ -103,9 +104,8 @@ export async function deleteMobileDaBibleAudio(bookNumber: number, chapter: numb
 }
 
 export async function listMobileDaBibleAudio(): Promise<Array<{ bookNumber: number; chapter: number; bookName: string; uri: string; sizeBytes: number; downloadedAt: number }>> {
-  const keys = await AsyncStorage.getAllKeys();
-  const audioKeys = keys.filter((key) => key.startsWith(STORAGE_PREFIX));
-  const entries = await AsyncStorage.multiGet(audioKeys);
+  const audioKeys = await getDurableKeys(STORAGE_PREFIX);
+  const entries = await Promise.all(audioKeys.map(async (key) => [key, await getDurableValue(key)] as const));
   const output = [];
   for (const [, raw] of entries) {
     if (!raw) continue;
@@ -117,4 +117,33 @@ export async function listMobileDaBibleAudio(): Promise<Array<{ bookNumber: numb
     } catch { /* Ignore invalid or externally deleted files. */ }
   }
   return output;
+}
+
+
+/** Remove older audio files from this device only; server audio is untouched. */
+export async function pruneMobileDaBibleAudio(keep = 100): Promise<{ removed: number; bytesFreed: number }> {
+  const keys = await getDurableKeys(STORAGE_PREFIX);
+  const entries: Array<{ key: string; uri: string; downloadedAt: number; sizeBytes: number }> = [];
+  for (const key of keys) {
+    const raw = await getDurableValue(key);
+    if (!raw) continue;
+    try {
+      const value = JSON.parse(raw) as { uri?: string; downloadedAt?: number; sizeBytes?: number };
+      if (value.uri) entries.push({
+        key, uri: value.uri, downloadedAt: value.downloadedAt ?? 0, sizeBytes: value.sizeBytes ?? 0,
+      });
+    } catch {
+      // Leave a file alone when its metadata cannot be safely interpreted.
+    }
+  }
+  entries.sort((a, b) => b.downloadedAt - a.downloadedAt);
+  let removed = 0;
+  let bytesFreed = 0;
+  for (const entry of entries.slice(Math.max(0, keep))) {
+    await FileSystem.deleteAsync(entry.uri, { idempotent: true }).catch(() => undefined);
+    await removeDurableValue(entry.key);
+    removed++;
+    bytesFreed += entry.sizeBytes;
+  }
+  return { removed, bytesFreed };
 }

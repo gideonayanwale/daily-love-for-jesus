@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import * as FileSystem from 'expo-file-system';
 import { getMobileAuthToken } from './supabase';
+import { recordMobileActivity } from './activitySync';
 import { decryptMessage as decryptLegacyMessage, isEncryptedMessage } from './e2ee';
 
 const CHAT_API = (process.env.EXPO_PUBLIC_CHAT_API_URL || process.env.EXPO_PUBLIC_APP_URL || 'https://daily-love-for-jesus-beryl.vercel.app').replace(/\/$/, '');
@@ -21,8 +22,8 @@ function encode(bytes: Uint8Array): string {
   return btoa(raw);
 }
 function decode(value: string): Uint8Array { const raw = atob(value); return Uint8Array.from(raw, c => c.charCodeAt(0)); }
-async function api<T>(path: string, body?: unknown): Promise<T> {
-  const token = await getMobileAuthToken();
+async function api<T>(path: string, body?: unknown, accessToken?: string): Promise<T> {
+  const token = accessToken ?? await getMobileAuthToken();
   const response = await fetch(`${CHAT_API}${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -257,8 +258,29 @@ export async function downloadSecureChatMedia(mediaId: string, channelId: string
   return { uri, fileName: meta.fileName, mimeType: meta.mimeType };
 }
 
-export async function postSecureChatMessage(channelId: string | number, encryptedContent: string, mediaUrl?: string) {
-  return api<{ success: boolean; message: unknown }>('/api/chat/messages', { channelType: 'group', groupId: Number(channelId), content: encryptedContent, mediaUrl, isEncrypted: true });
+export async function postSecureChatMessage(
+  channelId: string | number,
+  encryptedContent: string,
+  mediaUrl?: string,
+  clientMessageId?: string,
+  accessToken?: string,
+) {
+  const result = await api<{ success: boolean; message: unknown }>('/api/chat/messages', {
+    channelType: 'group',
+    groupId: Number(channelId),
+    content: encryptedContent,
+    mediaUrl,
+    isEncrypted: true,
+    clientMessageId,
+  }, accessToken);
+  if (!accessToken) {
+    void recordMobileActivity('chat.message_sent', {
+      channelType: 'group',
+      groupId: Number(channelId),
+      encrypted: true,
+    }).catch(() => undefined);
+  }
+  return result;
 }
 
 export async function listSecureChatDevices() {

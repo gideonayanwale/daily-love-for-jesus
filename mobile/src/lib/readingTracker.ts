@@ -1,4 +1,6 @@
 import { AppState } from "react-native";
+import NetInfo from "@react-native-community/netinfo";
+import { getDurableValue, setDurableValue } from './durableStorage';
 /**
  * Offline-first Reading Activity Tracker for React Native / Expo
  *
@@ -9,7 +11,9 @@ import { AppState } from "react-native";
  * - Race-condition safe: new logs added during a sync flight are never lost
  */
 
-import { getMobileAuthToken } from './supabase';
+import { getMobileSessionContext } from './supabase';
+import { recordMobileActivity } from './activitySync';
+import { getApiBaseUrl } from './api-client';
 
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
@@ -27,61 +31,22 @@ export interface ReadingLogPayload {
   clientLogId: string;     // Unique UUID for idempotency
   sessionId: string;       // Shared by activity segments from one reading visit
   groupId?: number;
+  /** Local-only account owner; stripped before upload. */
+  ownerUserId?: string | null;
 }
 
 const STORAGE_KEY = "@daily_love_offline_reading_queue_v1";
 
-// Safe cross-platform storage adapter
+// SQLite-backed adapter. Existing AsyncStorage values are imported once by durableStorage.
 class StorageAdapter {
-  private memoryCache: Map<string, string> = new Map();
-
-  private getAsyncStorage() {
-    try {
-      const mod = require("@react-native-async-storage/async-storage");
-      // Support both CommonJS default and ESM module formats
-      return mod?.default ?? mod;
-    } catch {
-      return null;
-    }
+  getItem(key: string): Promise<string | null> {
+    return getDurableValue(key);
   }
 
-  async getItem(key: string): Promise<string | null> {
-    const AsyncStorage = this.getAsyncStorage();
-    if (AsyncStorage) {
-      try {
-        return await AsyncStorage.getItem(key);
-      } catch {}
-    }
-
-    try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        return window.localStorage.getItem(key);
-      }
-    } catch {}
-
-    return this.memoryCache.get(key) ?? null;
-  }
-
-  async setItem(key: string, value: string): Promise<void> {
-    const AsyncStorage = this.getAsyncStorage();
-    if (AsyncStorage) {
-      try {
-        await AsyncStorage.setItem(key, value);
-        return;
-      } catch {}
-    }
-
-    try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        window.localStorage.setItem(key, value);
-        return;
-      }
-    } catch {}
-
-    this.memoryCache.set(key, value);
+  setItem(key: string, value: string): Promise<void> {
+    return setDurableValue(key, value);
   }
 }
-
 const storage = new StorageAdapter();
 
 function generateSessionUuid(): string {
@@ -100,6 +65,7 @@ export class ReadingTrackerService {
   private static queueMutation: Promise<void> = Promise.resolve();
   private static autoSyncTimer: ReturnType<typeof setInterval> | null = null;
   private static appStateSubscription: { remove: () => void } | null = null;
+  private static networkSubscription: (() => void) | null = null;
 
   /** Serialize queue read-modify-write operations so concurrent events cannot overwrite each other. */
   private static async withQueueLock<T>(operation: () => Promise<T>): Promise<T> {
@@ -123,6 +89,9 @@ export class ReadingTrackerService {
     this.appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') syncWhenActive();
     });
+    this.networkSubscription = NetInfo.addEventListener((state) => {
+      if (state.isConnected && state.isInternetReachable !== false) syncWhenActive();
+    });
     this.autoSyncTimer = setInterval(syncWhenActive, 30_000);
     syncWhenActive();
   }
@@ -132,6 +101,8 @@ export class ReadingTrackerService {
     this.autoSyncTimer = null;
     this.appStateSubscription?.remove();
     this.appStateSubscription = null;
+    this.networkSubscription?.();
+    this.networkSubscription = null;
   }
 
   /**
@@ -167,10 +138,13 @@ export class ReadingTrackerService {
   }): Promise<ReadingLogPayload> {
     const payload = await this.withQueueLock(async () => {
       const queue = await this.getQueue();
+      const session = await getMobileSessionContext();
+      const ownerUserId = session?.userId ?? null;
 
-      // Suppress duplicate completion callbacks, but allow genuine rereading sessions.
+      // Deduplicate only within the account whose local activity queue owns the event.
       const recentDuplicate = queue.find((item) =>
-        item.contentId === params.contentId
+        item.ownerUserId === ownerUserId
+        && item.contentId === params.contentId
         && Date.now() - new Date(item.completedAt).getTime() < 30_000
       );
       if (recentDuplicate) return recentDuplicate;
@@ -191,6 +165,7 @@ export class ReadingTrackerService {
         clientLogId: generateClientUuid(),
         sessionId: generateSessionUuid(),
         groupId: params.groupId,
+        ownerUserId,
       };
 
       queue.push(next);
@@ -199,7 +174,14 @@ export class ReadingTrackerService {
       return next;
     });
 
-    // Trigger immediate background sync if network is active.
+    if (payload.ownerUserId) {
+      void recordMobileActivity('reading.activity_recorded', {
+        contentId: params.contentId,
+        contentType: payload.contentType,
+        bookNumber: payload.bookNumber ?? null,
+        chapter: payload.chapter ?? null,
+      }).catch(() => undefined);
+    }
     void this.syncQueue();
     return payload;
   }
@@ -215,44 +197,68 @@ export class ReadingTrackerService {
     remaining: number;
   }> {
     if (this.isSyncing) {
-      return { synced: 0, remaining: (await this.getQueue()).length };
+      const activeSession = await getMobileSessionContext();
+      const activeQueue = await this.getQueue();
+      return {
+        synced: 0,
+        remaining: activeSession
+          ? activeQueue.filter((item) => item.ownerUserId === activeSession.userId).length
+          : activeQueue.length,
+      };
     }
 
-    // Acquire the sync guard before the first await so two callers cannot
-    // snapshot and submit the same queue concurrently.
+    // Claim the sync guard before any await so overlapping reconnect/timer events cannot replay twice.
     this.isSyncing = true;
-    const queue = await this.withQueueLock(() => this.getQueue());
-    if (queue.length === 0) {
-      this.isSyncing = false;
-      return { synced: 0, remaining: 0 };
-    }
-
-    const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+    let session: Awaited<ReturnType<typeof getMobileSessionContext>> = null;
     const processedIds = new Set<string>();
     let processedCount = 0;
 
-    try {
-      // Token lookup belongs inside the guarded section so a session-store
-      // failure cannot leave the global sync lock permanently enabled.
-      const token = options?.authToken ?? (await getMobileAuthToken()) ?? (await storage.getItem("@daily_love_mobile_token")) ?? null;
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      };
-      if (token) headers["Authorization"] = `Bearer ${token}`;
+    const persistAcknowledged = async (): Promise<number> => {
+      if (!session) return (await this.getQueue()).length;
+      return this.withQueueLock(async () => {
+        const currentQueue = await this.getQueue();
+        const remainingQueue = currentQueue.filter((item) =>
+          !(item.ownerUserId === session!.userId && processedIds.has(item.clientLogId))
+        );
+        await storage.setItem(STORAGE_KEY, JSON.stringify(remainingQueue));
+        return remainingQueue.filter((item) => item.ownerUserId === session!.userId).length;
+      });
+    };
 
-      // Both API runtimes enforce a bounded 100-record batch.
-      for (let offset = 0; offset < queue.length; offset += 100) {
-        const batch = queue.slice(offset, offset + 100);
+    try {
+      session = await getMobileSessionContext();
+      const queue = await this.withQueueLock(() => this.getQueue());
+      if (!session) return { synced: 0, remaining: queue.length };
+
+      // Anonymous legacy events and other users' records stay on-device and are never sent cross-account.
+      const ownedQueue = queue.filter((item) => item.ownerUserId === session!.userId);
+      if (ownedQueue.length === 0) return { synced: 0, remaining: 0 };
+
+      const network = await NetInfo.fetch();
+      if (!network.isConnected || network.isInternetReachable === false) {
+        return { synced: 0, remaining: ownedQueue.length };
+      }
+
+      const token = options?.authToken ?? session.accessToken;
+      if (!token) throw new Error('A signed-in access token is required to sync reading activity.');
+      const apiUrl = (options?.apiUrl ?? getApiBaseUrl()).replace(/\/$/, '');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      };
+
+      // The server accepts bounded batches; retain a batch unless every item is acknowledged.
+      for (let offset = 0; offset < ownedQueue.length; offset += 100) {
+        const batch = ownedQueue.slice(offset, offset + 100);
+        const serverBatch = batch.map(({ ownerUserId: _ownerUserId, ...log }) => log);
         const response = await fetch(`${apiUrl}/api/tracking/sync`, {
-          method: "POST",
+          method: 'POST',
           headers,
-          body: JSON.stringify({ logs: batch }),
+          body: JSON.stringify({ logs: serverBatch }),
         });
         if (!response.ok) throw new Error(`Sync HTTP ${response.status} after ${processedCount} records`);
         const result = await response.json() as { acceptedCount?: number; syncedCount?: number };
-        // acceptedCount includes idempotent retries already stored by the server.
-        // Never discard a local batch unless the API confirms every item was accepted.
         if (!Number.isInteger(result?.acceptedCount) || result.acceptedCount !== batch.length) {
           throw new Error(`Sync acknowledgement mismatch: expected ${batch.length}, received ${String(result?.acceptedCount)}`);
         }
@@ -260,24 +266,13 @@ export class ReadingTrackerService {
         processedCount += batch.length;
       }
 
-      const remaining = await this.withQueueLock(async () => {
-        const currentQueue = await this.getQueue();
-        const next = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
-        await storage.setItem(STORAGE_KEY, JSON.stringify(next));
-        return next;
-      });
+      const remaining = await persistAcknowledged();
       console.log(`[ReadingTracker] Sync succeeded! Processed ${processedCount} records.`);
-      return { synced: processedCount, remaining: remaining.length };
-    } catch (err) {
-      // Preserve unsent batches for retry, but remove batches already accepted.
-      const remaining = await this.withQueueLock(async () => {
-        const currentQueue = await this.getQueue();
-        const next = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
-        await storage.setItem(STORAGE_KEY, JSON.stringify(next));
-        return next;
-      });
-      console.warn("[ReadingTracker] Partial/offline sync; remaining records will retry:", err);
-      return { synced: processedCount, remaining: remaining.length };
+      return { synced: processedCount, remaining };
+    } catch (error) {
+      const remaining = await persistAcknowledged();
+      console.warn('[ReadingTracker] Partial/offline sync; remaining records will retry:', error);
+      return { synced: processedCount, remaining };
     } finally {
       this.isSyncing = false;
     }
