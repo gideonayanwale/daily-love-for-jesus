@@ -530,10 +530,14 @@ communityRestRouter.get("/admin/users", async (c) => {
         )),
     ]);
 
-    const storedSuperAdmin = accountProfiles.find((profile) => profile.role === "superadmin");
-    const currentSuperAdminId = storedSuperAdmin && await isCurrentSuperAdmin(storedSuperAdmin.id)
-      ? storedSuperAdmin.id
-      : null;
+    const superAdminCandidates = accountProfiles.filter((profile) => profile.role === "superadmin");
+    const authorityChecks = await Promise.all(
+      superAdminCandidates.map(async (profile) => ({
+        userId: profile.id,
+        isCurrent: await isCurrentSuperAdmin(profile.id),
+      })),
+    );
+    const currentSuperAdminId = authorityChecks.find((candidate) => candidate.isCurrent)?.userId ?? null;
     const directory = accountProfiles.map((profile) => ({
       ...profile,
       role: profile.role === "superadmin"
