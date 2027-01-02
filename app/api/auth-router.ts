@@ -3,7 +3,8 @@ import * as cookie from "cookie";
 import { eq } from "drizzle-orm";
 import { createRouter, authedQuery, superAdminQuery } from "./middleware";
 import { upsertUser } from "./queries/users";
-import { getNeonDb, getSupabaseDb } from "./queries/connection";
+import { getNeonDb } from "./queries/connection";
+import { getSupabaseServiceRoleClient } from "./lib/supabase";
 import * as schema from "@db/schema";
 import { TRPCError } from "@trpc/server";
 
@@ -44,41 +45,37 @@ export const authRouter = createRouter({
       if (input.userId === ctx.user.id || input.userId === process.env.ADMIN_USER_ID) {
         throw new TRPCError({ code: "FORBIDDEN", message: "The Super Admin account cannot be changed through this operation." });
       }
-      const db = await getSupabaseDb();
-      if (!db) {
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account database is unavailable." });
+      const accountRest = getSupabaseServiceRoleClient();
+      const { data: existing, error: lookupError } = await accountRest.from("users")
+        .select("id,role")
+        .eq("id", input.userId)
+        .maybeSingle();
+      if (lookupError) {
+        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "The target account role could not be verified." });
       }
-      const secondaryDb = await getNeonDb();
-      const existing = await db
-        .select({ role: schema.users.role })
-        .from(schema.users)
-        .where(eq(schema.users.id, input.userId))
-        .limit(1);
-      if (!existing.length) {
+      if (!existing) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Target user not found." });
       }
-      if (!["user", "elevated_admin"].includes(existing[0].role)) {
+      if (!["user", "elevated_admin"].includes(existing.role)) {
         throw new TRPCError({ code: "FORBIDDEN", message: "This account's platform role cannot be changed through this operation." });
       }
-      const updated = await db
-        .update(schema.users)
-        .set({ role: "elevated_admin", updatedAt: new Date() })
-        .where(eq(schema.users.id, input.userId))
-        .returning({ id: schema.users.id, role: schema.users.role });
-      await db.insert(schema.auditLogs).values({
-        actorId: ctx.user.id,
-        action: "promote_elevated_admin",
-        resourceType: "user",
-        resourceId: input.userId,
-        metadata: { previousRole: existing[0].role, targetRole: "elevated_admin" },
-        occurredAt: new Date(),
+      const { data: updated, error: updateError } = await accountRest.rpc("set_platform_user_role", {
+        p_requester_id: ctx.user.id,
+        p_target_user_id: input.userId,
+        p_target_role: "elevated_admin",
       });
-      if (secondaryDb && secondaryDb !== db) {
-        await secondaryDb
-          .update(schema.users)
+      if (updateError) {
+        throw new TRPCError({
+          code: updateError.code === "42501" ? "FORBIDDEN" : "SERVICE_UNAVAILABLE",
+          message: updateError.message,
+        });
+      }
+      const secondaryDb = await getNeonDb();
+      if (secondaryDb) {
+        await secondaryDb.update(schema.users)
           .set({ role: "elevated_admin", updatedAt: new Date() })
           .where(eq(schema.users.id, input.userId));
       }
-      return { success: true, user: updated[0] };
+      return { success: true, user: updated };
     }),
 });
