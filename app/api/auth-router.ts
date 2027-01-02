@@ -2,7 +2,6 @@ import { z } from "zod";
 import * as cookie from "cookie";
 import { eq } from "drizzle-orm";
 import { createRouter, authedQuery, superAdminQuery } from "./middleware";
-import { upsertUser } from "./queries/users";
 import { getNeonDb, getSupabaseDb } from "./queries/connection";
 import * as schema from "@db/schema";
 import { TRPCError } from "@trpc/server";
@@ -18,14 +17,25 @@ export const authRouter = createRouter({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const updated = await upsertUser({
-        id: ctx.user.id,
-        email: ctx.user.email,
-        name: input.name ?? ctx.user.name,
-        avatar: input.avatar ?? ctx.user.avatar,
-        role: ctx.user.role,
-      });
-      return updated ?? ctx.user;
+      if (input.name === undefined && input.avatar === undefined) return ctx.user;
+      const changes = {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.avatar !== undefined ? { avatar: input.avatar } : {}),
+        updatedAt: new Date(),
+      };
+      const accountDb = await getSupabaseDb();
+      if (!accountDb) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account database is unavailable." });
+      }
+      const rows = await accountDb.update(schema.users).set(changes)
+        .where(eq(schema.users.id, ctx.user.id)).returning();
+      const updated = rows[0];
+      if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Account profile not found." });
+      const mirrorDb = await getNeonDb();
+      if (mirrorDb && mirrorDb !== accountDb) {
+        await mirrorDb.update(schema.users).set(changes).where(eq(schema.users.id, ctx.user.id));
+      }
+      return updated;
     }),
 
   logout: authedQuery.mutation(async ({ ctx }) => {

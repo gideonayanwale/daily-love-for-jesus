@@ -12,8 +12,12 @@ const { getNeonDbMock, getSupabaseDbMock, eqMock, supabaseDb, neonDb } = vi.hois
   };
 });
 
-vi.mock("drizzle-orm", () => ({ eq: eqMock }));
-vi.mock("@db/schema", () => ({ users: { id: "users.id" } }));
+vi.mock("drizzle-orm", () => ({
+  eq: eqMock,
+  isDistinctFrom: vi.fn((column: unknown, value: unknown) => ({ column, value, op: "distinct" })),
+  or: vi.fn((...conditions: unknown[]) => ({ conditions, op: "or" })),
+}));
+vi.mock("@db/schema", () => ({ users: { id: "users.id", email: "users.email", lastSignInAt: "users.last_sign_in_at" } }));
 vi.mock("./connection", () => ({
   getNeonDb: getNeonDbMock,
   getSupabaseDb: getSupabaseDbMock,
@@ -131,26 +135,32 @@ describe("upsertUser dual-database consistency", () => {
     expect(mocks.supabaseConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.not.objectContaining({ role: expect.anything() }),
+      setWhere: expect.anything(),
     });
     expect(mocks.neonConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.not.objectContaining({ role: expect.anything() }),
+      setWhere: expect.anything(),
     });
     expect(mocks.supabaseConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.not.objectContaining({ name: expect.anything(), avatar: expect.anything() }),
+      setWhere: expect.anything(),
     });
     expect(mocks.neonConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.not.objectContaining({ name: expect.anything(), avatar: expect.anything() }),
+      setWhere: expect.anything(),
     });
     expect(mocks.supabaseConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.not.objectContaining({ lastSignInAt: expect.anything() }),
+      setWhere: expect.anything(),
     });
     expect(mocks.neonConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.not.objectContaining({ lastSignInAt: expect.anything() }),
+      setWhere: expect.anything(),
     });
   });
 
@@ -163,10 +173,12 @@ describe("upsertUser dual-database consistency", () => {
     expect(mocks.supabaseConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.objectContaining({ lastSignInAt }),
+      setWhere: expect.anything(),
     });
     expect(mocks.neonConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.objectContaining({ lastSignInAt }),
+      setWhere: expect.anything(),
     });
   });
 

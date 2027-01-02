@@ -92,6 +92,13 @@
       "when": 1798908000000,
       "tag": "0014_hymn_number_index_dedupe",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798908600000,
+      "tag": "0015_devotional_seed_key",
+      "breakpoints": true
     }
   ]
 }
