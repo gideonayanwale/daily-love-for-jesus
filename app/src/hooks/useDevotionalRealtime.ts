@@ -22,6 +22,10 @@ export default function useDevotionalRealtime(): void {
           .on("broadcast", { event: "devotional_changed" }, () => {
             void utils.devotional.adminList.invalidate();
           })
+          .on("broadcast", { event: "telegram_message_received" }, () => {
+            void utils.telegram.messages.invalidate();
+            void utils.devotional.adminList.invalidate();
+          })
           .subscribe();
       } else if (!session && adminChannel) {
         void supabase.removeChannel(adminChannel);
