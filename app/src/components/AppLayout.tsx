@@ -49,10 +49,15 @@ export default function AppLayout() {
     enabled: isAuthenticated,
     staleTime: 60_000,
   });
+  const { data: groupCreationCommunities } = trpc.community.listForGroupCreation.useQuery(undefined, {
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+  });
   const canManageTeachers = (myCommunities ?? []).some(
     (community) => community.role === 'COMMUNITY_OWNER' || community.role === 'COMMUNITY_ADMIN',
   );
-  const canCreatePlatformGroups = isSuperAdmin || ['admin', 'elevated_admin'].includes(user?.role ?? '');
+  // The server-derived list includes platform admins and community owners/admins.
+  const canCreateGroups = (groupCreationCommunities?.length ?? 0) > 0;
   const visibleNavItems = navItems.filter((item) => {
     if (['/community', '/settings', '/study-space', '/notifications', '/gathering', '/reading-journey'].includes(item.path)) return isAuthenticated;
     return true;
@@ -63,7 +68,7 @@ export default function AppLayout() {
   const mobileMoreItems = [
     ...(user ? [{ path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
     ...visibleNavItems.filter((item) => !primaryMobilePaths.includes(item.path)),
-    ...(canCreatePlatformGroups ? [{ path: '/admin/groups', label: 'Group management', icon: Users }] : []),
+    ...(canCreateGroups ? [{ path: '/admin/groups', label: 'Group management', icon: Users }] : []),
     ...(canManageTeachers ? [{ path: '/admin/teachers', label: 'Sunday School', icon: GraduationCap }] : []),
     ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
       ? [{ path: '/admin', label: 'Administration', icon: ShieldCheck }]
@@ -205,7 +210,7 @@ export default function AppLayout() {
                 <span className="hidden 2xl:inline">Sunday School</span>
               </button>
             )}
-            {canCreatePlatformGroups && (
+            {canCreateGroups && (
               <button
                 onClick={() => navigate('/admin/groups')}
                 aria-label="Group management"
