@@ -77,7 +77,7 @@ export const communityRouter = createRouter({
             eq(communityMembers.status, "active"),
             inArray(communityMembers.role, ["COMMUNITY_OWNER", "COMMUNITY_ADMIN"]),
           ));
-        const available: string[] = Array.from(new Set<string>(memberships.map((item: any) => String(item.communityId))));
+        const available: string[] = Array.from(new Set<string>(memberships.map((item) => String(item.communityId))));
         if (available.length === 1) communityId = available[0];
         else if (available.length > 1) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Select the community where this group should be created." });
