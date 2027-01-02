@@ -901,7 +901,7 @@ export function buildAppRouter(
       let recentAuditEventsError: string | null = null;
       try {
         if (!contentDb) throw new Error('Content database is not configured.');
-        recentAuditEvents = await contentDb.select({
+        const contentAuditEvents = await contentDb.select({
           id: schema.auditLogs.id,
           actorId: schema.auditLogs.actorId,
           action: schema.auditLogs.action,
@@ -912,6 +912,42 @@ export function buildAppRouter(
           .where(ne(schema.auditLogs.action, 'anonymous_visit'))
           .orderBy(desc(schema.auditLogs.occurredAt))
           .limit(12);
+
+        // Platform role changes live in Supabase's dedicated audit table;
+        // merge them with content/community audit events for one timeline.
+        let platformAuditEvents: typeof recentAuditEvents = [];
+        try {
+          const { data, error } = await databaseService.getAccountRestClient()
+            .from('platform_admin_audit')
+            .select('id,actor_user_id,target_user_id,action,previous_role,new_role,created_at')
+            .order('created_at', { ascending: false })
+            .limit(12);
+          if (error) throw error;
+          platformAuditEvents = (data ?? []).map((event: {
+            id: number | string;
+            actor_user_id: string;
+            target_user_id: string;
+            action: string;
+            previous_role: string | null;
+            new_role: string | null;
+            created_at: string;
+          }) => ({
+            // Negative IDs avoid collisions with the content audit sequence.
+            id: -Math.abs(Number(event.id)),
+            actorId: event.actor_user_id,
+            action: event.action,
+            resourceType: event.previous_role || event.new_role
+              ? `platform_user (${event.previous_role ?? 'unknown'} → ${event.new_role ?? 'unknown'})`
+              : 'platform_authority',
+            resourceId: event.target_user_id,
+            occurredAt: new Date(event.created_at),
+          }));
+        } catch (platformAuditError) {
+          console.warn('[super-admin-overview] platform role audit events unavailable:', platformAuditError);
+        }
+        recentAuditEvents = [...contentAuditEvents, ...platformAuditEvents]
+          .sort((left, right) => right.occurredAt.getTime() - left.occurredAt.getTime())
+          .slice(0, 12);
       } catch (error) {
         recentAuditEventsError = 'Administrative events are temporarily unavailable. Verify the audit_logs table and database permissions.';
         console.error('[super-admin-overview] audit events failed:', error);
