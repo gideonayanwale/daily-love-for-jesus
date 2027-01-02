@@ -3,6 +3,7 @@
 // ==============================================================================
 
 import { env } from "./env";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export interface SupabaseAuthUser {
   id: string;
@@ -64,3 +65,20 @@ export class ServerSupabaseClient {
 }
 
 export const supabaseAdmin = new ServerSupabaseClient();
+
+let serviceRoleClient: SupabaseClient | null = null;
+
+/**
+ * Service-role REST client for server-side fallbacks when direct PostgreSQL
+ * connectivity is unavailable. Never import this from browser code.
+ */
+export function getSupabaseServiceRoleClient(): SupabaseClient {
+  if (serviceRoleClient) return serviceRoleClient;
+  if (!env.supabaseUrl || !env.supabaseServiceRoleKey) {
+    throw new Error("Supabase service-role REST access is not configured.");
+  }
+  serviceRoleClient = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  return serviceRoleClient;
+}
