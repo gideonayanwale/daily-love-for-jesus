@@ -25,3 +25,18 @@ export function canAccessAdminRoute({
 export function canSeeAdminNavigation(isSuperAdmin: boolean, role?: string | null): boolean {
   return isSuperAdmin || (!!role && ADMIN_ROLES.includes(role));
 }
+
+/** Group creation is granted from the server-filtered community list, not profile labels. */
+export function canAccessGroupManagement({
+  isAuthenticated,
+  hasProfile,
+  hasError,
+  hasGroupCreationAccess,
+}: {
+  isAuthenticated: boolean;
+  hasProfile: boolean;
+  hasError: boolean;
+  hasGroupCreationAccess: boolean;
+}): boolean {
+  return isAuthenticated && hasProfile && !hasError && hasGroupCreationAccess;
+}

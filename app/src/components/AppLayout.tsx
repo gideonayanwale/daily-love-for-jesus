@@ -49,10 +49,15 @@ export default function AppLayout() {
     enabled: isAuthenticated,
     staleTime: 60_000,
   });
-  const canManageTeachers = (myCommunities ?? []).some(
+  const { data: groupCreationCommunities } = trpc.community.listForGroupCreation.useQuery(undefined, {
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+  });
+  const canManageTeachers = isSuperAdmin || user?.role === 'elevated_admin' || (myCommunities ?? []).some(
     (community) => community.role === 'COMMUNITY_OWNER' || community.role === 'COMMUNITY_ADMIN',
   );
-  const canCreatePlatformGroups = isSuperAdmin || ['admin', 'elevated_admin'].includes(user?.role ?? '');
+  // The server-derived list includes platform admins and community owners/admins.
+  const canCreateGroups = (groupCreationCommunities?.length ?? 0) > 0;
   const visibleNavItems = navItems.filter((item) => {
     if (['/community', '/settings', '/study-space', '/notifications', '/gathering', '/reading-journey'].includes(item.path)) return isAuthenticated;
     return true;
@@ -63,10 +68,13 @@ export default function AppLayout() {
   const mobileMoreItems = [
     ...(user ? [{ path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
     ...visibleNavItems.filter((item) => !primaryMobilePaths.includes(item.path)),
-    ...(canCreatePlatformGroups ? [{ path: '/admin/groups', label: 'Group management', icon: Users }] : []),
+    ...(canCreateGroups ? [{ path: '/admin/groups', label: 'Group management', icon: Users }] : []),
     ...(canManageTeachers ? [{ path: '/admin/teachers', label: 'Sunday School', icon: GraduationCap }] : []),
     ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
-      ? [{ path: '/admin', label: 'Administration', icon: ShieldCheck }]
+      ? [{ path: isSuperAdmin ? '/admin/overview' : '/admin/roles', label: 'Administration', icon: ShieldCheck }]
+      : []),
+    ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
+      ? [{ path: '/admin/devotionals', label: 'Devotional administration', icon: CalendarHeart }]
       : []),
     ...(!user ? [{ path: '/login', label: 'Sign in', icon: ShieldCheck }] : []),
   ];
@@ -205,7 +213,7 @@ export default function AppLayout() {
                 <span className="hidden 2xl:inline">Sunday School</span>
               </button>
             )}
-            {canCreatePlatformGroups && (
+            {canCreateGroups && (
               <button
                 onClick={() => navigate('/admin/groups')}
                 aria-label="Group management"
@@ -220,11 +228,26 @@ export default function AppLayout() {
                 <span className="hidden 2xl:inline">Groups</span>
               </button>
             )}
+            {canSeeAdminNavigation(isSuperAdmin, user?.role) && !isSuperAdmin && (
+              <button
+                onClick={() => navigate('/admin/devotionals')}
+                aria-label="Devotional administration"
+                title="Devotional administration"
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
+                  location.pathname === '/admin/devotionals'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                }`}
+              >
+                <CalendarHeart className="w-4 h-4" />
+                <span className="hidden 2xl:inline">Devotional Admin</span>
+              </button>
+            )}
             {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
               <button
-                onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/devotionals')}
-                aria-label={isSuperAdmin ? 'Admin' : 'Admin Tools'}
-                title={isSuperAdmin ? 'Admin' : 'Admin Tools'}
+                onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/roles')}
+                aria-label="Administration"
+                title="Administration"
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
                   location.pathname.startsWith('/admin')
                     ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'

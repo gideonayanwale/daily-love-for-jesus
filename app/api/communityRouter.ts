@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createRouter, authedQuery, elevatedAdminQuery } from "./middleware";
 import { getDb, getSupabaseDb } from "./queries/connection";
-import { ensureAdminRingMembership, getPlatformRole } from "./lib/admin-ring";
+import { ensureAllAdminRingMemberships, getPlatformRole } from "./lib/admin-ring";
 import { withReadingLogsDb } from "./lib/db";
 import {
   communities,
@@ -384,7 +384,9 @@ export const communityRouter = createRouter({
           occurredAt: new Date(),
         });
       });
-      await ensureAdminRingMembership(input.userId);
+      // Reconcile both the newly appointed owner and any previous owner whose
+      // privileges were removed in the transaction above.
+      await ensureAllAdminRingMemberships();
       return { success: true, communityId: input.communityId, userId: input.userId, role: "COMMUNITY_OWNER" as const };
     }),
 

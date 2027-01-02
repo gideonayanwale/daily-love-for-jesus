@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { canAccessAdminRoute, canSeeAdminNavigation } from "./adminRouteAccess";
+import {
+  canAccessAdminRoute,
+  canAccessGroupManagement,
+  canSeeAdminNavigation,
+} from "./adminRouteAccess";
 
 describe("admin route access", () => {
   it("allows only the server-computed Super Admin identity regardless of profile role", () => {
@@ -55,5 +59,26 @@ describe("admin route access", () => {
     expect(canSeeAdminNavigation(false, "elevated_admin")).toBe(true);
     expect(canSeeAdminNavigation(false, "admin")).toBe(false);
     expect(canSeeAdminNavigation(false, "user")).toBe(false);
+  });
+
+  it("allows community administrators only when the server returns a managed group-creation community", () => {
+    expect(canAccessGroupManagement({
+      isAuthenticated: true,
+      hasProfile: true,
+      hasError: false,
+      hasGroupCreationAccess: true,
+    })).toBe(true);
+    expect(canAccessGroupManagement({
+      isAuthenticated: true,
+      hasProfile: true,
+      hasError: false,
+      hasGroupCreationAccess: false,
+    })).toBe(false);
+    expect(canAccessGroupManagement({
+      isAuthenticated: true,
+      hasProfile: true,
+      hasError: true,
+      hasGroupCreationAccess: true,
+    })).toBe(false);
   });
 });

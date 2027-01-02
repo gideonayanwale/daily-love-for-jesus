@@ -2307,7 +2307,7 @@ export class CommunityService {
       return rows[0];
     });
 
-    await this.ensureAdminRingMembership(selectedOwnerId);
+    await this.ensureAllAdminRingMemberships();
     return {
       success: true,
       message: 'Community approved and owner assigned.',
