@@ -1,5 +1,7 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
-import type { User } from "@db/schema";
+import { platformAdminSettings, type User } from "@db/schema";
+import { eq } from "drizzle-orm";
+import { getSupabaseDb } from "./queries/connection";
 import { supabaseAdmin, type SupabaseAuthUser } from "./lib/supabase";
 import { isConfiguredSuperAdmin } from "./lib/super-admin-identity";
 import { findUserById, upsertUser } from "./queries/users";
@@ -74,12 +76,29 @@ export async function createContext(
   try {
     const identity = await authenticateSupabaseIdentity(opts.req.headers);
     ctx.user = identity?.user;
-    ctx.isSuperAdmin = Boolean(
-      suppliedCredential && identity && isConfiguredSuperAdmin({
-        id: identity.authUser.id,
-        email: identity.authUser.email,
-      }),
-    );
+    if (suppliedCredential && identity) {
+      const accountDb = await getSupabaseDb();
+      if (accountDb) {
+        const settings = await accountDb
+          .select({ superAdminUserId: platformAdminSettings.superAdminUserId })
+          .from(platformAdminSettings)
+          .where(eq(platformAdminSettings.id, "primary"))
+          .limit(1);
+        ctx.isSuperAdmin = settings.length > 0
+          ? settings[0].superAdminUserId === identity.authUser.id
+          : isConfiguredSuperAdmin({
+              id: identity.authUser.id,
+              email: identity.authUser.email,
+            });
+      } else {
+        ctx.isSuperAdmin = isConfiguredSuperAdmin({
+          id: identity.authUser.id,
+          email: identity.authUser.email,
+        });
+      }
+    } else {
+      ctx.isSuperAdmin = false;
+    }
     ctx.authError = suppliedCredential && !ctx.user;
     if (ctx.authError) ctx.isSuperAdmin = false;
   } catch {
