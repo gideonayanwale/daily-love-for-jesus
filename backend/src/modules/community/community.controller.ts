@@ -277,6 +277,7 @@ export class CommunityController {
       mediaUrl?: string;
       isAnnouncement?: boolean;
       isEncrypted?: boolean;
+      clientMessageId?: string;
     },
   ) {
     return this.communityService.sendChatMessage(userId, body);

@@ -45,6 +45,10 @@ function utcDatePlus(date: Date, days: number) {
   return value;
 }
 
+export function isRetryForSameReadingPlan(existingPlanId: string, requestedPlanId: string): boolean {
+  return existingPlanId === requestedPlanId;
+}
+
 export function streakMetrics(dates: string[]) {
   const set = new Set(dates);
   const sorted = [...set].sort();
@@ -123,9 +127,38 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
     }),
 
     start: protectedProcedure
-      .input(z.object({ planId: z.string().uuid(), startDate: z.date().optional() }))
+      .input(z.object({ planId: z.string().uuid(), clientMutationId: z.string().uuid().optional(), startDate: z.date().optional() }))
       .mutation(async ({ ctx, input }: any) => {
         const db = databaseService.getDb();
+        const clientMutationId = input.clientMutationId as string | undefined;
+        if (clientMutationId) {
+          const existing = await db.select({
+            id: schema.userReadingPlanEnrollments.id,
+            planId: schema.userReadingPlanEnrollments.planId,
+            startDate: schema.userReadingPlanEnrollments.startDate,
+          }).from(schema.userReadingPlanEnrollments).where(and(
+            eq(schema.userReadingPlanEnrollments.id, clientMutationId),
+            eq(schema.userReadingPlanEnrollments.userId, ctx.user.id),
+          )).limit(1);
+          if (existing.length) {
+            if (!isRetryForSameReadingPlan(existing[0].planId, input.planId)) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'This retry ID is already linked to a different reading plan.' });
+            }
+            const [existingPlan] = await db.select({
+              name: schema.personalReadingPlanCatalog.name,
+              durationDays: schema.personalReadingPlanCatalog.durationDays,
+            }).from(schema.personalReadingPlanCatalog)
+              .where(eq(schema.personalReadingPlanCatalog.id, existing[0].planId)).limit(1);
+            if (!existingPlan) throw new TRPCError({ code: 'NOT_FOUND', message: 'The original reading plan is no longer available.' });
+            return {
+              enrollmentId: existing[0].id,
+              planName: existingPlan.name,
+              startDate: existing[0].startDate,
+              durationDays: existingPlan.durationDays,
+              alreadyStarted: true,
+            };
+          }
+        }
         const [plan] = await db.select().from(schema.personalReadingPlanCatalog)
           .where(and(eq(schema.personalReadingPlanCatalog.id, input.planId), eq(schema.personalReadingPlanCatalog.isActive, true))).limit(1);
         if (!plan) throw new TRPCError({ code: 'NOT_FOUND', message: 'Reading plan not found.' });
@@ -163,10 +196,35 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
         const startDate = input.startDate ?? new Date();
         const normalizedStart = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()));
         return db.transaction(async (tx: any) => {
+          if (clientMutationId) {
+            // Serializes retries for the same user so a duplicate cannot mark the first enrollment as changed.
+            await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${ctx.user.id})::bigint)`);
+            const [existing] = await tx.select({
+              id: schema.userReadingPlanEnrollments.id,
+              planId: schema.userReadingPlanEnrollments.planId,
+              startDate: schema.userReadingPlanEnrollments.startDate,
+            }).from(schema.userReadingPlanEnrollments).where(and(
+              eq(schema.userReadingPlanEnrollments.id, clientMutationId),
+              eq(schema.userReadingPlanEnrollments.userId, ctx.user.id),
+            )).limit(1);
+            if (existing) {
+              if (!isRetryForSameReadingPlan(existing.planId, input.planId)) {
+                throw new TRPCError({ code: 'CONFLICT', message: 'This retry ID is already linked to a different reading plan.' });
+              }
+              return {
+                enrollmentId: existing.id,
+                planName: plan.name,
+                startDate: existing.startDate,
+                durationDays: plan.durationDays,
+                alreadyStarted: true,
+              };
+            }
+          }
           await tx.update(schema.userReadingPlanEnrollments)
             .set({ status: 'changed', endedAt: new Date() })
             .where(and(eq(schema.userReadingPlanEnrollments.userId, ctx.user.id), inArray(schema.userReadingPlanEnrollments.status, ['active', 'paused'])));
           const [enrollment] = await tx.insert(schema.userReadingPlanEnrollments).values({
+            ...(clientMutationId ? { id: clientMutationId } : {}),
             userId: ctx.user.id,
             planId: plan.id,
             startDate: normalizedStart,
@@ -195,7 +253,7 @@ export function buildReadingJourneyRouter(createRouter: any, protectedProcedure:
                 ));
             }
           }
-          return { enrollmentId: enrollment.id, planName: plan.name, startDate: normalizedStart, durationDays: plan.durationDays };
+          return { enrollmentId: enrollment.id, planName: plan.name, startDate: normalizedStart, durationDays: plan.durationDays, alreadyStarted: false };
         });
       }),
 

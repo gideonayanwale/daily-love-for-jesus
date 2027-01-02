@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDecipheriv, randomBytes } from 'node:crypto';
-import { assertIdentityProtectionConfigured, encryptIdentity, identityIndex } from './gathering.router';
+import { assertIdentityProtectionConfigured, encryptIdentity, identityIndex, isSameGatheringAuthor } from './gathering.router';
 
 test('anonymous identity is encrypted with authenticated AES-256-GCM ciphertext', () => {
   const key = randomBytes(32);
@@ -48,4 +48,13 @@ test('media-signature gate fails closed until a valid identity encryption key is
     if (previous === undefined) delete process.env.GATHERING_IDENTITY_ENCRYPTION_KEY;
     else process.env.GATHERING_IDENTITY_ENCRYPTION_KEY = previous;
   }
+});
+
+
+test('Gathering retry acknowledgements are bound to the existing anonymous author identity', () => {
+  assert.equal(isSameGatheringAuthor('Member-ABC123', 'Member-ABC123'), true);
+  assert.equal(isSameGatheringAuthor('Member-ABC123', 'Member-DEF456'), false);
+  assert.equal(isSameGatheringAuthor('Member-ABC123', null), false);
+  assert.equal(isSameGatheringAuthor(undefined, 'Member-ABC123'), false);
+  assert.equal(isSameGatheringAuthor('', ''), false);
 });
