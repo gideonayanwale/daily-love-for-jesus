@@ -39,6 +39,38 @@ WHERE c.slug = 'daily-love-for-jesus-platform'
   )
 ON CONFLICT DO NOTHING;
 
+-- Preserve the current, verified Super Admin identity in the database. The
+-- same migration runs on Supabase and Neon, keeping the mirrored setting aligned.
+INSERT INTO public.platform_admin_settings (id, super_admin_user_id, updated_by)
+SELECT 'primary', u.id, u.id
+FROM public.users u
+WHERE u.id = '52a2ed16-db2c-4257-afc7-820cd88e4404'
+  AND lower(coalesce(u.email, '')) = lower('ayanwalegideon@gmail.com')
+ON CONFLICT (id) DO NOTHING;
+
+-- All platform and community administrators begin with a real THE RING
+-- membership; regular users are never added by this seed.
+INSERT INTO public.group_members (group_id, user_id, role, status)
+SELECT DISTINCT ring.id, eligible.user_id, 'moderator', 'active'
+FROM public.groups ring
+CROSS JOIN (
+  SELECT u.id AS user_id
+  FROM public.users u
+  WHERE u.role IN ('admin', 'elevated_admin', 'superadmin')
+  UNION
+  SELECT cm.user_id
+  FROM public.community_members cm
+  WHERE cm.status = 'active'
+    AND cm.role IN ('COMMUNITY_OWNER', 'COMMUNITY_ADMIN')
+  UNION
+  SELECT s.super_admin_user_id
+  FROM public.platform_admin_settings s
+  WHERE s.id = 'primary'
+) eligible
+WHERE ring.slug = 'the-ring'
+ON CONFLICT (group_id, user_id) DO UPDATE
+SET role = 'moderator', status = 'active';
+
 SELECT setval(
   pg_get_serial_sequence('public.groups', 'id'),
   GREATEST(COALESCE((SELECT MAX(id) FROM public.groups), 1), 1),
