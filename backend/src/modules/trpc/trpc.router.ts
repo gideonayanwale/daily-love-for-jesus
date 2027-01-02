@@ -796,6 +796,14 @@ export function buildAppRouter(
     }),
 
     superAdminOverview: strictAdminProcedure.query(async () => {
+      // Reconcile the complete administrator roster when the Super Admin opens
+      // the platform dashboard, including newly appointed Elevated Admins.
+      try {
+        await communityService.ensureAllAdminRingMemberships();
+      } catch (error) {
+        console.warn('[super-admin-overview] THE RING reconciliation failed:', error);
+      }
+
       let databaseHealth: Awaited<ReturnType<typeof databaseService.checkHealth>> = {
         neon: { connected: false, error: 'health_check_failed' },
         supabase: { connected: false, error: 'health_check_failed' },
