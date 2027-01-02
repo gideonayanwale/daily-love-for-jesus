@@ -6,8 +6,7 @@ import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { appRouter } from "./router";
 import { createContext } from "./context";
 import { getDb } from "./queries/connection";
-import { telegramMessages, auditLogs } from "@db/schema";
-import { sql } from "drizzle-orm";
+import { auditLogs } from "@db/schema";
 import * as cookie from "cookie";
 import { communityRestRouter } from "./routes/community";
 import { chatRestRouter } from "./routes/chat";
@@ -15,7 +14,6 @@ import { syncRouter } from "./syncRouter";
 import { env } from "./lib/env";
 import { insertTelegramMessage } from "./queries/telegram";
 import { parseAndCreateDevotional } from "./lib/devotionalParser";
-import { sendNotificationToAllUsers } from "./lib/pushNotifications";
 import { AnonymousVisitRateLimiter } from "./lib/anonymous-analytics";
 
 const anonymousVisitRateLimiter = new AnonymousVisitRateLimiter();
@@ -179,54 +177,51 @@ app.post("/api/telegram/webhook", async (c) => {
     }
 
     const db = await getDb();
-
-    // Check for duplicate
-    const existing = await db
-      .select()
-      .from(telegramMessages)
-      .where(
-        sql`${telegramMessages.messageId} = ${message.message_id} AND ${telegramMessages.chatId} = ${message.chat.id}`
-      )
-      .limit(1);
-
-    if (existing.length > 0) {
-      return c.json({ status: "duplicate", id: existing[0].id });
-    }
-
-    // Store message
     const from = message.from ?? {};
-    const result = await db
-      .insert(telegramMessages)
-      .values({
-        messageId: message.message_id,
-        chatId: message.chat.id,
-        chatTitle: message.chat.title ?? null,
-        senderId: from.id ?? null,
-        senderName: from.first_name ?? null,
-        text: text,
-        processed: false,
-        receivedAt: new Date((message.date ?? Math.floor(Date.now() / 1000)) * 1000),
-      })
-      .$returningId();
+    const storedMessage = await insertTelegramMessage({
+      messageId: message.message_id,
+      chatId: message.chat.id,
+      chatTitle: message.chat.title ?? null,
+      senderId: from.id ?? null,
+      senderName: from.first_name ?? null,
+      text,
+      processed: false,
+      receivedAt: new Date((message.date ?? Math.floor(Date.now() / 1000)) * 1000),
+    });
 
-    // Try auto-create devotional
-    const devotionalId = await parseAndCreateDevotional(db, result[0].id, text);
-
-    if (devotionalId) {
-      try {
-        await sendNotificationToAllUsers({
-          title: "New devotional available",
-          body: "A new Daily Love for Jesus devotional has been published. Open the app to read it.",
-          category: "devotional",
-          data: { resourceType: "devotional", resourceId: String(devotionalId) },
-        });
-      } catch (notificationError) {
-        console.error("[telegram] Devotional inbox notification failed:", notificationError);
-      }
+    if (!storedMessage) {
+      return c.json({ error: "Telegram message could not be stored" }, 503);
+    }
+    if (storedMessage.processed) {
+      return c.json({ status: "duplicate", id: storedMessage.id, devotionalId: storedMessage.devotionalId });
     }
 
-    if (devotionalId && env.supabaseUrl && env.supabaseServiceRoleKey) {
+    // Create an unpublished draft immediately; approval remains an admin action.
+    const devotionalId = await parseAndCreateDevotional(db, storedMessage.id, text);
+
+    // Refresh the admin draft list even when parsing needs manual review.
+    // Public clients receive only a metadata invalidation signal for created drafts.
+    if (env.supabaseUrl && env.supabaseServiceRoleKey) {
       try {
+        const messages = [
+          {
+            topic: "admin:devotionals",
+            event: "telegram_message_received",
+            payload: { id: storedMessage.id, hasDraft: Boolean(devotionalId) },
+          },
+          ...(devotionalId ? [
+            {
+              topic: "devotionals",
+              event: "devotional_changed",
+              payload: { id: devotionalId, action: "import" },
+            },
+            {
+              topic: "admin:devotionals",
+              event: "devotional_changed",
+              payload: { id: devotionalId, action: "import" },
+            },
+          ] : []),
+        ];
         const broadcastResponse = await fetch(`${env.supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
           method: "POST",
           headers: {
@@ -234,20 +229,7 @@ app.post("/api/telegram/webhook", async (c) => {
             apikey: env.supabaseServiceRoleKey,
             Authorization: `Bearer ${env.supabaseServiceRoleKey}`,
           },
-          body: JSON.stringify({
-            messages: [
-              {
-                topic: "devotionals",
-                event: "devotional_changed",
-                payload: { id: devotionalId, action: "import" },
-              },
-              {
-                topic: "admin:devotionals",
-                event: "devotional_changed",
-                payload: { id: devotionalId, action: "import" },
-              },
-            ],
-          }),
+          body: JSON.stringify({ messages }),
         });
         if (!broadcastResponse.ok) {
           console.error("[telegram] Supabase Realtime rejected broadcast:", broadcastResponse.status, await broadcastResponse.text());
@@ -258,8 +240,8 @@ app.post("/api/telegram/webhook", async (c) => {
     }
 
     return c.json({
-      status: "processed",
-      messageId: result[0].id,
+      status: devotionalId ? "draft_created" : "stored_for_review",
+      messageId: storedMessage.id,
       devotionalId,
     });
   } catch (error) {
@@ -307,131 +289,3 @@ if (env.isProduction && !isServerless) {
     console.log(`Server running on http://localhost:${port}/`);
   });
 }
-
-// ─── Telegram Polling Fallback ────────────────────────────────────────────────
-// Only runs in non-serverless environments when webhook mode is not configured.
-let updateOffset = 0;
-
-async function pollTelegramMessages(): Promise<void> {
-  try {
-    const response = await fetch(
-      `https://api.telegram.org/bot${env.telegramBotToken}/getUpdates?offset=${updateOffset}&timeout=0`
-    );
-    type TelegramChatMessage = {
-      message_id: number;
-      chat: { id: number; username?: string; title?: string };
-      from?: { id: number; first_name?: string };
-      date: number;
-      text?: string;
-      caption?: string;
-    };
-    type TelegramUpdate = {
-      update_id: number;
-      message?: TelegramChatMessage;
-      channel_post?: TelegramChatMessage;
-    };
-    const data = await response.json() as { ok?: boolean; result?: TelegramUpdate[] };
-
-    if (!data.ok || !Array.isArray(data.result)) {
-      console.error("[scheduler] Telegram getUpdates returned non-ok response:", data);
-      return;
-    }
-
-    const db = await getDb();
-
-    for (const update of data.result) {
-      const message = update.message ?? update.channel_post;
-      if (!message) continue;
-
-      const configuredChannel = env.telegramChannelId.trim();
-      const incomingId = String(message.chat?.id ?? "");
-      const incomingUsername = message.chat?.username ? `@${message.chat.username}` : "";
-      if (
-        !configuredChannel ||
-        (configuredChannel !== incomingId &&
-          configuredChannel.toLowerCase() !== incomingUsername.toLowerCase())
-      ) continue;
-
-      const text = message.text ?? message.caption ?? "";
-      if (!text.trim()) continue;
-
-      try {
-        const inserted = await insertTelegramMessage({
-          messageId: message.message_id,
-          chatId: message.chat.id,
-          chatTitle: message.chat.title ?? null,
-          senderId: message.from?.id ?? null,
-          senderName: message.from?.first_name ?? null,
-          text,
-          processed: false,
-          receivedAt: new Date((message.date ?? Math.floor(Date.now() / 1000)) * 1000),
-        });
-
-        if (inserted && !inserted.processed) {
-          const devotionalId = await parseAndCreateDevotional(db, inserted.id, text);
-          if (devotionalId) {
-            try {
-              await sendNotificationToAllUsers({
-                title: "New devotional available",
-                body: "A new Daily Love for Jesus devotional has been published. Open the app to read it.",
-                category: "devotional",
-                data: { resourceType: "devotional", resourceId: String(devotionalId) },
-              });
-            } catch (notificationError) {
-              console.error("[scheduler] Devotional inbox notification failed:", notificationError);
-            }
-          }
-          if (devotionalId && env.supabaseUrl && env.supabaseServiceRoleKey) {
-            try {
-              const response = await fetch(`${env.supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  apikey: env.supabaseServiceRoleKey,
-                  Authorization: `Bearer ${env.supabaseServiceRoleKey}`,
-                },
-                body: JSON.stringify({
-                  messages: [
-                    {
-                      topic: "devotionals",
-                      event: "devotional_changed",
-                      payload: { id: devotionalId, action: "import" },
-                    },
-                    {
-                      topic: "admin:devotionals",
-                      event: "devotional_changed",
-                      payload: { id: devotionalId, action: "import" },
-                    },
-                  ],
-                }),
-              });
-              if (!response.ok) {
-                console.error("[scheduler] Realtime broadcast rejected:", response.status, await response.text());
-              }
-            } catch (broadcastError) {
-              console.error("[scheduler] Realtime broadcast failed:", broadcastError);
-            }
-          }
-        }
-      } catch {
-        console.error("[scheduler] Failed to process a Telegram update.");
-      }
-    }
-
-    if (data.result.length > 0) {
-      updateOffset = data.result[data.result.length - 1].update_id + 1;
-    }
-  } catch {
-    console.error("[scheduler] Telegram polling failed before completion.");
-  }
-}
-
-if (env.telegramBotToken && env.telegramChannelId && !env.telegramWebhookSecret && !isServerless) {
-  // Long-polling is a fallback only. When a webhook secret is configured,
-  // Telegram push delivery is the single ingestion path.
-  pollTelegramMessages().catch((e) => console.error("[scheduler]", e));
-  setInterval(() => {
-    pollTelegramMessages().catch((e) => console.error("[scheduler]", e));
-  }, 5 * 60 * 1000).unref();
-}
-

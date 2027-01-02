@@ -10,6 +10,7 @@ import { mediaRouter } from "./mediaRouter";
 import { teacherAssignmentRouter } from "./teacherAssignmentRouter";
 import { anonymousLogRouter } from "./anonymousLogRouter";
 import { realtimeRouter } from "./realtimeRouter";
+import { notificationsRouter } from "./notificationsRouter";
 
 export const appRouter = createRouter({
   ping: publicQuery.query(() => ({ ok: true, ts: Date.now() })),
@@ -24,6 +25,7 @@ export const appRouter = createRouter({
   teacherAssignment: teacherAssignmentRouter,
   anonymousLog: anonymousLogRouter,
   realtime: realtimeRouter,
+  notifications: notificationsRouter,
 });
 
 export type AppRouter = typeof appRouter;

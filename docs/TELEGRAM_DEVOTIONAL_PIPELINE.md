@@ -42,7 +42,7 @@ curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
 
 Telegram sends the secret in `X-Telegram-Bot-Api-Secret-Token`. The webhook rejects requests with a missing or incorrect secret in production, and rejects posts that do not originate from the configured channel.
 
-For persistent non-serverless deployments, the app has a five-minute `getUpdates` polling fallback when a bot token and channel ID are configured and no webhook secret is set. Do not run polling and webhook delivery at the same time: Telegram does not permit `getUpdates` while a webhook is active. Serverless deployments should use the webhook.
+The application uses webhook delivery as its ingestion path; it does not depend on a scheduled polling job. An administrator can inspect the Bot API connection and register the webhook from **Admin → Devotionals → Import from Telegram → Telegram bot connection**. Registration requires the server-side bot token, channel ID, and webhook secret. The webhook receives each post as Telegram sends it, stores it idempotently, creates an unpublished draft, and broadcasts an admin refresh event. No scheduled run is required.
 
 ## Operational checks
 

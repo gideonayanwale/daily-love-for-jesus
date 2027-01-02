@@ -1,6 +1,5 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { DevotionalsService } from '../devotionals/devotionals.service';
-import { TelegramService } from '../telegram/telegram.service';
 import { SyncService } from '../sync/sync.service';
 
 @Injectable()
@@ -10,20 +9,16 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly devotionalsService: DevotionalsService,
-    private readonly telegramService: TelegramService,
     private readonly syncService: SyncService,
   ) {}
 
   onModuleInit() {
-    this.logger.log('Background schedulers active (devotional checks, Telegram ingest, database replication)');
+    this.logger.log('Background schedulers active (devotional checks and database replication)');
     const warmupTimer = setTimeout(() => {
       void this.checkTodayDevotional();
       void this.checkDatabaseHealth();
     }, 10000);
     this.timers.push(warmupTimer);
-
-    const telegramInterval = setInterval(() => { void this.processTelegramQueue(); }, 15 * 60 * 1000);
-    this.timers.push(telegramInterval);
 
     // 02:00 West Africa Time (UTC+1) = 01:00 UTC.
     this.scheduleDailyAtUtcHour(1, () => { void this.runNightlyReplication(); });
@@ -53,15 +48,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       else this.logger.warn('No devotional specifically assigned for today.');
     } catch (error) {
       this.logger.error('Devotional check failed', error instanceof Error ? error.stack : undefined);
-    }
-  }
-
-  async processTelegramQueue() {
-    try {
-      const result = await this.telegramService.listMessages(20, 0, false);
-      for (const message of result?.items ?? []) await this.telegramService.processMessage(message.id);
-    } catch {
-      // Telegram ingestion is optional when integration credentials are absent.
     }
   }
 

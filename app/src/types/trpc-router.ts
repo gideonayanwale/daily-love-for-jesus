@@ -241,6 +241,18 @@ export const appRouter = t.router({
       .mutation(async () => ({ success: true })),
   }),
   telegram: t.router({
+    status: t.procedure.query(async () => ({
+      configured: false,
+      channelConfigured: false,
+      webhookSecretConfigured: false,
+      canRegisterWebhook: false,
+      reachable: false,
+      webhookConfigured: false,
+      webhookMatchesCurrentApi: false,
+      pendingUpdateCount: 0,
+      lastErrorMessage: null as string | null,
+    })),
+    registerWebhook: t.procedure.mutation(async () => ({ success: true, webhookUrl: "" })),
     webhook: t.procedure.input(z.any()).mutation(async () => ({} as any)),
     messages: t.procedure.input(z.any()).query(async () => ({ items: [] as any[], total: 0 })),
     processMessage: t.procedure.input(z.any()).mutation(async () => ({} as any)),

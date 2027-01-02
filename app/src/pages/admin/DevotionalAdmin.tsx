@@ -629,6 +629,15 @@ function ManageDevotionsTab() {
 // ── Telegram Messages Tab ──────────────────────────────────────────────────────
 function TelegramMessagesTab() {
   const { data } = trpc.telegram.messages.useQuery({ processed: false });
+  const telegramStatus = trpc.telegram.status.useQuery(undefined, { refetchInterval: 60_000 });
+  const utils = trpc.useUtils();
+  const registerWebhook = trpc.telegram.registerWebhook.useMutation({
+    onSuccess: () => {
+      toast.success('Telegram instant webhook registered.');
+      void utils.telegram.status.invalidate();
+    },
+    onError: (error) => toast.error(error.message),
+  });
   const [pasteText, setPasteText] = useState('');
 
   const processMutation = trpc.telegram.processMessage.useMutation({
@@ -652,6 +661,38 @@ function TelegramMessagesTab() {
 
   return (
     <div className="space-y-4 max-w-2xl">
+      <section role="status" aria-live="polite" className="rounded-xl border border-zinc-200 bg-white p-4 text-sm dark:border-zinc-800 dark:bg-[#0c0c0f]">
+        <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">Telegram bot connection</h3>
+        {telegramStatus.isLoading ? (
+          <p className="mt-2 text-xs text-zinc-500">Checking Telegram configuration…</p>
+        ) : (
+          <>
+            <div className="mt-2 flex flex-wrap gap-2 text-xs">
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Bot token: {telegramStatus.data?.configured ? 'configured' : 'missing'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Channel: {telegramStatus.data?.channelConfigured ? 'configured' : 'missing'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Bot API: {telegramStatus.data?.reachable ? 'reachable' : 'unavailable'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Webhook: {telegramStatus.data?.webhookMatchesCurrentApi ? 'active for this API' : telegramStatus.data?.webhookConfigured ? 'points to another URL' : 'not registered'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Pending updates: {telegramStatus.data?.pendingUpdateCount ?? 0}</span>
+            </div>
+            {telegramStatus.data?.lastErrorMessage && (
+              <p className="mt-2 break-words text-xs text-rose-600 dark:text-rose-300">{telegramStatus.data.lastErrorMessage}</p>
+            )}
+            {telegramStatus.data?.webhookMatchesCurrentApi ? (
+              <p className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">Instant delivery is enabled. New channel posts are sent directly to this API.</p>
+            ) : telegramStatus.data?.canRegisterWebhook ? (
+              <Button size="sm" className="mt-3 min-h-10" onClick={() => registerWebhook.mutate()} disabled={registerWebhook.isPending}>
+                {registerWebhook.isPending ? 'Registering webhook…' : 'Enable instant Telegram delivery'}
+              </Button>
+            ) : telegramStatus.data?.configured && !telegramStatus.data?.webhookSecretConfigured && (
+              <p className="mt-2 text-xs leading-5 text-amber-700 dark:text-amber-300">Add TELEGRAM_WEBHOOK_SECRET on the backend, along with the bot token and channel ID, before enabling instant delivery.</p>
+            )}
+            <p className="mt-2 text-xs leading-5 text-zinc-500">
+              Telegram webhook delivery is event-driven; the portal does not wait for a scheduled polling run.
+            </p>
+          </>
+        )}
+        {telegramStatus.error && <p className="mt-2 text-xs text-rose-600">{telegramStatus.error.message}</p>}
+      </section>
       {/* Paste form */}
       <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 space-y-3 bg-white dark:bg-[#0c0c0f]">
         <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Import a devotional from Telegram</h3>
