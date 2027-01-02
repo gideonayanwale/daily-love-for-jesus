@@ -1191,6 +1191,7 @@ export class CommunityService {
    * active Community Owner/Admin assignments. Supabase remains the account
    * authority; Neon receives only the profile mirror required by its FK.
    */
+  private async ensureAdminRingMembershipForUser(userId: string): Promise<void> {
     let profile: typeof schema.users.$inferSelect | undefined;
     try {
       const accountDb = this.dbService.getAccountDb();
