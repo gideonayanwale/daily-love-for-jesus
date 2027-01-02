@@ -1355,7 +1355,10 @@ export class CommunityService {
         eq(schema.communities.status, 'active'),
       ),
     });
-    const byId = new Map(managedCommunities.map((community) => [community.id, community]));
+    const byId = new Map<string, { id: string; name: string; slug: string }>();
+    for (const community of managedCommunities) {
+      byId.set(community.id, community);
+    }
     if (platformCommunity) {
       byId.set(platformCommunity.id, {
         id: platformCommunity.id,
