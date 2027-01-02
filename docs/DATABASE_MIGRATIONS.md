@@ -53,7 +53,7 @@ directory to apply backend-owned schema changes.
 
 Supabase migrations live in `supabase/migrations` and are tracked separately from
 the Neon backend migration ledger. The platform-admin implementation had already
-been applied to the connected Supabase project, but four matching SQL source files
+been applied to the connected Supabase project, but five matching SQL source files
 were missing from Git history. The files below restore the applied version numbers
 so fresh environments can reproduce the same authority and group setup:
 
