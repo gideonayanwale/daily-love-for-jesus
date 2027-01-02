@@ -411,6 +411,12 @@ export class CommunityService {
     if (group.status !== 'active') {
       throw new BadRequestException('This group is no longer accepting new members.');
     }
+    if (group.privacySetting === 'hidden') {
+      const role = await this.getUserRole(userId);
+      if (!['superadmin', 'elevated_admin'].includes(role)) {
+        throw new ForbiddenException('This hidden group is reserved for Super Admins and Elevated Admins.');
+      }
+    }
 
     const userRows = await db
       .select({ whatsappNumber: schema.users.whatsappNumber, phone: schema.users.phone })
@@ -1233,6 +1239,9 @@ export class CommunityService {
     const group = groups[0];
     if (!group || group.status !== 'active') throw new NotFoundException('Active group not found');
     const requesterRole = await this.getUserRole(userId);
+    if (group.privacySetting === 'hidden' && !['superadmin', 'elevated_admin'].includes(requesterRole)) {
+      throw new ForbiddenException('This hidden group is reserved for Super Admins and Elevated Admins.');
+    }
     const communityMembership = await db
       .select({ role: schema.communityMembers.role })
       .from(schema.communityMembers)
