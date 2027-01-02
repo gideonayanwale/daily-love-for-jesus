@@ -1474,6 +1474,35 @@ export class CommunityService {
           inArray(schema.groupMembers.userId, revokedIds),
         ));
     }
+
+    // Supabase mirrors THE RING membership for Realtime/RLS decisions. The
+    // matching platform group is created by the same ordered migration.
+    const accountRingRows = await accountDb.select({ id: schema.groups.id })
+      .from(schema.groups)
+      .where(eq(schema.groups.slug, 'the-ring'))
+      .limit(1);
+    const accountRing = accountRingRows[0];
+    if (accountRing) {
+      if (eligibleIds.length) {
+        await accountDb.insert(schema.groupMembers).values(eligibleIds.map((userId) => ({
+          groupId: accountRing.id,
+          userId,
+          role: 'moderator',
+          status: 'active',
+        }))).onConflictDoUpdate({
+          target: [schema.groupMembers.groupId, schema.groupMembers.userId],
+          set: { role: 'moderator', status: 'active' },
+        });
+      }
+      if (revokedIds.length) {
+        await accountDb.update(schema.groupMembers)
+          .set({ status: 'removed' })
+          .where(and(
+            eq(schema.groupMembers.groupId, accountRing.id),
+            inArray(schema.groupMembers.userId, revokedIds),
+          ));
+      }
+    }
   }
 
   // ─── User Roles & Admin Hierarchy ──────────────────────────────────────────
@@ -1944,7 +1973,6 @@ export class CommunityService {
     const requesterRole = await this.getUserRole(requesterId);
     const isPlatformOwner = ['superadmin', 'elevated_admin'].includes(requesterRole);
     const isPlatformAdmin = requesterRole === 'admin';
-    const isCommunityAdminRole = ['user', 'admin'].includes(requesterRole);
 
     if (!isPlatformOwner && !isPlatformAdmin && requesterRole !== 'user') {
       throw new ForbiddenException('Your current role cannot create groups.');
@@ -2081,11 +2109,40 @@ export class CommunityService {
       return group;
     });
 
+    // Mirror the newly created community/group and its membership to Supabase.
+    // Realtime policies use this account-side copy; Neon remains the content source.
+    let realtimeMirror = 'synced';
+    try {
+      const accountDb = this.dbService.getAccountDb();
+      const communityRow = await db.select().from(schema.communities)
+        .where(eq(schema.communities.id, communityId))
+        .limit(1);
+      if (!communityRow.length) throw new Error('Community mirror source was not found.');
+      await accountDb.insert(schema.communities).values(communityRow[0])
+        .onConflictDoNothing({ target: schema.communities.id });
+      await accountDb.insert(schema.groups).values(result)
+        .onConflictDoNothing({ target: schema.groups.id });
+      await accountDb.insert(schema.groupMembers).values({
+        groupId: result.id,
+        userId: requesterId,
+        role: 'teacher',
+        status: 'active',
+      }).onConflictDoUpdate({
+        target: [schema.groupMembers.groupId, schema.groupMembers.userId],
+        set: { role: 'teacher', status: 'active' },
+      });
+      await accountDb.execute(sql`select setval(pg_get_serial_sequence('public.groups', 'id'), greatest(coalesce((select max(id) from public.groups), 1), 1), true)`);
+    } catch (error) {
+      realtimeMirror = 'pending';
+      this.logger.error(`Group ${result.id} was created in Neon but its Supabase Realtime mirror failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
+
     return {
       success: true,
       message: `Group ${result.name} created.`,
       group: result,
       inviteCode,
+      realtimeMirror,
     };
   }
 
