@@ -87,13 +87,7 @@ export class SupabaseAuthGuard implements CanActivate {
       }
 
       const authUser = data.user;
-      request.isSuperAdmin = isConfiguredSuperAdmin(
-        { id: authUser.id, email: authUser.email },
-        {
-          userId: this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
-          email: this.configService?.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
-        },
-      );
+      request.isSuperAdmin = false;
       const insertData = {
         id: authUser.id,
         email: authUser.email ?? null,
@@ -179,6 +173,33 @@ export class SupabaseAuthGuard implements CanActivate {
       if (!appUser) {
         throw new UnauthorizedException('User profile could not be loaded from Supabase or its Neon replica.');
       }
+
+      // The DB-backed owner is authoritative after the first handover. The
+      // environment identity remains only as a verified bootstrap fallback.
+      let databaseSuperAdminId: string | null = null;
+      let hasDatabaseAuthority = false;
+      try {
+        const accountDb = this.dbService?.getAccountDb();
+        if (!accountDb) throw new Error('Supabase account database is unavailable.');
+        const settings = await accountDb
+          .select({ superAdminUserId: schema.platformAdminSettings.superAdminUserId })
+          .from(schema.platformAdminSettings)
+          .where(eq(schema.platformAdminSettings.id, 'primary'))
+          .limit(1);
+        hasDatabaseAuthority = settings.length > 0;
+        databaseSuperAdminId = settings[0]?.superAdminUserId ?? null;
+      } catch (settingError) {
+        this.logger.warn(`Database Super Admin setting lookup failed: ${settingError instanceof Error ? settingError.message : 'unknown error'}`);
+      }
+      request.isSuperAdmin = hasDatabaseAuthority
+        ? authUser.id === databaseSuperAdminId
+        : isConfiguredSuperAdmin(
+            { id: authUser.id, email: appUser.email ?? authUser.email },
+            {
+              userId: this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
+              email: this.configService?.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
+            },
+          );
 
       // Role is read only from the server-controlled application profile.
       // Sign-in never promotes, demotes, or overwrites an existing role.
