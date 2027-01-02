@@ -15,6 +15,9 @@
       "plugins": [
         "expo-sqlite"
       ]
-    }
+    },
+    "plugins": [
+      "expo-sqlite"
+    ]
   }
 }
