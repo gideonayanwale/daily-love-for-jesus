@@ -2234,29 +2234,65 @@ export class CommunityService {
       return group;
     });
 
-    // Mirror the newly created community/group and its membership to Supabase.
-    // Realtime policies use this account-side copy; Neon remains the content source.
+    // Mirror community, group and creator membership through Supabase's
+    // service-role REST API. This works even when direct PostgreSQL is offline.
     let realtimeMirror = 'synced';
     try {
-      const accountDb = this.dbService.getAccountDb();
-      const communityRow = await db.select().from(schema.communities)
+      const accountRest = this.dbService.getAccountRestClient();
+      const communityRows = await db.select().from(schema.communities)
         .where(eq(schema.communities.id, communityId))
         .limit(1);
-      if (!communityRow.length) throw new Error('Community mirror source was not found.');
-      await accountDb.insert(schema.communities).values(communityRow[0])
-        .onConflictDoNothing({ target: schema.communities.id });
-      await accountDb.insert(schema.groups).values(result)
-        .onConflictDoNothing({ target: schema.groups.id });
-      await accountDb.insert(schema.groupMembers).values({
-        groupId: result.id,
-        userId: requesterId,
+      const community = communityRows[0];
+      if (!community) throw new Error('Community mirror source was not found.');
+
+      const { error: communityMirrorError } = await accountRest.from('communities').upsert({
+        id: community.id,
+        name: community.name,
+        slug: community.slug,
+        description: community.description,
+        logo: community.logo,
+        cover_image: community.coverImage,
+        contact_email: community.contactEmail,
+        contact_phone: community.contactPhone,
+        location: community.location,
+        timezone: community.timezone,
+        branding_settings: community.brandingSettings,
+        join_settings: community.joinSettings,
+        status: community.status,
+        created_by: community.createdBy,
+        approved_by: community.approvedBy,
+        created_at: community.createdAt,
+        updated_at: community.updatedAt,
+      }, { onConflict: 'id' });
+      if (communityMirrorError) throw communityMirrorError;
+
+      const { error: groupMirrorError } = await accountRest.from('groups').upsert({
+        id: result.id,
+        community_id: result.communityId,
+        name: result.name,
+        slug: result.slug,
+        description: result.description,
+        group_image: result.groupImage,
+        category: result.category,
+        join_method: result.joinMethod,
+        invite_code: result.inviteCode,
+        qr_code_token: result.qrCodeToken,
+        privacy_setting: result.privacySetting,
+        only_admins_can_post: result.onlyAdminsCanPost,
+        status: result.status,
+        created_by: result.createdBy,
+        created_at: result.createdAt,
+        updated_at: result.updatedAt,
+      }, { onConflict: 'id' });
+      if (groupMirrorError) throw groupMirrorError;
+
+      const { error: membershipMirrorError } = await accountRest.from('group_members').upsert({
+        group_id: result.id,
+        user_id: requesterId,
         role: 'teacher',
         status: 'active',
-      }).onConflictDoUpdate({
-        target: [schema.groupMembers.groupId, schema.groupMembers.userId],
-        set: { role: 'teacher', status: 'active' },
-      });
-      await accountDb.execute(sql`select setval(pg_get_serial_sequence('public.groups', 'id'), greatest(coalesce((select max(id) from public.groups), 1), 1), true)`);
+      }, { onConflict: 'group_id,user_id' });
+      if (membershipMirrorError) throw membershipMirrorError;
     } catch (error) {
       realtimeMirror = 'pending';
       this.logger.error(`Group ${result.id} was created in Neon but its Supabase Realtime mirror failed: ${error instanceof Error ? error.message : 'unknown error'}`);
@@ -2503,18 +2539,22 @@ export class CommunityService {
     if (!community.length || community[0].status !== 'active') {
       throw new NotFoundException('Active community not found.');
     }
-    const accountDb = this.dbService.getAccountDb();
-    const target = await accountDb.select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.id, targetUserId))
-      .limit(1);
-    if (!target.length) throw new NotFoundException('Target user not found.');
+    const target = await this.getAccountUserProfile(targetUserId);
+    if (!target) throw new NotFoundException('Target user not found.');
     const mirroredTarget = await db.select({ id: schema.users.id })
       .from(schema.users)
       .where(eq(schema.users.id, targetUserId))
       .limit(1);
     if (!mirroredTarget.length) {
-      throw new BadRequestException('The selected owner profile has not synchronized to the app database yet. Run the account sync and retry.');
+      await db.insert(schema.users).values({
+        id: target.id,
+        email: target.email,
+        name: target.name,
+        avatar: target.avatar,
+        phone: target.phone,
+        whatsappNumber: target.whatsappNumber,
+        role: target.role,
+      }).onConflictDoNothing({ target: schema.users.id });
     }
     const existing = await db.select({ id: schema.communityMembers.id })
       .from(schema.communityMembers)
@@ -2561,39 +2601,40 @@ export class CommunityService {
       });
     });
 
-    // Mirror the community owner assignment to Supabase for Realtime/RLS
-    // consumers, then reconcile the owner's automatic THE RING membership.
+    // Mirror to Supabase through the service-role REST API so account-side
+    // RLS/Realtime consumers stay aligned without requiring direct PostgreSQL.
     try {
-      await accountDb.update(schema.communityMembers)
-        .set({ role: 'MEMBER' })
-        .where(and(
-          eq(schema.communityMembers.communityId, communityId),
-          eq(schema.communityMembers.role, 'COMMUNITY_OWNER'),
-          notInArray(schema.communityMembers.userId, [targetUserId]),
-        ));
-      const accountMembership = await accountDb.select({ id: schema.communityMembers.id })
-        .from(schema.communityMembers)
-        .where(and(
-          eq(schema.communityMembers.communityId, communityId),
-          eq(schema.communityMembers.userId, targetUserId),
-        ))
-        .limit(1);
-      if (accountMembership.length) {
-        await accountDb.update(schema.communityMembers)
-          .set({ role: 'COMMUNITY_OWNER', status: 'active', approvedBy: requesterId })
-          .where(and(
-            eq(schema.communityMembers.communityId, communityId),
-            eq(schema.communityMembers.userId, targetUserId),
-          ));
+      const accountRest = this.dbService.getAccountRestClient();
+      const { error: demoteError } = await accountRest.from('community_members')
+        .update({ role: 'MEMBER' })
+        .eq('community_id', communityId)
+        .eq('role', 'COMMUNITY_OWNER')
+        .neq('user_id', targetUserId);
+      if (demoteError) throw demoteError;
+
+      const { data: accountMembership, error: membershipReadError } = await accountRest
+        .from('community_members')
+        .select('id')
+        .eq('community_id', communityId)
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      if (membershipReadError) throw membershipReadError;
+
+      if (accountMembership) {
+        const { error } = await accountRest.from('community_members')
+          .update({ role: 'COMMUNITY_OWNER', status: 'active', approved_by: requesterId })
+          .eq('id', accountMembership.id);
+        if (error) throw error;
       } else {
-        await accountDb.insert(schema.communityMembers).values({
-          communityId,
-          userId: targetUserId,
+        const { error } = await accountRest.from('community_members').insert({
+          community_id: communityId,
+          user_id: targetUserId,
           role: 'COMMUNITY_OWNER',
           status: 'active',
-          invitedBy: requesterId,
-          approvedBy: requesterId,
+          invited_by: requesterId,
+          approved_by: requesterId,
         });
+        if (error) throw error;
       }
     } catch (error) {
       this.logger.error(`Supabase community-owner mirror failed for ${targetUserId}: ${error instanceof Error ? error.message : 'unknown error'}`);
