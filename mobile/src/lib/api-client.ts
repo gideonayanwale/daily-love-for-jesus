@@ -208,12 +208,21 @@ export const mobileBibleApi = {
 // ── Community & Sunday School API ────────────────────────────────────────────
 export interface MobileGroup {
   id: number;
+  communityId?: string;
+  communityName?: string | null;
   name: string;
   slug: string;
   description?: string | null;
   category: string;
   inviteCode?: string | null;
   role: string;
+}
+
+export interface MobileGroupPermissions {
+  role: string;
+  isPlatformGroupManager: boolean;
+  canCreateGroup: boolean;
+  communities: Array<{ id: string; name: string; slug?: string; role?: string }>;
 }
 
 export interface MobileAnnouncement {
@@ -242,6 +251,24 @@ export const mobileCommunityApi = {
       console.warn('[mobile-api] Failed to fetch groups:', err);
       return [];
     }
+  },
+
+  getMyPermissions: async (): Promise<MobileGroupPermissions> => {
+    return request<MobileGroupPermissions>('/api/community/my-permissions');
+  },
+
+  createGroup: async (input: {
+    communityId?: string;
+    name: string;
+    description?: string;
+    category?: string;
+    privacySetting?: 'public' | 'private' | 'hidden';
+    onlyAdminsCanPost?: boolean;
+  }) => {
+    return request<{ success: boolean; group: MobileGroup; inviteCode: string; realtimeMirror?: string }>(
+      '/api/groups/create',
+      { method: 'POST', body: JSON.stringify(input) },
+    );
   },
 
   getGroupDetails: async (groupId: number) => {
