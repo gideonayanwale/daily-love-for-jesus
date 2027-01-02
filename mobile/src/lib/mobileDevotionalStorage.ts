@@ -1,4 +1,5 @@
-import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import { Platform } from 'react-native';
+type SQLiteDatabase = import('expo-sqlite').SQLiteDatabase;
 import type { MobileDevotional } from './api-client';
 
 const DATABASE_NAME = 'daily-love-for-jesus-offline.db';
@@ -9,6 +10,12 @@ let databasePromise: Promise<SQLiteDatabase> | null = null;
 async function getDatabase(): Promise<SQLiteDatabase> {
   if (!databasePromise) {
     databasePromise = (async () => {
+      // expo-sqlite is native-only in this Expo SDK. Keep the module out of
+      // the web runtime and let the API client's AsyncStorage cache serve web.
+      if (Platform.OS === 'web') {
+        throw new Error('SQLite devotional storage is unavailable on web.');
+      }
+      const { openDatabaseAsync } = require('expo-sqlite') as typeof import('expo-sqlite');
       const database = await openDatabaseAsync(DATABASE_NAME);
       await database.execAsync(`
         PRAGMA journal_mode = WAL;
