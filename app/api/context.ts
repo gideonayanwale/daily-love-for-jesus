@@ -5,7 +5,7 @@ import { env } from "./lib/env";
 import { findUserById, upsertUser } from "./queries/users";
 import * as cookie from "cookie";
 
-async function isCurrentSuperAdmin(userId: string): Promise<boolean> {
+export async function isCurrentSuperAdmin(userId: string): Promise<boolean> {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || env.supabaseUrl;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || env.supabaseServiceRoleKey;
   if (!supabaseUrl || !serviceRoleKey) return false;
