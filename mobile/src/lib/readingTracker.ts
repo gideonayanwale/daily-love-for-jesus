@@ -10,6 +10,7 @@ import { AppState } from "react-native";
  */
 
 import { getMobileAuthToken } from './supabase';
+import { getOfflineStorageValue, setOfflineStorageValue } from './mobileDevotionalStorage';
 
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
@@ -46,16 +47,29 @@ class StorageAdapter {
   }
 
   async getItem(key: string): Promise<string | null> {
+    // SQLite is the durable source of truth on native devices.
+    const durableValue = await getOfflineStorageValue(key);
+    if (durableValue !== null) return durableValue;
+
+    // Migrate an existing AsyncStorage queue on first read after this upgrade.
     const AsyncStorage = this.getAsyncStorage();
     if (AsyncStorage) {
       try {
-        return await AsyncStorage.getItem(key);
+        const legacyValue = await AsyncStorage.getItem(key);
+        if (legacyValue !== null) {
+          await setOfflineStorageValue(key, legacyValue);
+          return legacyValue;
+        }
       } catch {}
     }
 
     try {
       if (typeof window !== "undefined" && window.localStorage) {
-        return window.localStorage.getItem(key);
+        const legacyValue = window.localStorage.getItem(key);
+        if (legacyValue !== null) {
+          await setOfflineStorageValue(key, legacyValue);
+          return legacyValue;
+        }
       }
     } catch {}
 
@@ -63,6 +77,8 @@ class StorageAdapter {
   }
 
   async setItem(key: string, value: string): Promise<void> {
+    if (await setOfflineStorageValue(key, value)) return;
+
     const AsyncStorage = this.getAsyncStorage();
     if (AsyncStorage) {
       try {
@@ -78,6 +94,7 @@ class StorageAdapter {
       }
     } catch {}
 
+    // Last-resort fallback only; native queue writes should normally reach SQLite.
     this.memoryCache.set(key, value);
   }
 }
@@ -99,6 +116,24 @@ export class ReadingTrackerService {
   private static isSyncing = false;
   private static autoSyncTimer: ReturnType<typeof setInterval> | null = null;
   private static appStateSubscription: { remove: () => void } | null = null;
+
+  // Serialize local queue mutations so concurrent reader callbacks cannot overwrite
+  // one another or race with the post-sync removal of acknowledged records.
+  private static queueMutation: Promise<void> = Promise.resolve();
+
+  private static async withQueueMutation<T>(operation: () => Promise<T>): Promise<T> {
+    const previous = this.queueMutation;
+    let release!: () => void;
+    this.queueMutation = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
+  }
 
   /** Retry queued reading activity while the app is active; failures remain queued. */
   static startAutoSync(): void {
@@ -151,41 +186,42 @@ export class ReadingTrackerService {
     scrollDepth?: number;
     groupId?: number;
   }): Promise<ReadingLogPayload> {
-    const queue = await this.getQueue();
+    const payload = await this.withQueueMutation(async () => {
+      const queue = await this.getQueue();
 
-    // Suppress duplicate completion callbacks, but allow genuine rereading sessions.
-    const recentDuplicate = queue.find((item) =>
-      item.contentId === params.contentId
-      && Date.now() - new Date(item.completedAt).getTime() < 30_000
-    );
-    if (recentDuplicate) return recentDuplicate;
+      // Suppress duplicate completion callbacks, but allow genuine rereading sessions.
+      const recentDuplicate = queue.find((item) =>
+        item.contentId === params.contentId
+        && Date.now() - new Date(item.completedAt).getTime() < 30_000
+      );
+      if (recentDuplicate) return recentDuplicate;
 
-    const payload: ReadingLogPayload = {
-      contentId: params.contentId,
-      contentType: params.contentType ?? "bible_chapter",
-      bookNumber: params.bookNumber,
-      chapter: params.chapter,
-      translationCode: params.translationCode ?? params.translation,
-      translation: params.translation ?? params.translationCode,
-      startVerse: params.startVerse,
-      endVerse: params.endVerse,
-      timeSpent: Math.max(1, params.timeSpentSeconds),
-      versesRead: params.versesRead ?? 0,
-      scrollDepth: params.scrollDepth ?? 100,
-      completedAt: new Date().toISOString(),
-      clientLogId: generateClientUuid(),
-      sessionId: generateSessionUuid(),
-      groupId: params.groupId,
-    };
+      const nextPayload: ReadingLogPayload = {
+        contentId: params.contentId,
+        contentType: params.contentType ?? "bible_chapter",
+        bookNumber: params.bookNumber,
+        chapter: params.chapter,
+        translationCode: params.translationCode ?? params.translation,
+        translation: params.translation ?? params.translationCode,
+        startVerse: params.startVerse,
+        endVerse: params.endVerse,
+        timeSpent: Math.max(1, params.timeSpentSeconds),
+        versesRead: params.versesRead ?? 0,
+        scrollDepth: params.scrollDepth ?? 100,
+        completedAt: new Date().toISOString(),
+        clientLogId: generateClientUuid(),
+        sessionId: generateSessionUuid(),
+        groupId: params.groupId,
+      };
 
-    queue.push(payload);
-    await storage.setItem(STORAGE_KEY, JSON.stringify(queue));
+      queue.push(nextPayload);
+      await storage.setItem(STORAGE_KEY, JSON.stringify(queue));
+      console.log(`[ReadingTracker] Logged offline event for ${params.contentId}. Queue size: ${queue.length}`);
+      return nextPayload;
+    });
 
-    console.log(`[ReadingTracker] Logged offline event for ${params.contentId}. Queue size: ${queue.length}`);
-
-    // Trigger immediate background sync if network is active
-    this.syncQueue();
-
+    // Trigger immediate background sync if network is active.
+    void this.syncQueue();
     return payload;
   }
 
@@ -235,16 +271,22 @@ export class ReadingTrackerService {
         processedCount += batch.length;
       }
 
-      const currentQueue = await this.getQueue();
-      const remaining = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
-      await storage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+      const remaining = await this.withQueueMutation(async () => {
+        const currentQueue = await this.getQueue();
+        const nextQueue = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
+        await storage.setItem(STORAGE_KEY, JSON.stringify(nextQueue));
+        return nextQueue;
+      });
       console.log(`[ReadingTracker] Sync succeeded! Processed ${processedCount} records.`);
       return { synced: processedCount, remaining: remaining.length };
     } catch (err) {
       // Preserve unsent batches for retry, but remove batches already accepted.
-      const currentQueue = await this.getQueue();
-      const remaining = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
-      await storage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+      const remaining = await this.withQueueMutation(async () => {
+        const currentQueue = await this.getQueue();
+        const nextQueue = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
+        await storage.setItem(STORAGE_KEY, JSON.stringify(nextQueue));
+        return nextQueue;
+      });
       console.warn("[ReadingTracker] Partial/offline sync; remaining records will retry:", err);
       return { synced: processedCount, remaining: remaining.length };
     } finally {

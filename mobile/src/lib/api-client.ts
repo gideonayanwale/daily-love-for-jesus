@@ -6,6 +6,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getMobileAuthToken } from './supabase';
+import { cacheDevotionals, getCachedDevotional, getCachedDevotionals, getOfflineStorageValue, setOfflineStorageValue } from './mobileDevotionalStorage';
 
 // Auto-resolve API base URL based on platform & environment
 export function getApiBaseUrl(): string {
@@ -102,24 +103,76 @@ export interface MobileDevotional {
   createdAt: string;
 }
 
+const TODAY_DEVOTIONAL_CACHE_KEY = '@daily_love_today_devotional_v1';
+
 export const mobileDevotionalsApi = {
+  getCachedToday: async (): Promise<MobileDevotional | null> => {
+    const selected = await getOfflineStorageValue(TODAY_DEVOTIONAL_CACHE_KEY);
+    if (selected) {
+      try {
+        const devotional = JSON.parse(selected) as MobileDevotional;
+        if (devotional && Number.isFinite(devotional.id)) return devotional;
+      } catch {
+        // Fall through to date-ordered cache selection.
+      }
+    }
+
+    const cached = await getCachedDevotionals(30, 0);
+    const today = new Date().toISOString().slice(0, 10);
+    const nextScheduled = cached.items
+      .filter((item) => item.devotionalDate.slice(0, 10) >= today)
+      .sort((a, b) => a.devotionalDate.localeCompare(b.devotionalDate))[0];
+    // Match the API: earliest published future/today item, otherwise newest past item.
+    return nextScheduled ?? cached.items[0] ?? null;
+  },
+
+  getCachedList: async (limit = 20, offset = 0): Promise<{ items: MobileDevotional[]; total: number }> => {
+    return getCachedDevotionals(limit, offset);
+  },
+
+  getCachedById: async (id: number): Promise<MobileDevotional | null> => {
+    return getCachedDevotional(id);
+  },
+
   getToday: async (): Promise<MobileDevotional | null> => {
     try {
-      return await request<MobileDevotional>('/api/devotionals/today');
+      const devotional = await request<MobileDevotional>('/api/devotionals/today');
+      if (devotional) {
+        await cacheDevotionals([devotional]);
+        await setOfflineStorageValue(TODAY_DEVOTIONAL_CACHE_KEY, JSON.stringify(devotional));
+        return devotional;
+      }
     } catch (err) {
-      console.warn('[mobile-api] Failed to fetch today devotional:', err);
-      return null;
+      console.warn('[mobile-api] Failed to fetch today devotional; trying the offline copy:', err);
     }
+
+    return mobileDevotionalsApi.getCachedToday();
   },
 
   getList: async (limit = 20, offset = 0): Promise<{ items: MobileDevotional[]; total: number }> => {
-    return request<{ items: MobileDevotional[]; total: number }>(
-      `/api/devotionals?limit=${limit}&offset=${offset}`
-    );
+    try {
+      const result = await request<{ items: MobileDevotional[]; total: number }>(
+        `/api/devotionals?limit=${limit}&offset=${offset}`
+      );
+      await cacheDevotionals(result.items || []);
+      return result;
+    } catch (err) {
+      const cached = await getCachedDevotionals(limit, offset);
+      if (cached.items.length) return cached;
+      throw err;
+    }
   },
 
   getById: async (id: number): Promise<MobileDevotional> => {
-    return request<MobileDevotional>(`/api/devotionals/${id}`);
+    try {
+      const devotional = await request<MobileDevotional>(`/api/devotionals/${id}`);
+      await cacheDevotionals([devotional]);
+      return devotional;
+    } catch (err) {
+      const cached = await getCachedDevotional(id);
+      if (cached) return cached;
+      throw err;
+    }
   },
 };
 
