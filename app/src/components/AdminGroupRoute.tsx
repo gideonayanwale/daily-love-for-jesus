@@ -2,6 +2,7 @@ import { Navigate } from 'react-router';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { trpc } from '@/providers/trpc';
+import { canAccessGroupManagement } from './adminRouteAccess';
 
 export default function AdminGroupRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, hasProfile, isLoading, error } = useAuth();
@@ -20,8 +21,12 @@ export default function AdminGroupRoute({ children }: { children: React.ReactNod
     );
   }
 
-  const allowed = isAuthenticated && hasProfile && !error && !isError &&
-    (allowedCommunities?.length ?? 0) > 0;
+  const allowed = canAccessGroupManagement({
+    isAuthenticated,
+    hasProfile,
+    hasError: Boolean(error) || isError,
+    hasGroupCreationAccess: (allowedCommunities?.length ?? 0) > 0,
+  });
   if (!allowed) return <Navigate to="/" replace />;
 
   return <>{children}</>;
