@@ -1,4 +1,5 @@
-import { getDb, getSupabaseDb } from "../queries/connection";
+import { getDb } from "../queries/connection";
+import { getSupabaseServiceRoleClient } from "./supabase";
 import { pushTokens, notifications, groupMembers, users } from "@db/schema";
 import { eq, inArray, and } from "drizzle-orm";
 import { env } from "./env";
@@ -34,37 +35,38 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
     return { sent: 0, recipientCount: 0 };
   }
 
-  // Mirror only the minimal verified account profile into the content database
-  // before inserting notification rows that reference users(id).
-  const accountDb = await getSupabaseDb();
-  if (accountDb) {
-    const profiles = await accountDb.select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      avatar: users.avatar,
-      createdAt: users.createdAt,
-      lastSignInAt: users.lastSignInAt,
-    }).from(users).where(inArray(users.id, recipientIds));
-    recipientIds = profiles.map((profile: { id: string }) => profile.id);
-    if (profiles.length) {
-      const now = new Date();
-      await db.insert(users).values(profiles.map((profile) => ({
-        id: profile.id,
-        email: profile.email,
-        name: profile.name ?? "Believer",
-        avatar: profile.avatar ?? null,
-        role: "user",
-        createdAt: profile.createdAt ?? now,
-        updatedAt: now,
-        lastSignInAt: profile.lastSignInAt ?? now,
-      }))).onConflictDoNothing({ target: users.id });
-    }
-  } else {
-    const existingProfiles = await db.select({ id: users.id })
-      .from(users)
-      .where(inArray(users.id, recipientIds));
-    recipientIds = existingProfiles.map((profile: { id: string }) => profile.id);
+  // Validate recipients against Supabase Auth profiles through service-role
+  // REST; the direct Supabase PostgreSQL connection can be unavailable while
+  // Neon notifications and Expo push delivery remain healthy.
+  const accountRest = getSupabaseServiceRoleClient();
+  const { data: accountProfiles, error: accountError } = await accountRest
+    .from("users")
+    .select("id,email,name,avatar,created_at,last_sign_in_at")
+    .in("id", recipientIds);
+  if (accountError) {
+    throw new Error(`Push recipients could not be verified against Supabase: ${accountError.message}`);
+  }
+  const profiles = (accountProfiles ?? []).map((profile: any) => ({
+    id: profile.id,
+    email: profile.email ?? null,
+    name: profile.name ?? "Believer",
+    avatar: profile.avatar ?? null,
+    createdAt: profile.created_at ? new Date(profile.created_at) : new Date(),
+    lastSignInAt: profile.last_sign_in_at ? new Date(profile.last_sign_in_at) : new Date(),
+  }));
+  recipientIds = profiles.map((profile: { id: string }) => profile.id);
+  if (profiles.length) {
+    const now = new Date();
+    await db.insert(users).values(profiles.map((profile: any) => ({
+      id: profile.id,
+      email: profile.email,
+      name: profile.name,
+      avatar: profile.avatar,
+      role: "user",
+      createdAt: profile.createdAt,
+      updatedAt: now,
+      lastSignInAt: profile.lastSignInAt,
+    }))).onConflictDoNothing({ target: users.id });
   }
   if (recipientIds.length === 0) return { sent: 0, recipientCount: 0 };
 
@@ -179,11 +181,23 @@ export async function sendTargetedPushNotification(options: SendPushOptions) {
 export async function sendNotificationToAllUsers(
   options: Omit<SendPushOptions, "userIds" | "groupId">,
 ) {
-  const accountDb = await getSupabaseDb();
-  if (!accountDb) throw new Error("Supabase account database is unavailable.");
-  const accounts = await accountDb.select({ userId: users.id }).from(users);
+  const accountRest = getSupabaseServiceRoleClient();
+  const userIds: string[] = [];
+  const pageSize = 1000;
+  let offset = 0;
+  while (true) {
+    const { data, error } = await accountRest.from("users")
+      .select("id")
+      .order("created_at", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw new Error(`All-user notification recipient lookup failed: ${error.message}`);
+    const page = data ?? [];
+    userIds.push(...page.map((account: { id: string }) => account.id));
+    if (page.length < pageSize) break;
+    offset += pageSize;
+  }
   return sendTargetedPushNotification({
     ...options,
-    userIds: accounts.map((account: { userId: string }) => account.userId),
+    userIds,
   });
 }
