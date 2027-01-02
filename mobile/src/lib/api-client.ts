@@ -6,6 +6,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getMobileAuthToken } from './supabase';
+import { cacheDevotionals, getCachedDevotional, getCachedDevotionals } from './devotionalStorage';
 
 // Auto-resolve API base URL based on platform & environment
 export function getApiBaseUrl(): string {
@@ -105,21 +106,41 @@ export interface MobileDevotional {
 export const mobileDevotionalsApi = {
   getToday: async (): Promise<MobileDevotional | null> => {
     try {
-      return await request<MobileDevotional>('/api/devotionals/today');
+      const item = await request<MobileDevotional>('/api/devotionals/today');
+      if (item) await cacheDevotionals([item]);
+      return item;
     } catch (err) {
-      console.warn('[mobile-api] Failed to fetch today devotional:', err);
-      return null;
+      console.warn('[mobile-api] Serving today's devotional from the offline archive:', err);
+      const cached = await getCachedDevotionals<MobileDevotional>();
+      const today = new Date().toISOString().slice(0, 10);
+      return cached.find((item) => item.devotionalDate?.slice(0, 10) === today) ?? cached[0] ?? null;
     }
   },
 
   getList: async (limit = 20, offset = 0): Promise<{ items: MobileDevotional[]; total: number }> => {
-    return request<{ items: MobileDevotional[]; total: number }>(
-      `/api/devotionals?limit=${limit}&offset=${offset}`
-    );
+    try {
+      const data = await request<{ items: MobileDevotional[]; total: number }>(
+        `/api/devotionals?limit=${limit}&offset=${offset}`
+      );
+      await cacheDevotionals(data.items || []);
+      return data;
+    } catch (err) {
+      console.warn('[mobile-api] Serving devotionals from the offline archive:', err);
+      const cached = await getCachedDevotionals<MobileDevotional>();
+      return { items: cached.slice(offset, offset + limit), total: cached.length };
+    }
   },
 
   getById: async (id: number): Promise<MobileDevotional> => {
-    return request<MobileDevotional>(`/api/devotionals/${id}`);
+    try {
+      const item = await request<MobileDevotional>(`/api/devotionals/${id}`);
+      await cacheDevotionals([item]);
+      return item;
+    } catch (err) {
+      const cached = await getCachedDevotional<MobileDevotional>(id);
+      if (cached) return cached;
+      throw err;
+    }
   },
 };
 
