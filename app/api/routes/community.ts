@@ -170,6 +170,9 @@ communityRestRouter.post("/groups/join", async (c) => {
     if (group.status !== "active") {
       return c.json({ error: "This group is no longer accepting new members." }, 400);
     }
+    if (group.privacySetting === "hidden" && !["superadmin", "elevated_admin"].includes(user.role)) {
+      return c.json({ error: "This hidden group is reserved for Super Admins and Elevated Admins." }, 403);
+    }
 
     // Check if user is already a member
     const existingMembership = await db.query.groupMembers.findFirst({

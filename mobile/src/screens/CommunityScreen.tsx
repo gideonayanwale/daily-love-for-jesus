@@ -9,7 +9,9 @@ import {
   Alert,
   Image,
   Linking,
+  Switch,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
 import { NavBar } from '../components/NavBar';
 import GlassCard from '../components/GlassCard';
@@ -18,6 +20,7 @@ import {
   MobileGroup,
   MobileAnnouncement,
   MobileStudent,
+  MobileGroupPermissions,
 } from '../lib/api-client';
 
 import * as DocumentPicker from 'expo-document-picker';
@@ -36,6 +39,15 @@ export function CommunityScreen() {
   const [inviteCode, setInviteCode] = useState('');
   const [userWhatsApp, setUserWhatsApp] = useState('');
   const [isJoining, setIsJoining] = useState(false);
+  const [groupPermissions, setGroupPermissions] = useState<MobileGroupPermissions | null>(null);
+  const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupDescription, setNewGroupDescription] = useState('');
+  const [newGroupCategory, setNewGroupCategory] = useState('General Fellowship');
+  const [newGroupCommunityId, setNewGroupCommunityId] = useState('');
+  const [newGroupPrivacy, setNewGroupPrivacy] = useState<'public' | 'private' | 'hidden'>('public');
+  const [newGroupAdminsOnly, setNewGroupAdminsOnly] = useState(false);
+  const [isCreatingGroup, setIsCreatingGroup] = useState(false);
 
   const [groups, setGroups] = useState<MobileGroup[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<MobileGroup | null>(null);
@@ -303,11 +315,26 @@ export function CommunityScreen() {
   async function loadMyGroups() {
     setLoading(true);
     try {
-      const myGroups = await mobileCommunityApi.getMyGroups();
+      const [myGroups, permissions] = await Promise.all([
+        mobileCommunityApi.getMyGroups(),
+        mobileCommunityApi.getMyPermissions().catch((error) => {
+          console.warn('[CommunityScreen] Could not load group permissions:', error);
+          return null;
+        }),
+      ]);
       setGroups(myGroups || []);
+      setGroupPermissions(permissions);
+      if (permissions?.communities?.length) {
+        setNewGroupCommunityId((current) => current || permissions.communities[0].id);
+      }
       if (myGroups && myGroups.length > 0) {
-        setSelectedGroup(myGroups[0]);
-        loadGroupDetails(myGroups[0].id);
+        const savedGroupId = await AsyncStorage.getItem('@daily_love_for_jesus:last_community_group');
+        const preferredGroup = myGroups.find((group) => String(group.id) === savedGroupId) || myGroups[0];
+        setSelectedGroup(preferredGroup);
+        await loadGroupDetails(preferredGroup.id);
+      } else {
+        setSelectedGroup(null);
+        setGroupDetails(null);
       }
     } catch (err: any) {
       console.warn('[CommunityScreen] Error fetching groups:', err);
@@ -367,6 +394,47 @@ export function CommunityScreen() {
 
   useDatabaseRealtimeRefresh(refreshCommunityData);
 
+  const handleCreateGroup = async () => {
+    if (!newGroupName.trim()) {
+      Alert.alert('Required', 'Enter a name for the new group.');
+      return;
+    }
+    const communityId = newGroupCommunityId || groupPermissions?.communities[0]?.id;
+    if (!communityId) {
+      Alert.alert('Community required', 'Choose an approved community where you have group-management permission.');
+      return;
+    }
+
+    setIsCreatingGroup(true);
+    try {
+      const result = await mobileCommunityApi.createGroup({
+        communityId,
+        name: newGroupName.trim(),
+        description: newGroupDescription.trim() || undefined,
+        category: newGroupCategory.trim() || 'General Fellowship',
+        privacySetting: newGroupPrivacy,
+        onlyAdminsCanPost: newGroupAdminsOnly,
+      });
+      const freshGroups = await mobileCommunityApi.getMyGroups();
+      setGroups(freshGroups);
+      const createdGroup = freshGroups.find((group) => group.id === result.group.id) || result.group;
+      setSelectedGroup(createdGroup as MobileGroup);
+      await AsyncStorage.setItem('@daily_love_for_jesus:last_community_group', String(result.group.id));
+      await loadGroupDetails(result.group.id);
+      setNewGroupName('');
+      setNewGroupDescription('');
+      setShowCreateGroup(false);
+      Alert.alert(
+        'Group created',
+        `${result.group.name} is ready. Invitation code: ${result.inviteCode}${result.realtimeMirror === 'pending' ? '\n\nThe group was created, but its Realtime mirror still needs synchronization.' : ''}`,
+      );
+    } catch (err: any) {
+      Alert.alert('Could not create group', err.message || 'Check your community permissions and try again.');
+    } finally {
+      setIsCreatingGroup(false);
+    }
+  };
+
   const handleJoinClass = async () => {
     if (!inviteCode.trim()) {
       Alert.alert('Required', 'Please enter a 6-digit class code (e.g. LF8421).');
@@ -379,9 +447,16 @@ export function CommunityScreen() {
         inviteCode.trim().toUpperCase(),
         userWhatsApp.trim() || undefined
       );
-      Alert.alert('Success 🎉', `You have joined "${res.group?.name || 'the class'}"!`);
+      Alert.alert('Success', `You have joined "${res.groupName || res.group?.name || 'the group'}".`);
       setInviteCode('');
-      loadMyGroups();
+      const freshGroups = await mobileCommunityApi.getMyGroups();
+      setGroups(freshGroups);
+      const joinedGroup = freshGroups.find((group) => group.id === res.groupId) || freshGroups[0];
+      if (joinedGroup) {
+        setSelectedGroup(joinedGroup);
+        await AsyncStorage.setItem('@daily_love_for_jesus:last_community_group', String(joinedGroup.id));
+        await loadGroupDetails(joinedGroup.id);
+      }
     } catch (err: any) {
       Alert.alert('Join Failed', err.message || 'Invalid or expired class code.');
     } finally {
@@ -450,6 +525,96 @@ export function CommunityScreen() {
       <NavBar title="Sunday School & Fellowship" onBack={() => navigation.goBack()} />
 
       <ScrollView className="flex-1 p-4" contentContainerStyle={{ paddingBottom: 60 }}>
+        {groupPermissions?.canCreateGroup && (
+          <GlassCard title="Group management" subtitle="Create a real group in a community where you have permission">
+            <View className="space-y-3 mt-2">
+              <TouchableOpacity
+                onPress={() => setShowCreateGroup((value) => !value)}
+                className="bg-amber-500 py-3 rounded-xl items-center"
+              >
+                <Text className="text-slate-950 text-xs font-bold">{showCreateGroup ? 'Close group form' : 'Create a group'}</Text>
+              </TouchableOpacity>
+              {showCreateGroup && (
+                <View className="space-y-3">
+                  <TextInput
+                    value={newGroupName}
+                    onChangeText={setNewGroupName}
+                    placeholder="Group name"
+                    placeholderTextColor="#94a3b8"
+                    maxLength={100}
+                    className="bg-white/10 text-white rounded-xl px-4 py-3 border border-white/10 text-sm"
+                  />
+                  <TextInput
+                    value={newGroupDescription}
+                    onChangeText={setNewGroupDescription}
+                    placeholder="Description (optional)"
+                    placeholderTextColor="#94a3b8"
+                    multiline
+                    numberOfLines={3}
+                    maxLength={2000}
+                    className="bg-white/10 text-white rounded-xl px-4 py-3 border border-white/10 text-sm min-h-20"
+                  />
+                  <TextInput
+                    value={newGroupCategory}
+                    onChangeText={setNewGroupCategory}
+                    placeholder="Category"
+                    placeholderTextColor="#94a3b8"
+                    maxLength={100}
+                    className="bg-white/10 text-white rounded-xl px-4 py-3 border border-white/10 text-sm"
+                  />
+                  {groupPermissions.communities.length > 1 && (
+                    <View className="space-y-2">
+                      <Text className="text-white/60 text-[10px] font-bold uppercase tracking-wider">Choose community</Text>
+                      <View className="flex-row flex-wrap gap-2">
+                        {groupPermissions.communities.map((community) => (
+                          <TouchableOpacity
+                            key={community.id}
+                            onPress={() => setNewGroupCommunityId(community.id)}
+                            className={`rounded-xl border px-3 py-2 ${newGroupCommunityId === community.id ? 'bg-amber-500 border-amber-400' : 'bg-white/5 border-white/10'}`}
+                          >
+                            <Text className={`text-[10px] font-bold ${newGroupCommunityId === community.id ? 'text-slate-950' : 'text-white'}`}>{community.name}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  )}
+                  <View className="space-y-2">
+                    <Text className="text-white/60 text-[10px] font-bold uppercase tracking-wider">Visibility</Text>
+                    <View className="flex-row flex-wrap gap-2">
+                      {(['public', 'private', ...(groupPermissions.isPlatformGroupManager ? ['hidden'] : [])] as Array<'public' | 'private' | 'hidden'>).map((value) => (
+                        <TouchableOpacity
+                          key={value}
+                          onPress={() => setNewGroupPrivacy(value)}
+                          className={`rounded-xl border px-3 py-2 ${newGroupPrivacy === value ? 'bg-amber-500 border-amber-400' : 'bg-white/5 border-white/10'}`}
+                        >
+                          <Text className={`text-[10px] font-bold capitalize ${newGroupPrivacy === value ? 'text-slate-950' : 'text-white'}`}>{value}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                  <View className="flex-row items-center justify-between rounded-xl bg-white/5 border border-white/10 p-3">
+                    <Text className="text-white/80 text-xs flex-1 pr-3">Only group admins and teachers can post</Text>
+                    <Switch
+                      value={newGroupAdminsOnly}
+                      onValueChange={setNewGroupAdminsOnly}
+                      trackColor={{ false: '#475569', true: '#d97706' }}
+                      thumbColor={newGroupAdminsOnly ? '#fff7ed' : '#e2e8f0'}
+                    />
+                  </View>
+                  <TouchableOpacity
+                    onPress={handleCreateGroup}
+                    disabled={isCreatingGroup || !newGroupName.trim()}
+                    className="bg-amber-500 active:bg-amber-600 py-3 rounded-xl items-center disabled:opacity-50"
+                  >
+                    {isCreatingGroup ? <ActivityIndicator size="small" color="#0f172a" /> : <Text className="text-slate-950 text-xs font-bold">Create group</Text>}
+                  </TouchableOpacity>
+                  <Text className="text-white/40 text-[10px]">A unique invitation code is generated automatically and you are added as the group teacher.</Text>
+                </View>
+              )}
+            </View>
+          </GlassCard>
+        )}
+
         {/* ── 1. Join Class Code Card with WhatsApp Number ── */}
         <GlassCard title="Join Sunday School Class" subtitle="Enter class code and your WhatsApp number">
           <View className="space-y-2 mt-2">
@@ -489,15 +654,20 @@ export function CommunityScreen() {
         {/* ── 2. My Enrolled Classes Tabs ── */}
         {groups.length > 0 && (
           <View className="my-4">
-            <Text className="text-white/60 text-xs font-bold uppercase tracking-wider mb-2">
+            <Text className="text-white/60 text-xs font-bold uppercase tracking-wider mb-1">
               My Classes & Fellowships
+            </Text>
+            <Text className="text-white/40 text-[10px] mb-2">
+              Your joined groups stay here. Tap one to reopen it; you only need an invitation code the first time.
             </Text>
             <View className="flex-row flex-wrap gap-2">
               {groups.map((g) => (
                 <TouchableOpacity
                   key={g.id}
+                  accessibilityRole="link"
                   onPress={() => {
                     setSelectedGroup(g);
+                    void AsyncStorage.setItem('@daily_love_for_jesus:last_community_group', String(g.id));
                     loadGroupDetails(g.id);
                   }}
                   className={`px-4 py-2.5 rounded-xl border flex-row items-center space-x-2 ${

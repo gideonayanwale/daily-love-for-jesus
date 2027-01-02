@@ -1,7 +1,8 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { getDb, getSupabaseDb } from "../queries/connection";
+import { getDb } from "../queries/connection";
+import { getSupabaseServiceRoleClient } from "../lib/supabase";
 type Database = Awaited<ReturnType<typeof getDb>>;
 type CloudinaryBindings = { CLOUDINARY_CLOUD_NAME?: string; CLOUDINARY_API_KEY?: string; CLOUDINARY_API_SECRET?: string };
 type KeyEnvelopeInput = { recipientDeviceId: string; nonce: string; ciphertext: string; signature: string };
@@ -38,10 +39,17 @@ async function requireChannelMember(db: Database, userId: string, type: string, 
 }
 
 async function isVerifiedPlatformModerator(userId: string): Promise<boolean> {
-  const accountDb = await getSupabaseDb();
-  if (!accountDb) throw new AuthorizationError("Supabase account database is unavailable", 503);
-  const profile = await accountDb.query.users.findFirst({ where: eq(users.id, userId) });
-  return Boolean(profile && (profile.role === "elevated_admin" || isConfiguredSuperAdmin({ id: profile.id, email: profile.email })));
+  const { data: profile, error } = await getSupabaseServiceRoleClient()
+    .from("users")
+    .select("id,email,role")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw new AuthorizationError("Supabase account role could not be verified", 503);
+  return Boolean(profile && (
+    profile.role === "elevated_admin" ||
+    profile.role === "superadmin" ||
+    isConfiguredSuperAdmin({ id: profile.id, email: profile.email })
+  ));
 }
 
 async function toPublicChatMessage<T extends { channelType: string; communityId?: string | null; groupId?: number | null; senderId: string; senderName?: string | null; senderAvatar?: string | null; senderRole?: string | null }>(message: T, viewerId: string) {

@@ -139,22 +139,53 @@ export class SyncService {
     const started = Date.now();
     let rowsSynced = 0;
     const errors: string[] = [];
-    const source = this.dbService.getSupabaseDb();
     const target = this.dbService.getNeonDb();
-    if (!source || !target) {
-      return { tableName: 'users', direction: 'supabase→neon', rowsSynced, durationMs: Date.now() - started, errors: ['Both account databases must be configured.'] };
+    if (!target) {
+      return { tableName: 'users', direction: 'supabase→neon', rowsSynced, durationMs: Date.now() - started, errors: ['Neon content database is unavailable.'] };
     }
+
+    let source: any = null;
+    try { source = this.dbService.getSupabaseDb(); } catch { /* service-role REST below */ }
+    const accountRest = this.dbService.getAccountRestClient();
+
     try {
       const pageSize = 500;
       let offset = 0;
       while (true) {
-        const rows = await source.select({
-          id: schema.users.id, email: schema.users.email, name: schema.users.name,
-          avatar: schema.users.avatar, phone: schema.users.phone,
-          whatsappNumber: schema.users.whatsappNumber, role: schema.users.role,
-          createdAt: schema.users.createdAt, updatedAt: schema.users.updatedAt,
-          lastSignInAt: schema.users.lastSignInAt,
-        }).from(schema.users).orderBy(asc(schema.users.id)).limit(pageSize).offset(offset);
+        let rows: any[] = [];
+        if (source) {
+          try {
+            rows = await source.select({
+              id: schema.users.id, email: schema.users.email, name: schema.users.name,
+              avatar: schema.users.avatar, phone: schema.users.phone,
+              whatsappNumber: schema.users.whatsappNumber, role: schema.users.role,
+              createdAt: schema.users.createdAt, updatedAt: schema.users.updatedAt,
+              lastSignInAt: schema.users.lastSignInAt,
+            }).from(schema.users).orderBy(asc(schema.users.id)).limit(pageSize).offset(offset);
+          } catch (directError) {
+            this.logger.warn(`Direct Supabase user synchronization failed; switching to service-role REST: ${directError instanceof Error ? directError.message : 'unknown error'}`);
+            source = null;
+          }
+        }
+        if (!source) {
+          const { data, error } = await accountRest.from('users')
+            .select('id,email,name,avatar,phone,whatsapp_number,role,created_at,updated_at,last_sign_in_at')
+            .order('id', { ascending: true })
+            .range(offset, offset + pageSize - 1);
+          if (error) throw new Error(`Supabase REST user synchronization failed: ${error.message}`);
+          rows = (data ?? []).map((row: any) => ({
+            id: row.id,
+            email: row.email ?? null,
+            name: row.name ?? null,
+            avatar: row.avatar ?? null,
+            phone: row.phone ?? null,
+            whatsappNumber: row.whatsapp_number ?? null,
+            role: row.role ?? 'user',
+            createdAt: row.created_at ? new Date(row.created_at) : new Date(),
+            updatedAt: row.updated_at ? new Date(row.updated_at) : new Date(),
+            lastSignInAt: row.last_sign_in_at ? new Date(row.last_sign_in_at) : new Date(),
+          }));
+        }
         if (!rows.length) break;
         await target.insert(schema.users).values(rows).onConflictDoUpdate({
           target: schema.users.id,
@@ -177,13 +208,19 @@ export class SyncService {
 
   private async syncPublicContentToSupabase(): Promise<SyncResult[]> {
     const source = this.dbService.getNeonDb();
-    const target = this.dbService.getSupabaseDb();
-    if (!source || !target) {
+    let target: any = null;
+    try { target = this.dbService.getSupabaseDb(); } catch { /* service-role REST below */ }
+    const targetRest = this.dbService.getAccountRestClient();
+    if (!source) {
       return ['bible_books', 'bible_verses', 'hymns', 'devotionals'].map((tableName) => ({
         tableName, direction: 'neon→supabase', rowsSynced: 0, durationMs: 0,
-        errors: ['Both content databases must be configured.'],
+        errors: ['Neon content database is unavailable.'],
       }));
     }
+    const toSnakeCase = (value: string) => value.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+    const toSupabaseRow = (row: Record<string, unknown>) => Object.fromEntries(
+      Object.entries(row).map(([key, value]) => [toSnakeCase(key), value]),
+    );
 
     const results: SyncResult[] = [];
     const replicate = async (tableName: string, loadPage: (offset: number, limit: number) => Promise<any[]>, write: (batch: any[]) => Promise<void>) => {
@@ -203,7 +240,18 @@ export class SyncService {
         }
         const sequenceName = ({ bible_books: 'bible_books', bible_verses: 'bible_verses', hymns: 'hymns', devotionals: 'devotionals' } as Record<string, string>)[tableName];
         if (sequenceName) {
-          await target.execute(sql.raw("SELECT setval(pg_get_serial_sequence('public." + sequenceName + "', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM public." + sequenceName + "), 1), 1), true)"));
+          if (target) {
+            try {
+              await target.execute(sql.raw("SELECT setval(pg_get_serial_sequence('public." + sequenceName + "', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM public." + sequenceName + "), 1), 1), true)"));
+            } catch (sequenceError) {
+              this.logger.warn(`Direct Supabase sequence repair failed for ${tableName}; retrying with service-role RPC: ${sequenceError instanceof Error ? sequenceError.message : 'unknown error'}`);
+              const { error } = await targetRest.rpc('sync_public_content_sequence', { p_table_name: sequenceName });
+              if (error) throw new Error(`Supabase sequence repair failed for ${tableName}: ${error.message}`);
+            }
+          } else {
+            const { error } = await targetRest.rpc('sync_public_content_sequence', { p_table_name: sequenceName });
+            if (error) throw new Error(`Supabase sequence repair failed for ${tableName}: ${error.message}`);
+          }
         }
       } catch (error) {
         errors.push(error instanceof Error ? error.message : 'Unknown replication error');
@@ -214,51 +262,124 @@ export class SyncService {
 
     await replicate('bible_books',
       (offset, limit) => source.select().from(schema.bibleBooks).orderBy(asc(schema.bibleBooks.id)).limit(limit).offset(offset),
-      (batch) => target.insert(schema.bibleBooks).values(batch).onConflictDoUpdate({
-        target: schema.bibleBooks.id,
-        set: {
-          bookNumber: sql`excluded.book_number`, name: sql`excluded.name`,
-          shortName: sql`excluded.short_name`, testament: sql`excluded.testament`,
-          genre: sql`excluded.genre`, chapters: sql`excluded.chapters`, order: sql`excluded."order"`,
-        },
-      }));
+      async (batch) => {
+        if (target) {
+          try {
+            const table = [schema.bibleBooks, schema.bibleVerses, schema.hymns, schema.devotionals][0];
+            if (0 === 0) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.bibleBooks.id,
+              set: { bookNumber: sql`excluded.book_number`, name: sql`excluded.name`, shortName: sql`excluded.short_name`, testament: sql`excluded.testament`, genre: sql`excluded.genre`, chapters: sql`excluded.chapters`, order: sql`excluded."order"` },
+            });
+            if (0 === 1) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.bibleVerses.id,
+              set: { bookId: sql`excluded.book_id`, bookNumber: sql`excluded.book_number`, chapter: sql`excluded.chapter`, verse: sql`excluded.verse`, text: sql`excluded.text` },
+            });
+            if (0 === 2) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.hymns.id,
+              set: { hymnNumber: sql`excluded.hymn_number`, title: sql`excluded.title`, author: sql`excluded.author`, composer: sql`excluded.composer`, meter: sql`excluded.meter`, key: sql`excluded.key`, stanzas: sql`excluded.stanzas`, chorus: sql`excluded.chorus`, category: sql`excluded.category` },
+            });
+            return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.devotionals.id,
+              set: { title: sql`excluded.title`, language: sql`excluded.language`, scripture: sql`excluded.scripture`, scriptureText: sql`excluded.scripture_text`, body: sql`excluded.body`, reflection: sql`excluded.reflection`, prayer: sql`excluded.prayer`, topic: sql`excluded.topic`, declarationOfFaith: sql`excluded.declaration_of_faith`, dailyCapsule: sql`excluded.daily_capsule`, brothersKeeper: sql`excluded.brothers_keeper`, dailyBibleReading: sql`excluded.daily_bible_reading`, otherInfo: sql`excluded.other_info`, author: sql`excluded.author`, mediaUrl: sql`excluded.media_url`, source: sql`excluded.source`, devotionalDate: sql`excluded.devotional_date`, isPublished: sql`excluded.is_published`, updatedAt: sql`excluded.updated_at` },
+            });
+          } catch (directError) {
+            this.logger.warn(`Direct Supabase content upsert failed for ${['bible_books','bible_verses','hymns','devotionals'][0]}; switching to REST: ${directError instanceof Error ? directError.message : 'unknown error'}`);
+          }
+        }
+        const tableName = ['bible_books','bible_verses','hymns','devotionals'][0];
+        const { error } = await targetRest.from(tableName).upsert(batch.map(toSupabaseRow), { onConflict: 'id' });
+        if (error) throw new Error(`Supabase REST content upsert failed for ${tableName}: ${error.message}`);
+      });
     await replicate('bible_verses',
       (offset, limit) => source.select().from(schema.bibleVerses).orderBy(asc(schema.bibleVerses.id)).limit(limit).offset(offset),
-      (batch) => target.insert(schema.bibleVerses).values(batch).onConflictDoUpdate({
-        target: schema.bibleVerses.id,
-        set: {
-          bookId: sql`excluded.book_id`, bookNumber: sql`excluded.book_number`,
-          chapter: sql`excluded.chapter`, verse: sql`excluded.verse`, text: sql`excluded.text`,
-        },
-      }));
+      async (batch) => {
+        if (target) {
+          try {
+            const table = [schema.bibleBooks, schema.bibleVerses, schema.hymns, schema.devotionals][1];
+            if (1 === 0) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.bibleBooks.id,
+              set: { bookNumber: sql`excluded.book_number`, name: sql`excluded.name`, shortName: sql`excluded.short_name`, testament: sql`excluded.testament`, genre: sql`excluded.genre`, chapters: sql`excluded.chapters`, order: sql`excluded."order"` },
+            });
+            if (1 === 1) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.bibleVerses.id,
+              set: { bookId: sql`excluded.book_id`, bookNumber: sql`excluded.book_number`, chapter: sql`excluded.chapter`, verse: sql`excluded.verse`, text: sql`excluded.text` },
+            });
+            if (1 === 2) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.hymns.id,
+              set: { hymnNumber: sql`excluded.hymn_number`, title: sql`excluded.title`, author: sql`excluded.author`, composer: sql`excluded.composer`, meter: sql`excluded.meter`, key: sql`excluded.key`, stanzas: sql`excluded.stanzas`, chorus: sql`excluded.chorus`, category: sql`excluded.category` },
+            });
+            return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.devotionals.id,
+              set: { title: sql`excluded.title`, language: sql`excluded.language`, scripture: sql`excluded.scripture`, scriptureText: sql`excluded.scripture_text`, body: sql`excluded.body`, reflection: sql`excluded.reflection`, prayer: sql`excluded.prayer`, topic: sql`excluded.topic`, declarationOfFaith: sql`excluded.declaration_of_faith`, dailyCapsule: sql`excluded.daily_capsule`, brothersKeeper: sql`excluded.brothers_keeper`, dailyBibleReading: sql`excluded.daily_bible_reading`, otherInfo: sql`excluded.other_info`, author: sql`excluded.author`, mediaUrl: sql`excluded.media_url`, source: sql`excluded.source`, devotionalDate: sql`excluded.devotional_date`, isPublished: sql`excluded.is_published`, updatedAt: sql`excluded.updated_at` },
+            });
+          } catch (directError) {
+            this.logger.warn(`Direct Supabase content upsert failed for ${['bible_books','bible_verses','hymns','devotionals'][1]}; switching to REST: ${directError instanceof Error ? directError.message : 'unknown error'}`);
+          }
+        }
+        const tableName = ['bible_books','bible_verses','hymns','devotionals'][1];
+        const { error } = await targetRest.from(tableName).upsert(batch.map(toSupabaseRow), { onConflict: 'id' });
+        if (error) throw new Error(`Supabase REST content upsert failed for ${tableName}: ${error.message}`);
+      });
     await replicate('hymns',
       (offset, limit) => source.select().from(schema.hymns).orderBy(asc(schema.hymns.id)).limit(limit).offset(offset),
-      (batch) => target.insert(schema.hymns).values(batch).onConflictDoUpdate({
-        target: schema.hymns.id,
-        set: {
-          hymnNumber: sql`excluded.hymn_number`, title: sql`excluded.title`,
-          author: sql`excluded.author`, composer: sql`excluded.composer`,
-          meter: sql`excluded.meter`, key: sql`excluded.key`,
-          stanzas: sql`excluded.stanzas`, chorus: sql`excluded.chorus`,
-          category: sql`excluded.category`,
-        },
-      }));
+      async (batch) => {
+        if (target) {
+          try {
+            const table = [schema.bibleBooks, schema.bibleVerses, schema.hymns, schema.devotionals][2];
+            if (2 === 0) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.bibleBooks.id,
+              set: { bookNumber: sql`excluded.book_number`, name: sql`excluded.name`, shortName: sql`excluded.short_name`, testament: sql`excluded.testament`, genre: sql`excluded.genre`, chapters: sql`excluded.chapters`, order: sql`excluded."order"` },
+            });
+            if (2 === 1) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.bibleVerses.id,
+              set: { bookId: sql`excluded.book_id`, bookNumber: sql`excluded.book_number`, chapter: sql`excluded.chapter`, verse: sql`excluded.verse`, text: sql`excluded.text` },
+            });
+            if (2 === 2) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.hymns.id,
+              set: { hymnNumber: sql`excluded.hymn_number`, title: sql`excluded.title`, author: sql`excluded.author`, composer: sql`excluded.composer`, meter: sql`excluded.meter`, key: sql`excluded.key`, stanzas: sql`excluded.stanzas`, chorus: sql`excluded.chorus`, category: sql`excluded.category` },
+            });
+            return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.devotionals.id,
+              set: { title: sql`excluded.title`, language: sql`excluded.language`, scripture: sql`excluded.scripture`, scriptureText: sql`excluded.scripture_text`, body: sql`excluded.body`, reflection: sql`excluded.reflection`, prayer: sql`excluded.prayer`, topic: sql`excluded.topic`, declarationOfFaith: sql`excluded.declaration_of_faith`, dailyCapsule: sql`excluded.daily_capsule`, brothersKeeper: sql`excluded.brothers_keeper`, dailyBibleReading: sql`excluded.daily_bible_reading`, otherInfo: sql`excluded.other_info`, author: sql`excluded.author`, mediaUrl: sql`excluded.media_url`, source: sql`excluded.source`, devotionalDate: sql`excluded.devotional_date`, isPublished: sql`excluded.is_published`, updatedAt: sql`excluded.updated_at` },
+            });
+          } catch (directError) {
+            this.logger.warn(`Direct Supabase content upsert failed for ${['bible_books','bible_verses','hymns','devotionals'][2]}; switching to REST: ${directError instanceof Error ? directError.message : 'unknown error'}`);
+          }
+        }
+        const tableName = ['bible_books','bible_verses','hymns','devotionals'][2];
+        const { error } = await targetRest.from(tableName).upsert(batch.map(toSupabaseRow), { onConflict: 'id' });
+        if (error) throw new Error(`Supabase REST content upsert failed for ${tableName}: ${error.message}`);
+      });
     await replicate('devotionals',
       (offset, limit) => source.select().from(schema.devotionals).orderBy(asc(schema.devotionals.id)).limit(limit).offset(offset),
-      (batch) => target.insert(schema.devotionals).values(batch).onConflictDoUpdate({
-        target: schema.devotionals.id,
-        set: {
-          title: sql`excluded.title`, language: sql`excluded.language`, scripture: sql`excluded.scripture`,
-          scriptureText: sql`excluded.scripture_text`, body: sql`excluded.body`,
-          reflection: sql`excluded.reflection`, prayer: sql`excluded.prayer`,
-          topic: sql`excluded.topic`, declarationOfFaith: sql`excluded.declaration_of_faith`,
-          dailyCapsule: sql`excluded.daily_capsule`, brothersKeeper: sql`excluded.brothers_keeper`,
-          dailyBibleReading: sql`excluded.daily_bible_reading`, otherInfo: sql`excluded.other_info`,
-          author: sql`excluded.author`, mediaUrl: sql`excluded.media_url`, source: sql`excluded.source`,
-          devotionalDate: sql`excluded.devotional_date`, isPublished: sql`excluded.is_published`,
-          updatedAt: sql`excluded.updated_at`,
-        },
-      }));
+      async (batch) => {
+        if (target) {
+          try {
+            const table = [schema.bibleBooks, schema.bibleVerses, schema.hymns, schema.devotionals][3];
+            if (3 === 0) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.bibleBooks.id,
+              set: { bookNumber: sql`excluded.book_number`, name: sql`excluded.name`, shortName: sql`excluded.short_name`, testament: sql`excluded.testament`, genre: sql`excluded.genre`, chapters: sql`excluded.chapters`, order: sql`excluded."order"` },
+            });
+            if (3 === 1) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.bibleVerses.id,
+              set: { bookId: sql`excluded.book_id`, bookNumber: sql`excluded.book_number`, chapter: sql`excluded.chapter`, verse: sql`excluded.verse`, text: sql`excluded.text` },
+            });
+            if (3 === 2) return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.hymns.id,
+              set: { hymnNumber: sql`excluded.hymn_number`, title: sql`excluded.title`, author: sql`excluded.author`, composer: sql`excluded.composer`, meter: sql`excluded.meter`, key: sql`excluded.key`, stanzas: sql`excluded.stanzas`, chorus: sql`excluded.chorus`, category: sql`excluded.category` },
+            });
+            return await target.insert(table).values(batch).onConflictDoUpdate({
+              target: schema.devotionals.id,
+              set: { title: sql`excluded.title`, language: sql`excluded.language`, scripture: sql`excluded.scripture`, scriptureText: sql`excluded.scripture_text`, body: sql`excluded.body`, reflection: sql`excluded.reflection`, prayer: sql`excluded.prayer`, topic: sql`excluded.topic`, declarationOfFaith: sql`excluded.declaration_of_faith`, dailyCapsule: sql`excluded.daily_capsule`, brothersKeeper: sql`excluded.brothers_keeper`, dailyBibleReading: sql`excluded.daily_bible_reading`, otherInfo: sql`excluded.other_info`, author: sql`excluded.author`, mediaUrl: sql`excluded.media_url`, source: sql`excluded.source`, devotionalDate: sql`excluded.devotional_date`, isPublished: sql`excluded.is_published`, updatedAt: sql`excluded.updated_at` },
+            });
+          } catch (directError) {
+            this.logger.warn(`Direct Supabase content upsert failed for ${['bible_books','bible_verses','hymns','devotionals'][3]}; switching to REST: ${directError instanceof Error ? directError.message : 'unknown error'}`);
+          }
+        }
+        const tableName = ['bible_books','bible_verses','hymns','devotionals'][3];
+        const { error } = await targetRest.from(tableName).upsert(batch.map(toSupabaseRow), { onConflict: 'id' });
+        if (error) throw new Error(`Supabase REST content upsert failed for ${tableName}: ${error.message}`);
+      });
     return results;
   }
 

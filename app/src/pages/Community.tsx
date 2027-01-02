@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/hooks/useAuth'
 import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh'
 import { trpc } from '@/providers/trpc'
@@ -67,6 +67,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 export default function Community() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user, isSuperAdmin, isAuthenticated, isLoading: authLoading } = useAuth()
   const [inviteCode, setInviteCode] = useState('')
   const [userWhatsApp, setUserWhatsApp] = useState(() => {
@@ -78,6 +79,13 @@ export default function Community() {
   })
   const [isJoining, setIsJoining] = useState(false)
   const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null)
+  const [showCreateGroup, setShowCreateGroup] = useState(() => searchParams.get('createGroup') === '1')
+  const [newGroupName, setNewGroupName] = useState('')
+  const [newGroupDescription, setNewGroupDescription] = useState('')
+  const [newGroupCategory, setNewGroupCategory] = useState('General Fellowship')
+  const [newGroupCommunityId, setNewGroupCommunityId] = useState('')
+  const [newGroupPrivacy, setNewGroupPrivacy] = useState<'public' | 'private' | 'hidden'>('public')
+  const [newGroupAdminsOnly, setNewGroupAdminsOnly] = useState(false)
   const [teacherTab, setTeacherTab] = useState<'overview' | 'chat' | 'roster' | 'attendance' | 'report'>('overview')
 
   // Announcement composer state
@@ -100,6 +108,33 @@ export default function Community() {
   // tRPC queries
   const { data: myGroupsData, refetch: refetchGroups, isLoading: groupsLoading } =
     trpc.community.myGroups.useQuery(undefined, { enabled: isAuthenticated })
+  const { data: myCommunities } = trpc.community.myCommunities.useQuery(undefined, { enabled: isAuthenticated })
+  const isPlatformGroupManager = isSuperAdmin || user?.role === 'elevated_admin'
+  const { data: managedCommunities } = trpc.community.listForRoleManagement.useQuery(undefined, {
+    enabled: isAuthenticated && isPlatformGroupManager,
+  })
+  const communityOptions = isPlatformGroupManager
+    ? (managedCommunities ?? [])
+    : (myCommunities ?? []).filter((community) => ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(community.role))
+  const canCreateGroup = isAuthenticated && (
+    isPlatformGroupManager ||
+    user?.role === 'admin' ||
+    (myCommunities ?? []).some((community) => ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(community.role))
+  )
+  const createGroupMutation = trpc.community.createGroup.useMutation({
+    onSuccess: async (result) => {
+      toast.success(result.inviteCode
+        ? `Group created. Join code: ${result.inviteCode}`
+        : 'Group created successfully.')
+      setNewGroupName('')
+      setNewGroupDescription('')
+      setShowCreateGroup(false)
+      setSearchParams(result.group?.id ? { group: String(result.group.id) } : {})
+      setSelectedGroupId(result.group?.id ?? null)
+      await refetchGroups()
+    },
+    onError: (error) => toast.error(error.message),
+  })
   const myGroups = myGroupsData as Array<{
     id: number
     name: string
@@ -108,8 +143,10 @@ export default function Community() {
     inviteCode?: string | null
   }> | undefined
 
-  // Auto-select first group
-  const activeGroupId = selectedGroupId ?? myGroups?.[0]?.id ?? null
+  // Previously joined groups are restored from the database and can be opened by URL.
+  const requestedGroupId = Number(searchParams.get('group'))
+  const requestedGroupIsJoined = Number.isSafeInteger(requestedGroupId) && myGroups?.some((group) => group.id === requestedGroupId)
+  const activeGroupId = selectedGroupId ?? (requestedGroupIsJoined ? requestedGroupId : myGroups?.[0]?.id ?? null)
 
   const { data: groupDetailsData, refetch: refetchDetails } =
     trpc.community.groupDetails.useQuery(
@@ -243,11 +280,29 @@ export default function Community() {
       setInviteCode('')
       refetchGroups()
       setSelectedGroupId(data.groupId)
+      setSearchParams({ group: String(data.groupId) })
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, 'Could not join class. Check the invite code.'))
     } finally {
       setIsJoining(false)
     }
+  }
+
+  const handleCreateGroup = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!newGroupName.trim()) return
+    if (!newGroupCommunityId && communityOptions.length > 0) {
+      toast.error('Choose the community where this group should be created.')
+      return
+    }
+    createGroupMutation.mutate({
+      communityId: newGroupCommunityId || communityOptions[0]?.id || undefined,
+      name: newGroupName.trim(),
+      description: newGroupDescription.trim() || undefined,
+      category: newGroupCategory.trim() || 'General Fellowship',
+      privacySetting: newGroupPrivacy,
+      onlyAdminsCanPost: newGroupAdminsOnly,
+    })
   }
 
   // Publish announcement
@@ -452,6 +507,115 @@ export default function Community() {
         </div>
       </div>
 
+      {/* Group creation is available to platform admins and Community Owners/Admins. */}
+      {canCreateGroup && (
+        <section className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Group management</h2>
+              <p className="mt-1 text-xs leading-5 text-zinc-500 dark:text-zinc-400">Create a real group in an approved community. Your role and community membership are checked by the server.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showCreateGroup
+                setShowCreateGroup(next)
+                if (!next && searchParams.get('createGroup') === '1') setSearchParams({})
+              }}
+              className="min-h-10 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-amber-500 dark:text-zinc-950"
+            >
+              {showCreateGroup ? 'Close' : 'Create group'}
+            </button>
+          </div>
+          {showCreateGroup && (
+            <form onSubmit={handleCreateGroup} className="space-y-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="min-w-0 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                  Group name
+                  <input
+                    value={newGroupName}
+                    onChange={(event) => setNewGroupName(event.target.value)}
+                    required
+                    minLength={3}
+                    maxLength={100}
+                    placeholder="e.g. Bible Study Circle"
+                    className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-normal text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                  Community
+                  <select
+                    value={newGroupCommunityId || communityOptions[0]?.id || ''}
+                    onChange={(event) => setNewGroupCommunityId(event.target.value)}
+                    disabled={communityOptions.length <= 1}
+                    className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-normal text-zinc-900 disabled:opacity-70 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="">Choose a community...</option>
+                    {communityOptions.map((community) => (
+                      <option key={community.id} value={community.id}>{community.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                  Category
+                  <input
+                    value={newGroupCategory}
+                    onChange={(event) => setNewGroupCategory(event.target.value)}
+                    maxLength={100}
+                    className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-normal text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                  Visibility
+                  <select
+                    value={newGroupPrivacy}
+                    onChange={(event) => setNewGroupPrivacy(event.target.value as 'public' | 'private' | 'hidden')}
+                    className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-normal text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="public">Public</option>
+                    <option value="private">Private (code required)</option>
+                    {isPlatformGroupManager && <option value="hidden">Hidden (platform admins only)</option>}
+                  </select>
+                </label>
+              </div>
+              <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                Description
+                <textarea
+                  value={newGroupDescription}
+                  onChange={(event) => setNewGroupDescription(event.target.value)}
+                  rows={2}
+                  maxLength={2000}
+                  placeholder="What is this group for?"
+                  className="mt-1 w-full min-w-0 resize-y rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-normal text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+              </label>
+              <label className="flex items-start gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={newGroupAdminsOnly}
+                  onChange={(event) => setNewGroupAdminsOnly(event.target.checked)}
+                  className="mt-0.5"
+                />
+                Only group admins and teachers can post announcements.
+              </label>
+              {communityOptions.length === 0 && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">No eligible community is available. A Community Owner or Community Admin must be assigned first.</p>
+              )}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[11px] leading-5 text-zinc-500">A unique invitation code is generated automatically. You are added as the group teacher.</p>
+                <button
+                  type="submit"
+                  disabled={createGroupMutation.isPending || communityOptions.length === 0 || !newGroupName.trim()}
+                  className="min-h-11 rounded-xl bg-amber-500 px-5 py-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
+                >
+                  {createGroupMutation.isPending ? 'Creating...' : 'Create group'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+
       {/* Join Group with 6-Digit Code */}
       <section className="bg-gradient-to-r from-amber-500 to-orange-500 rounded-2xl p-4 text-white shadow-md">
         <div className="flex items-center gap-2 mb-2">
@@ -504,8 +668,9 @@ export default function Community() {
             {myGroups.map((g) => {
               const isActive = g.id === activeGroupId
               return (
-                <button
+                <Link
                   key={g.id}
+                  to={`/community?group=${g.id}`}
                   onClick={() => {
                     setSelectedGroupId(g.id)
                     setTeacherTab('overview')
@@ -529,7 +694,7 @@ export default function Community() {
                   >
                     {g.role}
                   </span>
-                </button>
+                </Link>
               )
             })}
           </div>

@@ -1,18 +1,35 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import { getSupabaseAccessToken } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
-import { Loader2, Crown, ShieldCheck, UserCheck, RefreshCw } from 'lucide-react';
+import { Loader2, Crown, ShieldCheck, UserCheck, RefreshCw, Users, Search, ArrowLeftRight } from 'lucide-react';
 import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh';
 
 type DirectoryUser = {
   id: string;
   name: string | null;
   email: string | null;
+  avatar?: string | null;
+  phone?: string | null;
+  whatsappNumber?: string | null;
   role: string;
+  createdAt?: Date | string | null;
+  updatedAt?: Date | string | null;
+  lastSignInAt?: Date | string | null;
+  communityCount?: number;
+  groupCount?: number;
+  communities?: Array<{ id: string; name: string; role: string; joinedAt: Date | string }>;
+  groups?: Array<{ id: number; name: string; category: string; role: string; joinedAt: Date | string }>;
 };
+
+function formatDirectoryDate(value?: Date | string | null): string {
+  if (!value) return 'Not recorded';
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleString();
+}
 
 type PendingCommunity = {
   community: { id: string; name: string; description?: string | null };
@@ -45,6 +62,7 @@ async function readApiResponse<T>(response: Response): Promise<T> {
 
 export default function CommunityOwnerAdmin() {
   const utils = trpc.useUtils();
+  const navigate = useNavigate();
   const { user, isSuperAdmin } = useAuth();
   const [selectedCommunityId, setSelectedCommunityId] = useState('');
   const [selectedOwnerId, setSelectedOwnerId] = useState('');
@@ -54,6 +72,10 @@ export default function CommunityOwnerAdmin() {
   const [isLoadingAdminData, setIsLoadingAdminData] = useState(false);
   const [busyCommunityId, setBusyCommunityId] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [directorySearch, setDirectorySearch] = useState('');
+  const [roleDrafts, setRoleDrafts] = useState<Record<string, 'user' | 'admin' | 'elevated_admin'>>({});
+  const [selectedSuccessorId, setSelectedSuccessorId] = useState('');
+  const [isTransferringSuperAdmin, setIsTransferringSuperAdmin] = useState(false);
 
   const { data: communityRows, isLoading: communitiesLoading, error: communitiesError } =
     trpc.community.listForRoleManagement.useQuery();
@@ -151,7 +173,20 @@ export default function CommunityOwnerAdmin() {
     }
   };
 
-  const changeElevatedAdmin = async (targetUserId: string, targetRole: 'elevated_admin' | 'user') => {
+  const filteredDirectoryUsers = useMemo(() => {
+    const term = directorySearch.trim().toLowerCase();
+    if (!term) return directoryUsers;
+    return directoryUsers.filter((person) => [
+      person.name, person.email, person.phone, person.whatsappNumber, person.role,
+      ...(person.communities ?? []).map((community) => community.name),
+      ...(person.groups ?? []).map((group) => group.name),
+    ].some((value) => String(value ?? '').toLowerCase().includes(term)));
+  }, [directoryUsers, directorySearch]);
+
+  const changePlatformRole = async (
+    targetUserId: string,
+    targetRole: 'admin' | 'elevated_admin' | 'user',
+  ) => {
     setBusyUserId(targetUserId);
     try {
       const response = await fetch('/api/admin/elevate', {
@@ -160,12 +195,42 @@ export default function CommunityOwnerAdmin() {
         body: JSON.stringify({ targetUserId, targetRole }),
       });
       await readApiResponse<{ success?: boolean }>(response);
-      toast.success(targetRole === 'elevated_admin' ? 'Elevated Admin appointed.' : 'Elevated Admin access revoked.');
+      const label = targetRole === 'elevated_admin'
+        ? 'Elevated Admin'
+        : targetRole === 'admin' ? 'Admin' : 'ordinary User';
+      toast.success(`Platform role updated to ${label}.`);
+      setRoleDrafts((previous) => ({ ...previous, [targetUserId]: targetRole }));
       await loadAdminData();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Platform role change failed.');
     } finally {
       setBusyUserId(null);
+    }
+  };
+
+  const transferSuperAdmin = async () => {
+    const successor = directoryUsers.find((person) => person.id === selectedSuccessorId);
+    if (!successor || successor.role !== 'elevated_admin') {
+      toast.error('Choose an existing Elevated Admin first.');
+      return;
+    }
+    const name = successor.name || successor.email || 'the selected Elevated Admin';
+    if (!window.confirm(`Transfer Super Admin authority to ${name}? Your account will remain an Elevated Admin.`)) return;
+    setIsTransferringSuperAdmin(true);
+    try {
+      const response = await fetch('/api/admin/super-admin/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ targetUserId: successor.id }),
+      });
+      await readApiResponse<{ success?: boolean; message?: string }>(response);
+      toast.success('Super Admin authority transferred. Your account is now an Elevated Admin.');
+      setSelectedSuccessorId('');
+      await Promise.all([loadAdminData(), utils.auth.me.invalidate()]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Super Admin transfer failed.');
+    } finally {
+      setIsTransferringSuperAdmin(false);
     }
   };
 
@@ -287,36 +352,149 @@ export default function CommunityOwnerAdmin() {
         ))}
       </section>
 
-      {isSuperAdmin && (
-        <section className="space-y-3">
-          <div>
-            <h2 className="font-bold text-base text-zinc-900 dark:text-zinc-100">Elevated Admin appointments</h2>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">Only the configured Super Admin can appoint or revoke Elevated Admin access.</p>
+      <section className="space-y-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="font-bold text-base text-zinc-900 dark:text-zinc-100">Group management</h2>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">Create a working group inside an approved community. Community-level permissions are checked when the group is saved.</p>
           </div>
-          {isLoadingAdminData ? (
-            <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>
-          ) : (
-            <div className="space-y-2">
-              {directoryUsers.filter((person) => person.id !== user?.id && (person.role === 'user' || person.role === 'elevated_admin')).map((person) => (
-                <div key={person.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold truncate">{person.name || 'Member'}</p>
-                    <p className="text-xs text-zinc-500 truncate">{person.email} · {person.role}</p>
+          <Button onClick={() => navigate('/community?createGroup=1')}>
+            <Users className="mr-2 h-4 w-4" /> Create a group
+          </Button>
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-bold text-base text-zinc-900 dark:text-zinc-100">All users and administrators</h2>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">Account contact details, sign-in history, community roles and previously joined groups.</p>
+          </div>
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input
+              value={directorySearch}
+              onChange={(event) => setDirectorySearch(event.target.value)}
+              placeholder="Search people, roles or groups"
+              className="min-h-11 w-full rounded-xl border border-zinc-200 bg-white pl-9 pr-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+            />
+          </div>
+        </div>
+        {isLoadingAdminData ? (
+          <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>
+        ) : filteredDirectoryUsers.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-zinc-300 p-5 text-sm text-zinc-500 dark:border-zinc-700">No accounts match this search.</p>
+        ) : (
+          <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+            {filteredDirectoryUsers.map((person) => (
+              <article key={person.id} className="min-w-0 space-y-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+                <div className="flex min-w-0 items-start gap-3">
+                  {person.avatar ? (
+                    <img src={person.avatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                  ) : (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-sm font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                      {(person.name || person.email || 'U').slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm font-semibold text-zinc-900 dark:text-zinc-100">{person.name || 'Unnamed account'}</p>
+                    <p className="break-all text-xs text-zinc-500">{person.email || 'No email recorded'}</p>
+                    <span className="mt-1 inline-flex rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{person.role.replace('_', ' ')}</span>
                   </div>
-                  <Button
-                    size="sm"
-                    variant={person.role === 'elevated_admin' ? 'outline' : 'default'}
-                    disabled={busyUserId === person.id}
-                    onClick={() => void changeElevatedAdmin(person.id, person.role === 'elevated_admin' ? 'user' : 'elevated_admin')}
-                  >
-                    {busyUserId === person.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4 mr-1" />}
-                    {person.role === 'elevated_admin' ? 'Revoke' : 'Appoint'}
-                  </Button>
                 </div>
-              ))}
+                <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
+                  <div className="min-w-0"><dt className="text-zinc-500">Phone</dt><dd className="break-all text-zinc-800 dark:text-zinc-200">{person.phone || 'Not supplied'}</dd></div>
+                  <div className="min-w-0"><dt className="text-zinc-500">WhatsApp</dt><dd className="break-all text-zinc-800 dark:text-zinc-200">{person.whatsappNumber || 'Not supplied'}</dd></div>
+                  <div className="min-w-0"><dt className="text-zinc-500">Joined</dt><dd className="break-words text-zinc-800 dark:text-zinc-200">{formatDirectoryDate(person.createdAt)}</dd></div>
+                  <div className="min-w-0"><dt className="text-zinc-500">Last sign-in</dt><dd className="break-words text-zinc-800 dark:text-zinc-200">{formatDirectoryDate(person.lastSignInAt)}</dd></div>
+                  <div className="min-w-0"><dt className="text-zinc-500">Communities</dt><dd className="text-zinc-800 dark:text-zinc-200">{person.communityCount ?? person.communities?.length ?? 0}</dd></div>
+                  <div className="min-w-0"><dt className="text-zinc-500">Groups</dt><dd className="text-zinc-800 dark:text-zinc-200">{person.groupCount ?? person.groups?.length ?? 0}</dd></div>
+                </dl>
+                {(person.communities?.length ?? 0) > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Community memberships</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {person.communities!.map((community) => (
+                        <span key={community.id} className="max-w-full break-words rounded-lg bg-violet-50 px-2 py-1 text-[11px] text-violet-800 dark:bg-violet-950/40 dark:text-violet-200">
+                          {community.name} · {community.role.replace('_', ' ')}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {(person.groups?.length ?? 0) > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Joined groups</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {person.groups!.map((group) => (
+                        <span key={group.id} className="max-w-full break-words rounded-lg bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                          {group.name} · {group.role}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {isSuperAdmin && person.id !== user?.id && (
+                  <div className="flex flex-col gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800 sm:flex-row">
+                    <select
+                      aria-label={`Platform role for ${person.name || person.email || person.id}`}
+                      value={roleDrafts[person.id] ?? (['admin', 'elevated_admin'].includes(person.role) ? person.role as 'admin' | 'elevated_admin' : 'user')}
+                      onChange={(event) => setRoleDrafts((previous) => ({ ...previous, [person.id]: event.target.value as 'user' | 'admin' | 'elevated_admin' }))}
+                      className="min-h-10 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                    >
+                      <option value="user">Ordinary User</option>
+                      <option value="admin">Admin</option>
+                      <option value="elevated_admin">Elevated Admin</option>
+                    </select>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyUserId === person.id || (roleDrafts[person.id] ?? (['admin', 'elevated_admin'].includes(person.role) ? person.role : 'user')) === person.role}
+                      onClick={() => void changePlatformRole(person.id, roleDrafts[person.id] ?? (person.role === 'admin' || person.role === 'elevated_admin' ? person.role : 'user'))}
+                    >
+                      {busyUserId === person.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-1 h-4 w-4" />}
+                      Save role
+                    </Button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {isSuperAdmin && (
+        <>
+          <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900/60 dark:bg-amber-950/10">
+            <div>
+              <h2 className="font-bold text-base text-zinc-900 dark:text-zinc-100">Transfer Super Admin authority</h2>
+              <p className="mt-1 text-sm leading-6 text-zinc-600 dark:text-zinc-400">Select an existing Elevated Admin. The handover is recorded in the account database; your current account becomes an Elevated Admin and the selected person becomes the sole Super Admin.</p>
             </div>
-          )}
-        </section>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                value={selectedSuccessorId}
+                onChange={(event) => setSelectedSuccessorId(event.target.value)}
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+              >
+                <option value="">Choose an Elevated Admin...</option>
+                {directoryUsers.filter((person) => person.role === 'elevated_admin' && person.id !== user?.id).map((person) => (
+                  <option key={person.id} value={person.id}>{person.name || person.email || person.id}</option>
+                ))}
+              </select>
+              <Button
+                variant="destructive"
+                disabled={!selectedSuccessorId || isTransferringSuperAdmin}
+                onClick={() => void transferSuperAdmin()}
+              >
+                {isTransferringSuperAdmin ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowLeftRight className="mr-2 h-4 w-4" />}
+                Transfer authority
+              </Button>
+            </div>
+            {directoryUsers.every((person) => person.role !== 'elevated_admin' || person.id === user?.id) && (
+              <p className="text-xs text-amber-800 dark:text-amber-300">No successor is available yet. Appoint an Elevated Admin in the directory first.</p>
+            )}
+          </section>
+        </>
       )}
     </div>
   );

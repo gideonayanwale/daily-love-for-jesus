@@ -86,9 +86,9 @@ test('a matching Super Admin UUID with a different profile email is denied', asy
   assert.equal(await service.getUserRole('verified-super-admin'), 'user');
 });
 
-test('legacy admin profile values never grant platform authority', async () => {
+test('platform Admin profile values retain the Admin role without receiving Super Admin authority', async () => {
   const service = createService({ accountRole: 'admin' });
-  assert.equal(await service.getUserRole('legacy-admin'), 'user');
+  assert.equal(await service.getUserRole('legacy-admin'), 'admin');
 });
 
 test('configured Super Admin identity survives a direct account database outage', async () => {

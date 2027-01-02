@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getUserMock, findUserByIdMock, upsertUserMock } = vi.hoisted(() => ({
+const { getUserMock, findUserByIdMock, upsertUserMock, getSupabaseDbMock, settingRowsMock } = vi.hoisted(() => ({
   getUserMock: vi.fn(),
   findUserByIdMock: vi.fn(),
   upsertUserMock: vi.fn(),
+  getSupabaseDbMock: vi.fn(),
+  settingRowsMock: vi.fn(),
 }));
 
 vi.mock("./lib/supabase", () => ({
@@ -13,6 +15,10 @@ vi.mock("./lib/supabase", () => ({
 vi.mock("./queries/users", () => ({
   findUserById: findUserByIdMock,
   upsertUser: upsertUserMock,
+}));
+
+vi.mock("./queries/connection", () => ({
+  getSupabaseDb: getSupabaseDbMock,
 }));
 
 import { createContext } from "./context";
@@ -43,6 +49,14 @@ describe("authenticated profile provisioning", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    settingRowsMock.mockResolvedValue([]);
+    getSupabaseDbMock.mockResolvedValue({
+      select: () => ({
+        from: () => ({
+          where: () => ({ limit: settingRowsMock }),
+        }),
+      }),
+    });
   });
 
   it("creates a least-privileged profile for a valid first-time signup", async () => {
@@ -99,6 +113,41 @@ describe("authenticated profile provisioning", () => {
 
     expect(context.isSuperAdmin).toBe(true);
     expect(context.user?.role).toBe("user");
+  });
+
+  it("uses the database-backed Super Admin setting after authority has been transferred", async () => {
+    const profile = makeProfile("user");
+    vi.stubEnv("ADMIN_USER_ID", profile.id);
+    vi.stubEnv("ADMIN_EMAIL", profile.email);
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: {},
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+    settingRowsMock.mockResolvedValue([{ superAdminUserId: "22222222-2222-4222-8222-222222222222" }]);
+
+    const context = await makeContext("Bearer valid-access-token");
+
+    expect(context.isSuperAdmin).toBe(false);
+    expect(context.authError).toBe(false);
+  });
+
+  it("preserves a verified ordinary session when the platform authority lookup is unavailable", async () => {
+    const profile = makeProfile("user");
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: {},
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+    getSupabaseDbMock.mockRejectedValue(new Error("platform settings database unavailable"));
+
+    const context = await makeContext("Bearer valid-access-token");
+
+    expect(context.user).toEqual(profile);
+    expect(context.authError).toBe(false);
+    expect(context.isSuperAdmin).toBe(false);
   });
 
   it("rejects Super Admin when the verified email does not match the configured account", async () => {

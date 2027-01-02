@@ -87,13 +87,7 @@ export class SupabaseAuthGuard implements CanActivate {
       }
 
       const authUser = data.user;
-      request.isSuperAdmin = isConfiguredSuperAdmin(
-        { id: authUser.id, email: authUser.email },
-        {
-          userId: this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
-          email: this.configService?.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
-        },
-      );
+      request.isSuperAdmin = false;
       const insertData = {
         id: authUser.id,
         email: authUser.email ?? null,
@@ -179,6 +173,47 @@ export class SupabaseAuthGuard implements CanActivate {
       if (!appUser) {
         throw new UnauthorizedException('User profile could not be loaded from Supabase or its Neon replica.');
       }
+
+      // The DB-backed owner is authoritative after the first handover. The
+      // environment identity remains only as a verified bootstrap fallback.
+      let databaseSuperAdminId: string | null = null;
+      let authorityRead = false;
+      try {
+        const accountDb = this.dbService?.getAccountDb();
+        if (!accountDb) throw new Error('Supabase account database is unavailable.');
+        const settings = await accountDb
+          .select({ superAdminUserId: schema.platformAdminSettings.superAdminUserId })
+          .from(schema.platformAdminSettings)
+          .where(eq(schema.platformAdminSettings.id, 'primary'))
+          .limit(1);
+        authorityRead = true;
+        databaseSuperAdminId = settings[0]?.superAdminUserId ?? null;
+      } catch (settingError) {
+        try {
+          const supabase = this.getSupabaseAdmin();
+          if (!supabase) throw new Error('Supabase service client is unavailable.');
+          const { data, error } = await supabase
+            .from('platform_admin_settings')
+            .select('super_admin_user_id')
+            .eq('id', 'primary')
+            .maybeSingle();
+          if (error && error.code !== '42P01' && error.code !== 'PGRST205') throw error;
+          authorityRead = true;
+          databaseSuperAdminId = data?.super_admin_user_id ?? null;
+        } catch (restError) {
+          this.logger.error(`Database Super Admin authority could not be verified: ${restError instanceof Error ? restError.message : 'unknown error'}`);
+          throw new UnauthorizedException('Platform authority could not be verified.');
+        }
+      }
+      request.isSuperAdmin = authorityRead && databaseSuperAdminId
+        ? authUser.id === databaseSuperAdminId
+        : authorityRead && isConfiguredSuperAdmin(
+            { id: authUser.id, email: appUser.email ?? authUser.email },
+            {
+              userId: this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
+              email: this.configService?.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
+            },
+          );
 
       // Role is read only from the server-controlled application profile.
       // Sign-in never promotes, demotes, or overwrites an existing role.

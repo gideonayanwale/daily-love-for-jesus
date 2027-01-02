@@ -22,6 +22,8 @@ export const users = pgTable(
     email: varchar("email", { length: 320 }),
     name: varchar("name", { length: 255 }),
     avatar: text("avatar"),
+    phone: varchar("phone", { length: 50 }),
+    whatsappNumber: varchar("whatsapp_number", { length: 50 }),
     role: varchar("role", { length: 50 }).default("user").notNull(), // 'user' | 'admin' | 'elevated_admin'
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -34,6 +36,17 @@ export const users = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
+
+// ─── Platform Authority (authoritative in Supabase; mirrored schema) ─────────
+export const platformAdminSettings = pgTable(
+  "platform_admin_settings",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    superAdminUserId: uuid("super_admin_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+);
 
 // ─── Bible Books ─────────────────────────────────────────────────────────────
 export const bibleBooks = pgTable(
@@ -339,6 +352,7 @@ export const groupMembers = pgTable(
     invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
   },
   (table) => [
+    uniqueIndex("group_members_group_id_user_id_key").on(table.groupId, table.userId),
     index("idx_group_members_group_user").on(table.groupId, table.userId),
     index("idx_group_members_user").on(table.userId),
     index("idx_group_members_group_role").on(table.groupId, table.role),

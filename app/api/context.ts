@@ -1,6 +1,6 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
 import type { User } from "@db/schema";
-import { supabaseAdmin, type SupabaseAuthUser } from "./lib/supabase";
+import { getSupabaseServiceRoleClient, supabaseAdmin, type SupabaseAuthUser } from "./lib/supabase";
 import { isConfiguredSuperAdmin } from "./lib/super-admin-identity";
 import { findUserById, upsertUser } from "./queries/users";
 import * as cookie from "cookie";
@@ -74,17 +74,39 @@ export async function createContext(
   try {
     const identity = await authenticateSupabaseIdentity(opts.req.headers);
     ctx.user = identity?.user;
-    ctx.isSuperAdmin = Boolean(
-      suppliedCredential && identity && isConfiguredSuperAdmin({
-        id: identity.authUser.id,
-        email: identity.authUser.email,
-      }),
-    );
+
+    if (suppliedCredential && identity) {
+      try {
+        const { data: settings, error } = await getSupabaseServiceRoleClient()
+          .from("platform_admin_settings")
+          .select("super_admin_user_id")
+          .eq("id", "primary")
+          .maybeSingle();
+        if (error && error.code !== "42P01" && error.code !== "PGRST205") {
+          throw new Error(`The platform authority setting could not be read: ${error.message}`);
+        }
+        ctx.isSuperAdmin = settings?.super_admin_user_id
+          ? settings.super_admin_user_id === identity.authUser.id
+          : isConfiguredSuperAdmin({
+              id: identity.authUser.id,
+              email: identity.authUser.email,
+            });
+      } catch (authorityError) {
+        // The authenticated session remains valid for ordinary app usage.
+        // Platform privileges fail closed whenever the singleton is unavailable.
+        console.error("[auth] Platform authority could not be verified; denying Super Admin privileges:", authorityError);
+        ctx.isSuperAdmin = false;
+      }
+    } else {
+      ctx.isSuperAdmin = false;
+    }
+
     ctx.authError = suppliedCredential && !ctx.user;
     if (ctx.authError) ctx.isSuperAdmin = false;
   } catch {
     // Anonymous requests remain public; invalid supplied credentials do not.
     ctx.authError = suppliedCredential;
+    ctx.isSuperAdmin = false;
   }
   return ctx;
 }

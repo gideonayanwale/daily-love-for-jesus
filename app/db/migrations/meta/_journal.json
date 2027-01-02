@@ -78,6 +78,41 @@
       "when": 1798830600000,
       "tag": "0013_reading_activity_details",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798912200000,
+      "tag": "0014_platform_admin_settings_and_group_membership",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798912201000,
+      "tag": "0015_platform_admin_ring_group",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798912202000,
+      "tag": "0016_sync_platform_super_admin_profile_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798912203000,
+      "tag": "0017_platform_admin_role_rpcs",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798912204000,
+      "tag": "0018_sync_public_content_sequences",
+      "breakpoints": true
     }
   ]
 }

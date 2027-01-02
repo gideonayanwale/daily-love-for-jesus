@@ -68,6 +68,12 @@ function createContextHarness(options: {
     },
   };
 
+  const communityService = {
+    // Role verification is a separate server-side authority lookup from
+    // profile provisioning. Tests here exercise normal-user sessions.
+    getUserRole: async () => "user",
+  } as unknown as CommunityService;
+
   const service = new TrpcService(
     config as unknown as ConfigService,
     { getAccountDb: () => db, getNeonDb: () => null } as unknown as DatabaseService,
@@ -77,7 +83,7 @@ function createContextHarness(options: {
     {} as DevotionalsService,
     {} as TelegramService,
     {} as FavoritesService,
-    {} as CommunityService,
+    communityService,
   );
 
   const serviceWithClient = service as unknown as {

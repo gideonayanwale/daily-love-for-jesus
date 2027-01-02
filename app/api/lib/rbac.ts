@@ -1,4 +1,5 @@
 import { getDb, getSupabaseDb } from "../queries/connection";
+import { getSupabaseServiceRoleClient } from "./supabase";
 import { groupMembers, communityMembers, groups, users, type User } from "@db/schema";
 import { eq, and } from "drizzle-orm";
 import { authenticateSupabaseRequest } from "../context";
@@ -7,7 +8,37 @@ import { canManageCommunity } from "./community-role-authorization";
 
 function hasElevatedPlatformRole(user: Pick<User, "id" | "email" | "role"> | undefined): boolean {
   if (!user) return false;
-  return isConfiguredSuperAdmin({ id: user.id, email: user.email }) || user.role === "elevated_admin";
+  return isConfiguredSuperAdmin({ id: user.id, email: user.email }) ||
+    user.role === "superadmin" ||
+    user.role === "elevated_admin";
+}
+
+async function findAccountUser(userId: string): Promise<User> {
+  try {
+    const accountDb = await getSupabaseDb();
+    if (!accountDb) throw new Error("Supabase direct account database is unavailable.");
+    const row = await accountDb.query.users.findFirst({ where: eq(users.id, userId) });
+    if (row) return row;
+  } catch (error) {
+    console.warn(`[rbac] Direct Supabase role lookup failed for ${userId}; using service-role REST: ${error instanceof Error ? error.message : "unknown error"}`);
+  }
+
+  const { data, error } = await getSupabaseServiceRoleClient()
+    .from("users")
+    .select("id,email,name,avatar,phone,whatsapp_number,role")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw new AuthorizationError("The account role could not be verified.", 503);
+  if (!data) throw new AuthorizationError("The authenticated account profile could not be found.", 401);
+  return {
+    id: data.id,
+    email: data.email ?? null,
+    name: data.name ?? null,
+    avatar: data.avatar ?? null,
+    phone: data.phone ?? null,
+    whatsappNumber: data.whatsapp_number ?? null,
+    role: data.role ?? "user",
+  } as User;
 }
 
 export type GroupRole = "teacher" | "assistant_teacher" | "student" | "moderator";
@@ -92,11 +123,7 @@ export async function assertGroupMember(userId: string, groupId: number) {
 export async function assertCommunityAdmin(userId: string, communityId: string) {
   const db = await getDb();
 
-  const accountDb = await getSupabaseDb();
-  if (!accountDb) throw new AuthorizationError("Supabase account database is unavailable.", 503);
-  const userRecord = await accountDb.query.users.findFirst({
-    where: eq(users.id, userId),
-  });
+  const userRecord = await findAccountUser(userId);
   if (hasElevatedPlatformRole(userRecord)) {
     return { role: "COMMUNITY_ADMIN" as CommunityRole, status: "active" };
   }
@@ -124,11 +151,7 @@ export async function assertCommunityAdmin(userId: string, communityId: string) 
  * allowing them to assign Sunday School teachers.
  */
 export async function assertCanAssignTeacher(requestingUserId: string): Promise<void> {
-  const accountDb = await getSupabaseDb();
-  if (!accountDb) throw new AuthorizationError("Supabase account database is unavailable.", 503);
-  const userRecord = await accountDb.query.users.findFirst({
-    where: eq(users.id, requestingUserId),
-  });
+  const userRecord = await findAccountUser(requestingUserId);
   if (!hasElevatedPlatformRole(userRecord)) {
     throw new AuthorizationError('Only admins or elevated admins can assign Sunday School teachers', 403);
   }
@@ -150,11 +173,7 @@ export async function assertCanManageGroup(requestingUserId: string, groupId: nu
     throw new AuthorizationError(`Group ${groupId} was not found`, 404);
   }
 
-  const accountDb = await getSupabaseDb();
-  if (!accountDb) throw new AuthorizationError("Supabase account database is unavailable.", 503);
-  const userRecord = await accountDb.query.users.findFirst({
-    where: eq(users.id, requestingUserId),
-  });
+  const userRecord = await findAccountUser(requestingUserId);
   if (hasElevatedPlatformRole(userRecord)) {
     return;
   }

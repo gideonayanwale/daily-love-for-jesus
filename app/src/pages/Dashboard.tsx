@@ -45,7 +45,7 @@ export default function Dashboard() {
     : myCommunities?.some((community) => community.role === 'COMMUNITY_ADMIN')
       ? 'COMMUNITY_ADMIN'
       : undefined;
-  const canManageSundaySchool = isSuperAdmin || user?.role === 'elevated_admin' || Boolean(communityRole);
+  const canManageSundaySchool = isSuperAdmin || user?.role === 'elevated_admin' || user?.role === 'admin' || Boolean(communityRole);
 
   const { data: favorites } = trpc.favorite.list.useQuery(
     { userId: user?.id ?? '' },
@@ -77,7 +77,10 @@ export default function Dashboard() {
         ]
       : []),
     ...(canManageSundaySchool
-      ? [{ label: 'Sunday School', path: '/admin/teachers', Icon: GraduationCap, color: 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400' }]
+      ? [
+          { label: 'Sunday School', path: '/admin/teachers', Icon: GraduationCap, color: 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400' },
+          { label: 'Create a group', path: '/community?createGroup=1', Icon: Users, color: 'bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-400' },
+        ]
       : []),
   ];
 

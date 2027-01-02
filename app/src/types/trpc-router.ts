@@ -292,6 +292,19 @@ export const appRouter = t.router({
   community: t.router({
     myCommunities: t.procedure.query(async () => [] as any[]),
     myGroups: t.procedure.query(async () => [] as any[]),
+    createGroup: t.procedure.input(z.object({
+      communityId: z.string().uuid().optional(),
+      name: z.string().trim().min(3).max(100),
+      description: z.string().max(2000).optional(),
+      category: z.string().trim().max(100).optional(),
+      privacySetting: z.enum(["public", "private", "hidden"]).default("public"),
+      onlyAdminsCanPost: z.boolean().default(false),
+    })).mutation(async () => ({
+      success: true,
+      group: {} as any,
+      inviteCode: "",
+      realtimeMirror: "synced" as "synced" | "pending",
+    })),
     groupDetails: t.procedure.input(z.any()).query(async () => ({} as any)),
     teacherOverview: t.procedure.input(z.any()).query(async () => ({} as any)),
     registerPushToken: t.procedure.input(z.any()).mutation(async () => ({ success: true })),
