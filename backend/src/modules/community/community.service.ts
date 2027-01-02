@@ -3072,19 +3072,191 @@ export class CommunityService {
     };
   }
 
-  // ─── 7-Day Auto-Deletion Sweeper ───────────────────────────────────────────
+  // ─── 7-Day Archive-Then-Purge Lifecycle ───────────────────────────────────
+  /**
+   * Expired community/group messages are removed from the live table only after
+   * Cloudinary confirms the raw archive exists and its metadata is readable.
+   * Pinned/kept messages are deliberately excluded from both archive and purge.
+   */
   async cleanupExpiredChatMessages(requesterId: string) {
     await this.assertPlatformRole(requesterId, ['admin', 'superadmin']);
     const db = this.dbService.getDb();
-    const purged = await db.delete(schema.chatMessages)
-      .where(and(
-        sql`${schema.chatMessages.expiresAt} IS NOT NULL`,
-        sql`${schema.chatMessages.expiresAt} <= NOW()`,
-        eq(schema.chatMessages.isPinned, false),
-        eq(schema.chatMessages.isKept, false),
-      ))
-      .returning({ id: schema.chatMessages.id });
-    return { success: true, purgedCount: purged.length };
+    const credentials = this.parseCloudinaryUrl();
+    if (!credentials) {
+      throw new ServiceUnavailableException(
+        'Cloudinary archive is not configured. Expired messages were retained.',
+      );
+    }
+
+    const expired = await db.select({
+      id: schema.chatMessages.id,
+      channelType: schema.chatMessages.channelType,
+      communityId: schema.chatMessages.communityId,
+      groupId: schema.chatMessages.groupId,
+      senderId: schema.chatMessages.senderId,
+      receiverId: schema.chatMessages.receiverId,
+      content: schema.chatMessages.content,
+      mediaUrl: schema.chatMessages.mediaUrl,
+      isEncrypted: schema.chatMessages.isEncrypted,
+      isAnnouncement: schema.chatMessages.isAnnouncement,
+      createdAt: schema.chatMessages.createdAt,
+      expiresAt: schema.chatMessages.expiresAt,
+    }).from(schema.chatMessages).where(and(
+      sql`${schema.chatMessages.expiresAt} IS NOT NULL AND ${schema.chatMessages.expiresAt} <= NOW()`,
+      eq(schema.chatMessages.isDeleted, false),
+      eq(schema.chatMessages.isPinned, false),
+      eq(schema.chatMessages.isKept, false),
+      sql`${schema.chatMessages.channelType} IN ('community', 'group')`,
+    )).orderBy(asc(schema.chatMessages.expiresAt)).limit(100);
+
+    let archivedCount = 0;
+    let purgedCount = 0;
+    let failedCount = 0;
+    let deferredCount = 0;
+
+    for (const message of expired) {
+      // Create the durable manifest first; the unique message index makes retries idempotent.
+      await db.insert(schema.chatMessageArchives).values({
+        messageId: message.id,
+        channelType: message.channelType,
+        channelId: message.communityId || (message.groupId ? String(message.groupId) : 'unknown'),
+        storageProvider: 'cloudinary',
+        status: 'pending',
+        metadata: { communityId: message.communityId, groupId: message.groupId },
+      }).onConflictDoNothing({ target: schema.chatMessageArchives.messageId });
+
+      const [manifest] = await db.select().from(schema.chatMessageArchives)
+        .where(eq(schema.chatMessageArchives.messageId, message.id)).limit(1);
+      if (!manifest) {
+        failedCount += 1;
+        continue;
+      }
+
+      if (manifest.status === 'uploaded') {
+        const deleted = await db.delete(schema.chatMessages).where(and(
+          eq(schema.chatMessages.id, message.id),
+          eq(schema.chatMessages.isPinned, false),
+          eq(schema.chatMessages.isKept, false),
+          eq(schema.chatMessages.isDeleted, false),
+          sql`${schema.chatMessages.expiresAt} <= NOW()`,
+        )).returning({ id: schema.chatMessages.id });
+        purgedCount += deleted.length;
+        continue;
+      }
+
+      if (manifest.nextRetryAt && manifest.nextRetryAt.getTime() > Date.now()) {
+        deferredCount += 1;
+        continue;
+      }
+
+      try {
+        const publicId = `daily-love-chat-archives/${message.channelType}/message-${message.id}`;
+        const payload = JSON.stringify({
+          archiveVersion: 1,
+          archivedAt: new Date().toISOString(),
+          message: {
+            ...message,
+            // Sender identity is represented by the stable internal ID only.
+            senderId: message.senderId,
+            receiverId: message.receiverId,
+          },
+        });
+        const timestamp = Math.floor(Date.now() / 1000);
+        const folder = publicId.substring(0, publicId.lastIndexOf('/'));
+        const stringToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${credentials.apiSecret}`;
+        const signature = crypto.createHash('sha1').update(stringToSign).digest('hex');
+        const formData = new FormData();
+        formData.append('file', `data:application/json;base64,${Buffer.from(payload, 'utf8').toString('base64')}`);
+        formData.append('api_key', credentials.apiKey);
+        formData.append('timestamp', String(timestamp));
+        formData.append('folder', folder);
+        formData.append('public_id', publicId);
+        formData.append('signature', signature);
+
+        const uploadResponse = await fetch(
+          `https://api.cloudinary.com/v1_1/${credentials.cloudName}/raw/upload`,
+          { method: 'POST', body: formData },
+        );
+        if (!uploadResponse.ok) {
+          throw new Error(`Cloudinary upload failed with HTTP ${uploadResponse.status}: ${(await uploadResponse.text()).slice(0, 500)}`);
+        }
+        const uploaded = await uploadResponse.json() as {
+          public_id?: string; secure_url?: string; bytes?: number;
+        };
+        if (uploaded.public_id !== publicId || !uploaded.secure_url) {
+          throw new Error('Cloudinary upload response did not confirm the expected archive resource.');
+        }
+
+        // Verify through Cloudinary's authenticated Admin API before recording success.
+        const verifyUrl = new URL(`https://api.cloudinary.com/v1_1/${credentials.cloudName}/resources/raw/upload`);
+        verifyUrl.searchParams.append('public_ids[]', publicId);
+        const verifyResponse = await fetch(verifyUrl, {
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${credentials.apiKey}:${credentials.apiSecret}`).toString('base64')}`,
+          },
+        });
+        if (!verifyResponse.ok) {
+          throw new Error(`Cloudinary archive verification failed with HTTP ${verifyResponse.status}.`);
+        }
+        const verified = await verifyResponse.json() as {
+          resources?: Array<{ public_id?: string; secure_url?: string; bytes?: number }>;
+        };
+        const resource = verified.resources?.find((item) => item.public_id === publicId);
+        if (!resource?.secure_url || resource.public_id !== publicId) {
+          throw new Error('Cloudinary Admin API could not verify the uploaded archive.');
+        }
+
+        const checksum = crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+        await db.update(schema.chatMessageArchives).set({
+          storageProvider: 'cloudinary',
+          storagePublicId: publicId,
+          storageUrl: resource.secure_url,
+          checksum,
+          fileSizeBytes: resource.bytes ?? uploaded.bytes ?? Buffer.byteLength(payload, 'utf8'),
+          status: 'uploaded',
+          attemptCount: manifest.attemptCount + 1,
+          lastError: null,
+          archivedAt: new Date(),
+          nextRetryAt: null,
+          updatedAt: new Date(),
+        }).where(eq(schema.chatMessageArchives.id, manifest.id));
+        archivedCount += 1;
+
+        // Re-check retention flags and expiry at delete time to avoid racing a moderator's keep/pin.
+        const deleted = await db.delete(schema.chatMessages).where(and(
+          eq(schema.chatMessages.id, message.id),
+          eq(schema.chatMessages.isPinned, false),
+          eq(schema.chatMessages.isKept, false),
+          eq(schema.chatMessages.isDeleted, false),
+          sql`${schema.chatMessages.expiresAt} <= NOW()`,
+        )).returning({ id: schema.chatMessages.id });
+        purgedCount += deleted.length;
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : String(error);
+        const attempts = manifest.attemptCount + 1;
+        const retryDelayMinutes = Math.min(24 * 60, 2 ** Math.min(attempts, 10));
+        await db.update(schema.chatMessageArchives).set({
+          status: 'failed',
+          attemptCount: attempts,
+          lastError: messageText.slice(0, 2000),
+          nextRetryAt: new Date(Date.now() + retryDelayMinutes * 60 * 1000),
+          updatedAt: new Date(),
+        }).where(eq(schema.chatMessageArchives.id, manifest.id));
+        failedCount += 1;
+        this.logger.error(`Message #${message.id} archive failed; original retained: ${messageText}`);
+      }
+    }
+
+    return {
+      success: failedCount === 0,
+      scannedCount: expired.length,
+      archivedCount,
+      purgedCount,
+      failedCount,
+      deferredCount,
+      retainedCount: expired.length - purgedCount,
+      message: 'Only Cloudinary-verified, unpinned and unkept messages are purged. Failed or deferred messages remain available.',
+    };
   }
 
     // ─── Superadmin Cloudinary Backup Sync ─────────────────────────────────────
