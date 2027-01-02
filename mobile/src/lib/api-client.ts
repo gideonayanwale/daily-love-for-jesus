@@ -171,7 +171,9 @@ export interface MobileHymn {
 
 export const mobileHymnsApi = {
   getCachedList: async (category?: string): Promise<MobileHymn[]> => {
-    const endpoint = category ? `/api/hymns?category=${encodeURIComponent(category)}` : '/api/hymns';
+    const params = new URLSearchParams();
+    if (category) params.append('category', category);
+    const endpoint = params.toString() ? `/api/hymns?${params.toString()}` : '/api/hymns';
     try {
       const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}${endpoint}`);
       if (raw) {
