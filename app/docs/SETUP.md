@@ -237,15 +237,29 @@ vercel deploy --prod
 Once deployed, update `.env.production`:
 
 ```
-DATABASE_URL=postgresql://user:password@neon.tech/db
+NEON_DATABASE_URL=postgresql://user:password@neon.tech/db
 ```
 
 ### Run Migrations
 
 ```bash
 npm run db:migrate
-# Applies pending migrations to production
+# Applies pending, journaled Neon migrations using NEON_DATABASE_URL.
 ```
+
+The Drizzle migration journal at `db/migrations/meta/_journal.json` is the
+source of truth for Neon migrations. Every Neon-compatible SQL migration must
+have a journal entry; adding a SQL file without registering it does not make
+`drizzle-kit migrate` execute it. After changing the schema, run
+`npm run db:generate`, inspect the generated SQL for already-provisioned
+objects, and validate the resulting snapshot before committing.
+
+Supabase-only migrations are applied and tracked through the Supabase
+migration workflow, not the Neon Drizzle runner. In particular,
+`0010_supabase_database_realtime.sql` depends on Supabase Realtime objects,
+while `0011_reading_logs_rls.sql` is Neon-role-specific. Do not point the
+Neon Drizzle runner at the Supabase connection string or assume that an
+un-journaled Supabase SQL file will be applied by `npm run db:migrate`.
 
 ### Backup Database
 
