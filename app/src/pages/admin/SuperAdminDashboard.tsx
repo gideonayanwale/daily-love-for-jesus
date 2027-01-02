@@ -145,6 +145,12 @@ export default function SuperAdminDashboard() {
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:items-end">
+            <Link
+              to="/community?createGroup=1"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-amber-400"
+            >
+              <Users className="mr-2 h-4 w-4" /> Create a group
+            </Link>
             <Button
               variant="secondary"
               size="sm"
