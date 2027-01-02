@@ -36,7 +36,7 @@ COPY backend/ ./backend/
 COPY --from=frontend-builder /workspace/app/dist/public ./app/dist/public
 
 # Build TypeScript to backend/dist
-RUN npx --prefix backend tsc --project backend/tsconfig.json
+RUN npm --prefix backend run build
 
 # ── Stage 3: Production Minimal Runtime ───────────────────────────────────────
 FROM node:24-alpine AS runner
