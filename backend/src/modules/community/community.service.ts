@@ -1679,49 +1679,65 @@ export class CommunityService {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId)) {
       throw new BadRequestException('Target user ID must be a valid UUID.');
     }
-    const requesterRole = await this.getUserRole(requesterId);
-    if (requesterRole !== 'superadmin') {
+    if (await this.getUserRole(requesterId) !== 'superadmin') {
       throw new ForbiddenException('Only the current Super Admin can appoint or remove platform administrators.');
     }
     if (requesterId === targetUserId) {
       throw new ForbiddenException('You cannot change your own platform role.');
     }
 
-    const db = this.dbService.getAccountDb();
-    const targetRows = await db
-      .select()
-      .from(schema.users)
-      .where(eq(schema.users.id, targetUserId))
-      .limit(1);
-    if (!targetRows.length) throw new NotFoundException('Target user not found.');
+    const target = await this.getAccountUserProfile(targetUserId);
+    if (!target) throw new NotFoundException('Target user not found.');
     if (await this.getUserRole(targetUserId) === 'superadmin') {
       throw new ForbiddenException('The active Super Admin cannot be changed through this operation. Use Super Admin transfer instead.');
     }
 
     const now = new Date();
-    const updated = await db.transaction(async (tx) => {
-      const rows = await tx
-        .update(schema.users)
-        .set({ role: targetRole, updatedAt: now })
-        .where(eq(schema.users.id, targetUserId))
-        .returning();
-      if (!rows.length) throw new NotFoundException('Target user not found.');
+    let updated: any = null;
+    let accountDb: any = null;
+    try { accountDb = this.dbService.getAccountDb(); } catch { /* Supabase REST RPC is the fallback. */ }
 
-      await tx.insert(schema.auditLogs).values({
-        actorId: requesterId,
-        action: 'elevate_user_role',
-        resourceType: 'user',
-        resourceId: targetUserId,
-        metadata: { targetRole, requesterRole },
-        occurredAt: now,
+    if (accountDb) {
+      try {
+        const rows = await accountDb.transaction(async (tx: any) => {
+          const changed = await tx.update(schema.users)
+            .set({ role: targetRole, updatedAt: now })
+            .where(eq(schema.users.id, targetUserId))
+            .returning();
+          if (!changed.length) throw new NotFoundException('Target user not found.');
+          await tx.insert(schema.auditLogs).values({
+            actorId: requesterId,
+            action: 'elevate_user_role',
+            resourceType: 'user',
+            resourceId: targetUserId,
+            metadata: { targetRole, requesterRole: 'superadmin' },
+            occurredAt: now,
+          });
+          return changed[0];
+        });
+        updated = rows;
+      } catch (error) {
+        this.logger.warn(`Direct Supabase role update failed; retrying through the transactional service-role RPC: ${error instanceof Error ? error.message : 'unknown error'}`);
+      }
+    }
+
+    if (!updated) {
+      const result = await this.runAccountRoleRpc('set_platform_user_role', {
+        p_requester_id: requesterId,
+        p_target_user_id: targetUserId,
+        p_target_role: targetRole,
       });
-      return rows;
-    });
+      updated = {
+        ...target,
+        id: result?.id ?? targetUserId,
+        role: result?.role ?? targetRole,
+        updatedAt: result?.updatedAt ?? now,
+      };
+    }
 
     const neonDb = this.dbService.getNeonDb();
     if (neonDb) {
       try {
-        const target = targetRows[0];
         await neonDb.insert(schema.users).values({
           id: target.id,
           email: target.email,
@@ -1735,9 +1751,7 @@ export class CommunityService {
           set: { role: targetRole, updatedAt: now },
         });
       } catch (error) {
-        this.logger.error(
-          `Role mirror failed for user ${targetUserId}; Supabase remains authoritative: ${error instanceof Error ? error.message : 'unknown error'}`,
-        );
+        this.logger.error(`Role mirror failed for user ${targetUserId}; Supabase remains authoritative: ${error instanceof Error ? error.message : 'unknown error'}`);
       }
     }
 
@@ -1750,7 +1764,7 @@ export class CommunityService {
     return {
       success: true,
       message: `User ${targetUserId} has been updated to role ${targetRole}.`,
-      user: updated[0],
+      user: updated,
     };
   }
 
@@ -1765,46 +1779,60 @@ export class CommunityService {
       throw new BadRequestException('Choose a different Elevated Admin for the handover.');
     }
 
-    const accountDb = this.dbService.getAccountDb();
-    const targets = await accountDb.select().from(schema.users)
-      .where(eq(schema.users.id, targetUserId)).limit(1);
-    if (!targets.length) throw new NotFoundException('The selected user does not exist.');
-    if (targets[0].role !== 'elevated_admin') {
+    const [target, previous] = await Promise.all([
+      this.getAccountUserProfile(targetUserId),
+      this.getAccountUserProfile(requesterId),
+    ]);
+    if (!target) throw new NotFoundException('The selected user does not exist.');
+    if (target.role !== 'elevated_admin') {
       throw new BadRequestException('Only an existing Elevated Admin can become Super Admin. Appoint the person as Elevated Admin first.');
     }
-
-    const previousRows = await accountDb.select().from(schema.users)
-      .where(eq(schema.users.id, requesterId)).limit(1);
-    const previous = previousRows[0];
     if (!previous) throw new NotFoundException('The current Super Admin profile could not be found.');
-    const next = targets[0];
-    const now = new Date();
 
-    await accountDb.transaction(async (tx) => {
-      await tx.update(schema.users)
-        .set({ role: 'elevated_admin', updatedAt: now })
-        .where(eq(schema.users.id, requesterId));
-      await tx.update(schema.users)
-        .set({ role: 'superadmin', updatedAt: now })
-        .where(eq(schema.users.id, targetUserId));
-      await tx.insert(schema.platformAdminSettings).values({
-        id: 'primary',
-        superAdminUserId: targetUserId,
-        updatedBy: requesterId,
-        updatedAt: now,
-      }).onConflictDoUpdate({
-        target: schema.platformAdminSettings.id,
-        set: { superAdminUserId: targetUserId, updatedBy: requesterId, updatedAt: now },
+    const now = new Date();
+    let transferred = false;
+    let accountDb: any = null;
+    try { accountDb = this.dbService.getAccountDb(); } catch { /* Supabase REST RPC is the fallback. */ }
+
+    if (accountDb) {
+      try {
+        await accountDb.transaction(async (tx: any) => {
+          await tx.update(schema.users)
+            .set({ role: 'elevated_admin', updatedAt: now })
+            .where(eq(schema.users.id, requesterId));
+          await tx.update(schema.users)
+            .set({ role: 'superadmin', updatedAt: now })
+            .where(eq(schema.users.id, targetUserId));
+          await tx.insert(schema.platformAdminSettings).values({
+            id: 'primary',
+            superAdminUserId: targetUserId,
+            updatedBy: requesterId,
+            updatedAt: now,
+          }).onConflictDoUpdate({
+            target: schema.platformAdminSettings.id,
+            set: { superAdminUserId: targetUserId, updatedBy: requesterId, updatedAt: now },
+          });
+          await tx.insert(schema.auditLogs).values({
+            actorId: requesterId,
+            action: 'transfer_super_admin',
+            resourceType: 'user',
+            resourceId: targetUserId,
+            metadata: { previousSuperAdminId: requesterId, nextSuperAdminId: targetUserId },
+            occurredAt: now,
+          });
+        });
+        transferred = true;
+      } catch (error) {
+        this.logger.warn(`Direct Supabase Super Admin transfer failed; retrying through the transactional service-role RPC: ${error instanceof Error ? error.message : 'unknown error'}`);
+      }
+    }
+
+    if (!transferred) {
+      await this.runAccountRoleRpc('transfer_platform_super_admin', {
+        p_requester_id: requesterId,
+        p_target_user_id: targetUserId,
       });
-      await tx.insert(schema.auditLogs).values({
-        actorId: requesterId,
-        action: 'transfer_super_admin',
-        resourceType: 'user',
-        resourceId: targetUserId,
-        metadata: { previousSuperAdminId: requesterId, nextSuperAdminId: targetUserId },
-        occurredAt: now,
-      });
-    });
+    }
 
     const neonDb = this.dbService.getNeonDb();
     if (neonDb) {
@@ -1815,8 +1843,8 @@ export class CommunityService {
             phone: previous.phone, whatsappNumber: previous.whatsappNumber, role: 'elevated_admin',
           },
           {
-            id: next.id, email: next.email, name: next.name, avatar: next.avatar,
-            phone: next.phone, whatsappNumber: next.whatsappNumber, role: 'superadmin',
+            id: target.id, email: target.email, name: target.name, avatar: target.avatar,
+            phone: target.phone, whatsappNumber: target.whatsappNumber, role: 'superadmin',
           },
         ]).onConflictDoUpdate({
           target: schema.users.id,
@@ -1849,9 +1877,9 @@ export class CommunityService {
       throw new ForbiddenException('Only Super Admin and Elevated Admin can view the complete user directory.');
     }
 
-    const accountDb = this.dbService.getAccountDb();
     let directory: any[];
     try {
+      const accountDb = this.dbService.getAccountDb();
       directory = await accountDb
         .select({
           id: schema.users.id,
