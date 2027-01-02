@@ -57,3 +57,17 @@ describe("admin route access", () => {
     expect(canSeeAdminNavigation(false, "user")).toBe(false);
   });
 });
+
+  it("allows community administrators only when the server returns a managed group-creation community", async () => {
+    const { canAccessGroupManagement } = await import("./adminRouteAccess");
+    expect(canAccessGroupManagement({
+      isAuthenticated: true, hasProfile: true, hasError: false, hasGroupCreationAccess: true,
+    })).toBe(true);
+    expect(canAccessGroupManagement({
+      isAuthenticated: true, hasProfile: true, hasError: false, hasGroupCreationAccess: false,
+    })).toBe(false);
+    expect(canAccessGroupManagement({
+      isAuthenticated: true, hasProfile: true, hasError: true, hasGroupCreationAccess: true,
+    })).toBe(false);
+  });
+});
