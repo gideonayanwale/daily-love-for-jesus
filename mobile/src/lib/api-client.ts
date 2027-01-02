@@ -104,6 +104,20 @@ export interface MobileDevotional {
 }
 
 export const mobileDevotionalsApi = {
+  getCachedList: async (limit = 20, offset = 0): Promise<{ items: MobileDevotional[]; total: number }> => {
+    const cached = await getCachedDevotionals<MobileDevotional>();
+    return { items: cached.slice(offset, offset + limit), total: cached.length };
+  },
+
+  getCachedToday: async (): Promise<MobileDevotional | null> => {
+    const cached = await getCachedDevotionals<MobileDevotional>();
+    const today = new Date().toISOString().slice(0, 10);
+    const nextScheduled = cached
+      .filter((item) => (item.devotionalDate ?? '').slice(0, 10) >= today)
+      .sort((a, b) => (a.devotionalDate ?? '').localeCompare(b.devotionalDate ?? ''))[0];
+    return nextScheduled ?? cached[0] ?? null;
+  },
+
   getToday: async (): Promise<MobileDevotional | null> => {
     try {
       const item = await request<MobileDevotional>('/api/devotionals/today');
@@ -111,9 +125,7 @@ export const mobileDevotionalsApi = {
       return item;
     } catch (err) {
       console.warn("[mobile-api] Serving today's devotional from the offline archive:", err);
-      const cached = await getCachedDevotionals<MobileDevotional>();
-      const today = new Date().toISOString().slice(0, 10);
-      return cached.find((item) => item.devotionalDate?.slice(0, 10) === today) ?? cached[0] ?? null;
+      return mobileDevotionalsApi.getCachedToday();
     }
   },
 
