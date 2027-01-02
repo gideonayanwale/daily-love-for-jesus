@@ -702,6 +702,43 @@ export const chatBulkSnapshots = pgTable(
 export type ChatBulkSnapshot = typeof chatBulkSnapshots.$inferSelect;
 export type InsertChatBulkSnapshot = typeof chatBulkSnapshots.$inferInsert;
 
+/**
+ * Per-message archive manifest. Message payloads are uploaded to Cloudinary;
+ * this Neon record remains the durable monitoring/index entry. Deliberately
+ * has no FK to chat_messages so archive history survives message retention.
+ */
+export const chatMessageArchives = pgTable(
+  "chat_message_archives",
+  {
+    id: serial("id").primaryKey(),
+    messageId: integer("message_id").notNull(),
+    channelType: varchar("channel_type", { length: 50 }).notNull(),
+    channelId: varchar("channel_id", { length: 100 }).notNull(),
+    storageProvider: varchar("storage_provider", { length: 30 }).default("cloudinary").notNull(),
+    storagePublicId: text("storage_public_id"),
+    storageUrl: text("storage_url"),
+    checksum: varchar("checksum", { length: 64 }),
+    fileSizeBytes: bigint("file_size_bytes", { mode: "number" }).default(0).notNull(),
+    status: varchar("status", { length: 20 }).default("pending").notNull(), // pending | uploaded | failed
+    attemptCount: integer("attempt_count").default(0).notNull(),
+    lastError: text("last_error"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    nextRetryAt: timestamp("next_retry_at", { withTimezone: true }),
+    metadata: jsonb("metadata"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_chat_message_archives_message").on(table.messageId),
+    index("idx_chat_message_archives_status_retry").on(table.status, table.nextRetryAt),
+    index("idx_chat_message_archives_channel").on(table.channelType, table.channelId),
+  ]
+);
+
+export type ChatMessageArchive = typeof chatMessageArchives.$inferSelect;
+export type InsertChatMessageArchive = typeof chatMessageArchives.$inferInsert;
+
+
 
 
 // ─── The Gathering: anonymous discussion arena ────────────────────────────────
