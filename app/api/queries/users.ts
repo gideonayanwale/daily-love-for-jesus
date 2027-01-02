@@ -1,4 +1,4 @@
-import { eq, isDistinctFrom, or } from "drizzle-orm";
+import { eq, or, sql } from "drizzle-orm";
 import * as schema from "@db/schema";
 import type { InsertUser, User } from "@db/schema";
 import { getNeonDb, getSupabaseDb } from "./connection";
@@ -50,10 +50,10 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
   // Avoid UPDATE triggers and realtime refetch loops for unchanged auth snapshots.
   const conflictCondition = data.lastSignInAt
     ? or(
-        isDistinctFrom(schema.users.email, data.email),
-        isDistinctFrom(schema.users.lastSignInAt, data.lastSignInAt),
+        sql`${schema.users.email} IS DISTINCT FROM ${data.email}`,
+        sql`${schema.users.lastSignInAt} IS DISTINCT FROM ${data.lastSignInAt}`,
       )
-    : isDistinctFrom(schema.users.email, data.email);
+    : sql`${schema.users.email} IS DISTINCT FROM ${data.email}`;
 
   const accountDb = await getSupabaseDb();
   if (!accountDb) throw new Error("Supabase account database is unavailable.");

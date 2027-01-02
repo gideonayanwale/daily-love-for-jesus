@@ -14,7 +14,10 @@ const { getNeonDbMock, getSupabaseDbMock, eqMock, supabaseDb, neonDb } = vi.hois
 
 vi.mock("drizzle-orm", () => ({
   eq: eqMock,
-  isDistinctFrom: vi.fn((column: unknown, value: unknown) => ({ column, value, op: "distinct" })),
+  sql: Object.assign(
+    (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings: [...strings], values, op: "sql" }),
+    { raw: vi.fn((value: string) => ({ raw: value })) },
+  ),
   or: vi.fn((...conditions: unknown[]) => ({ conditions, op: "or" })),
 }));
 vi.mock("@db/schema", () => ({ users: { id: "users.id", email: "users.email", lastSignInAt: "users.last_sign_in_at" } }));
