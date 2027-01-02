@@ -3150,23 +3150,31 @@ export class CommunityService {
       }
 
       try {
-        const publicId = `daily-love-chat-archives/${message.channelType}/message-${message.id}`;
+        const publicId = `daily-love-chat-archives/${message.channelType}/message-${message.id}.json.enc`;
         const payload = JSON.stringify({
           archiveVersion: 1,
           archivedAt: new Date().toISOString(),
-          message: {
-            ...message,
-            // Sender identity is represented by the stable internal ID only.
-            senderId: message.senderId,
-            receiverId: message.receiverId,
-          },
+          message,
         });
+        const encryptionSecret =
+          this.configService.get<string>('security.appSecret') || process.env.APP_SECRET || '';
+        if (!encryptionSecret) {
+          throw new Error('APP_SECRET is required to encrypt chat archives before Cloudinary upload.');
+        }
+        const encryptionKey = crypto.createHash('sha256').update(encryptionSecret, 'utf8').digest();
+        const iv = crypto.randomBytes(12);
+        const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey, iv);
+        const encryptedPayload = Buffer.concat([
+          cipher.update(payload, 'utf8'),
+          cipher.final(),
+        ]);
+        const authTag = cipher.getAuthTag();
         const timestamp = Math.floor(Date.now() / 1000);
         const folder = publicId.substring(0, publicId.lastIndexOf('/'));
         const stringToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${credentials.apiSecret}`;
         const signature = crypto.createHash('sha1').update(stringToSign).digest('hex');
         const formData = new FormData();
-        formData.append('file', `data:application/json;base64,${Buffer.from(payload, 'utf8').toString('base64')}`);
+        formData.append('file', `data:application/octet-stream;base64,${encryptedPayload.toString('base64')}`);
         formData.append('api_key', credentials.apiKey);
         formData.append('timestamp', String(timestamp));
         formData.append('folder', folder);
@@ -3206,18 +3214,26 @@ export class CommunityService {
           throw new Error('Cloudinary Admin API could not verify the uploaded archive.');
         }
 
-        const checksum = crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+        const checksum = crypto.createHash('sha256').update(encryptedPayload).digest('hex');
         await db.update(schema.chatMessageArchives).set({
           storageProvider: 'cloudinary',
           storagePublicId: publicId,
           storageUrl: resource.secure_url,
           checksum,
-          fileSizeBytes: resource.bytes ?? uploaded.bytes ?? Buffer.byteLength(payload, 'utf8'),
+          fileSizeBytes: resource.bytes ?? uploaded.bytes ?? encryptedPayload.length,
           status: 'uploaded',
           attemptCount: manifest.attemptCount + 1,
           lastError: null,
           archivedAt: new Date(),
           nextRetryAt: null,
+          metadata: {
+            communityId: message.communityId,
+            groupId: message.groupId,
+            encryption: 'aes-256-gcm',
+            encryptionVersion: 1,
+            iv: iv.toString('base64'),
+            authTag: authTag.toString('base64'),
+          },
           updatedAt: new Date(),
         }).where(eq(schema.chatMessageArchives.id, manifest.id));
         archivedCount += 1;
