@@ -97,8 +97,22 @@ function generateClientUuid(): string {
 
 export class ReadingTrackerService {
   private static isSyncing = false;
+  private static queueMutation: Promise<void> = Promise.resolve();
   private static autoSyncTimer: ReturnType<typeof setInterval> | null = null;
   private static appStateSubscription: { remove: () => void } | null = null;
+
+  /** Serialize queue read-modify-write operations so concurrent events cannot overwrite each other. */
+  private static async withQueueLock<T>(operation: () => Promise<T>): Promise<T> {
+    const previous = this.queueMutation;
+    let release!: () => void;
+    this.queueMutation = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
+  }
 
   /** Retry queued reading activity while the app is active; failures remain queued. */
   static startAutoSync(): void {
@@ -151,41 +165,42 @@ export class ReadingTrackerService {
     scrollDepth?: number;
     groupId?: number;
   }): Promise<ReadingLogPayload> {
-    const queue = await this.getQueue();
+    const payload = await this.withQueueLock(async () => {
+      const queue = await this.getQueue();
 
-    // Suppress duplicate completion callbacks, but allow genuine rereading sessions.
-    const recentDuplicate = queue.find((item) =>
-      item.contentId === params.contentId
-      && Date.now() - new Date(item.completedAt).getTime() < 30_000
-    );
-    if (recentDuplicate) return recentDuplicate;
+      // Suppress duplicate completion callbacks, but allow genuine rereading sessions.
+      const recentDuplicate = queue.find((item) =>
+        item.contentId === params.contentId
+        && Date.now() - new Date(item.completedAt).getTime() < 30_000
+      );
+      if (recentDuplicate) return recentDuplicate;
 
-    const payload: ReadingLogPayload = {
-      contentId: params.contentId,
-      contentType: params.contentType ?? "bible_chapter",
-      bookNumber: params.bookNumber,
-      chapter: params.chapter,
-      translationCode: params.translationCode ?? params.translation,
-      translation: params.translation ?? params.translationCode,
-      startVerse: params.startVerse,
-      endVerse: params.endVerse,
-      timeSpent: Math.max(1, params.timeSpentSeconds),
-      versesRead: params.versesRead ?? 0,
-      scrollDepth: params.scrollDepth ?? 100,
-      completedAt: new Date().toISOString(),
-      clientLogId: generateClientUuid(),
-      sessionId: generateSessionUuid(),
-      groupId: params.groupId,
-    };
+      const next: ReadingLogPayload = {
+        contentId: params.contentId,
+        contentType: params.contentType ?? "bible_chapter",
+        bookNumber: params.bookNumber,
+        chapter: params.chapter,
+        translationCode: params.translationCode ?? params.translation,
+        translation: params.translation ?? params.translationCode,
+        startVerse: params.startVerse,
+        endVerse: params.endVerse,
+        timeSpent: Math.max(1, params.timeSpentSeconds),
+        versesRead: params.versesRead ?? 0,
+        scrollDepth: params.scrollDepth ?? 100,
+        completedAt: new Date().toISOString(),
+        clientLogId: generateClientUuid(),
+        sessionId: generateSessionUuid(),
+        groupId: params.groupId,
+      };
 
-    queue.push(payload);
-    await storage.setItem(STORAGE_KEY, JSON.stringify(queue));
+      queue.push(next);
+      await storage.setItem(STORAGE_KEY, JSON.stringify(queue));
+      console.log(`[ReadingTracker] Logged offline event for ${params.contentId}. Queue size: ${queue.length}`);
+      return next;
+    });
 
-    console.log(`[ReadingTracker] Logged offline event for ${params.contentId}. Queue size: ${queue.length}`);
-
-    // Trigger immediate background sync if network is active
-    this.syncQueue();
-
+    // Trigger immediate background sync if network is active.
+    void this.syncQueue();
     return payload;
   }
 
@@ -203,7 +218,7 @@ export class ReadingTrackerService {
       return { synced: 0, remaining: (await this.getQueue()).length };
     }
 
-    const queue = await this.getQueue();
+    const queue = await this.withQueueLock(() => this.getQueue());
     if (queue.length === 0) return { synced: 0, remaining: 0 };
 
     this.isSyncing = true;
@@ -230,21 +245,32 @@ export class ReadingTrackerService {
           body: JSON.stringify({ logs: batch }),
         });
         if (!response.ok) throw new Error(`Sync HTTP ${response.status} after ${processedCount} records`);
-        await response.json();
+        const result = await response.json() as { acceptedCount?: number; syncedCount?: number };
+        // acceptedCount includes idempotent retries already stored by the server.
+        // Never discard a local batch unless the API confirms every item was accepted.
+        if (!Number.isInteger(result?.acceptedCount) || result.acceptedCount !== batch.length) {
+          throw new Error(`Sync acknowledgement mismatch: expected ${batch.length}, received ${String(result?.acceptedCount)}`);
+        }
         for (const item of batch) processedIds.add(item.clientLogId);
         processedCount += batch.length;
       }
 
-      const currentQueue = await this.getQueue();
-      const remaining = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
-      await storage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+      const remaining = await this.withQueueLock(async () => {
+        const currentQueue = await this.getQueue();
+        const next = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
+        await storage.setItem(STORAGE_KEY, JSON.stringify(next));
+        return next;
+      });
       console.log(`[ReadingTracker] Sync succeeded! Processed ${processedCount} records.`);
       return { synced: processedCount, remaining: remaining.length };
     } catch (err) {
       // Preserve unsent batches for retry, but remove batches already accepted.
-      const currentQueue = await this.getQueue();
-      const remaining = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
-      await storage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+      const remaining = await this.withQueueLock(async () => {
+        const currentQueue = await this.getQueue();
+        const next = currentQueue.filter((item) => !processedIds.has(item.clientLogId));
+        await storage.setItem(STORAGE_KEY, JSON.stringify(next));
+        return next;
+      });
       console.warn("[ReadingTracker] Partial/offline sync; remaining records will retry:", err);
       return { synced: processedCount, remaining: remaining.length };
     } finally {
