@@ -429,7 +429,7 @@ export function buildAppRouter(
         };
       }),
       markDashboardRead: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
-        const db = databaseService.getAccountDb();
+        const db = databaseService.getContentDb();
         const [updated] = await db.update(schema.notifications).set({ isRead: true })
           .where(and(eq(schema.notifications.id, input.id), eq(schema.notifications.userId, ctx.user.id)))
           .returning({ id: schema.notifications.id });
