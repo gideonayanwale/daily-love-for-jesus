@@ -27,16 +27,31 @@ export function HymnsScreen() {
   }, [selectedCategory]);
 
   async function loadHymns() {
-    setLoading(true);
+    // Hydrate immediately from device storage so the catalogue remains usable offline.
     try {
-      const [hymnList, cats] = await Promise.all([
+      const [cachedHymns, cachedCategories] = await Promise.all([
+        mobileHymnsApi.getCachedList(selectedCategory || undefined),
+        categories.length === 0 ? mobileHymnsApi.getCachedCategories() : Promise.resolve(categories),
+      ]);
+      if (cachedHymns.length > 0) setHymns(cachedHymns);
+      if (cachedCategories.length > 0 && categories.length === 0) setCategories(cachedCategories);
+      if (cachedHymns.length > 0 || cachedCategories.length > 0) setLoading(false);
+    } catch (err) {
+      console.warn('[HymnsScreen] Could not hydrate cached hymns:', err);
+    }
+
+    try {
+      const [hymnResult, categoryResult] = await Promise.allSettled([
         mobileHymnsApi.getList(undefined, selectedCategory || undefined),
         categories.length === 0 ? mobileHymnsApi.getCategories() : Promise.resolve(categories),
       ]);
-      setHymns(hymnList || []);
-      if (cats && categories.length === 0) setCategories(cats);
-    } catch (err) {
-      console.warn('[HymnsScreen] Error loading hymns:', err);
+      if (hymnResult.status === 'fulfilled') setHymns(hymnResult.value || []);
+      else console.warn('[HymnsScreen] Error refreshing hymns:', hymnResult.reason);
+      if (categoryResult.status === 'fulfilled' && categories.length === 0) {
+        setCategories(categoryResult.value || []);
+      } else if (categoryResult.status === 'rejected') {
+        console.warn('[HymnsScreen] Error refreshing hymn categories:', categoryResult.reason);
+      }
     } finally {
       setLoading(false);
     }
