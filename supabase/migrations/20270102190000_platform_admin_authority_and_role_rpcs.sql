@@ -57,7 +57,7 @@ CREATE OR REPLACE FUNCTION public.set_platform_user_role(
 )
 RETURNS jsonb
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
@@ -116,7 +116,7 @@ CREATE OR REPLACE FUNCTION public.transfer_platform_super_admin(
 )
 RETURNS jsonb
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
