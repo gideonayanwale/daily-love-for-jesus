@@ -78,6 +78,20 @@
       "when": 1798830600000,
       "tag": "0013_reading_activity_details",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798912200000,
+      "tag": "0014_platform_admin_settings_and_group_membership",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798912201000,
+      "tag": "0015_platform_admin_ring_group",
+      "breakpoints": true
     }
   ]
 }
