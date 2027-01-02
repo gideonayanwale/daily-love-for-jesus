@@ -248,6 +248,7 @@ export const appRouter = t.router({
       canRegisterWebhook: false,
       reachable: false,
       webhookConfigured: false,
+      webhookMatchesCurrentApi: false,
       pendingUpdateCount: 0,
       lastErrorMessage: null as string | null,
     })),
