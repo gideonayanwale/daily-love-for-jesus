@@ -139,7 +139,7 @@ CREATE POLICY dlfj_chat_key_versions_owner_read ON public.chat_channel_key_versi
       SELECT 1
       FROM public.chat_channel_key_envelopes e
       JOIN public.chat_encryption_devices d ON d.id = e.recipient_device_id
-      WHERE e.key_version_id = id AND d.user_id = auth.uid() AND d.revoked_at IS NULL
+      WHERE e.key_version_id = chat_channel_key_versions.id AND d.user_id = auth.uid() AND d.revoked_at IS NULL
     )
   );
 
