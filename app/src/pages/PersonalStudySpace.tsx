@@ -35,12 +35,14 @@ export default function PersonalStudySpace() {
   const [jotting, setJotting] = useState('');
   const [editingNote, setEditingNote] = useState<string | null>(null);
 
+  const userId = user?.id;
+
   const load = useCallback(async () => {
-    if (!user?.id) return;
+    if (!userId) return;
     const [planResult, noteResult, jotResult] = await Promise.all([
-      supabase.from('personal_study_plans').select('id,title,description,start_date,target_date,status').eq('user_id', user.id).order('updated_at', { ascending: false }),
-      supabase.from('personal_study_notes').select('id,title,content,scripture_reference,tags,is_pinned').eq('user_id', user.id).order('updated_at', { ascending: false }),
-      supabase.from('personal_study_jottings').select('id,content,created_at').eq('user_id', user.id).order('created_at', { ascending: false }).limit(30),
+      supabase.from('personal_study_plans').select('id,title,description,start_date,target_date,status').eq('user_id', userId).order('updated_at', { ascending: false }),
+      supabase.from('personal_study_notes').select('id,title,content,scripture_reference,tags,is_pinned').eq('user_id', userId).order('updated_at', { ascending: false }),
+      supabase.from('personal_study_jottings').select('id,content,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(30),
     ]);
     const error = planResult.error || noteResult.error || jotResult.error;
     if (error) toast.error(error.message);
@@ -48,7 +50,7 @@ export default function PersonalStudySpace() {
     setNotes((noteResult.data ?? []) as Note[]);
     setJottings((jotResult.data ?? []) as Jotting[]);
     setLoading(false);
-  }, [user?.id]);
+  }, [userId]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load() updates state only after its asynchronous Supabase requests settle.
   useEffect(() => { void load(); }, [load]);
@@ -73,7 +75,7 @@ export default function PersonalStudySpace() {
     setSaving(true);
     const payload = { title: noteTitle.trim(), content: noteContent.trim(), scripture_reference: scripture.trim() || null, updated_at: new Date().toISOString() };
     const result = editingNote
-      ? await supabase.from('personal_study_notes').update(payload).eq('id', editingNote).eq('user_id', user.id)
+      ? await supabase.from('personal_study_notes').update(payload).eq('id', editingNote).eq('user_id', userId)
       : await supabase.from('personal_study_notes').insert({ ...payload, user_id: user.id });
     setSaving(false);
     if (result.error) return toast.error(result.error.message);
@@ -103,7 +105,7 @@ export default function PersonalStudySpace() {
 
   async function togglePlan(plan: Plan) {
     const nextStatus = plan.status === 'completed' ? 'active' : 'completed';
-    const { error } = await supabase.from('personal_study_plans').update({ status: nextStatus, updated_at: new Date().toISOString() }).eq('id', plan.id).eq('user_id', user.id);
+    const { error } = await supabase.from('personal_study_plans').update({ status: nextStatus, updated_at: new Date().toISOString() }).eq('id', plan.id).eq('user_id', userId);
     if (error) return toast.error(error.message);
     void load();
   }
