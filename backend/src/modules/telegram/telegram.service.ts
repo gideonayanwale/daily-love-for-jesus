@@ -216,7 +216,7 @@ export class TelegramService {
         }
       }
 
-      const bodyText = text.substring(title.length).trim();
+      const bodyText = lines.slice(1).join('\n').trim();
       const prayerMarkers = ['prayer:', 'let us pray:', 'prayer'];
       let prayerIndex = -1;
       for (const marker of prayerMarkers) {
