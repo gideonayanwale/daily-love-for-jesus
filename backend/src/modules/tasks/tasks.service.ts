@@ -1,32 +1,64 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { DevotionalsService } from '../devotionals/devotionals.service';
 import { SyncService } from '../sync/sync.service';
+import { CommunityService } from '../community/community.service';
 
 @Injectable()
 export class TasksService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TasksService.name);
   private timers: NodeJS.Timeout[] = [];
+  private archiveRunInProgress = false;
 
   constructor(
     private readonly devotionalsService: DevotionalsService,
     private readonly syncService: SyncService,
+    private readonly communityService: CommunityService,
   ) {}
 
   onModuleInit() {
-    this.logger.log('Background schedulers active (devotional checks and database replication)');
+    this.logger.log('Background schedulers active (devotional checks, database replication and chat archive lifecycle)');
     const warmupTimer = setTimeout(() => {
       void this.checkTodayDevotional();
       void this.checkDatabaseHealth();
+      void this.runChatArchiveLifecycle();
     }, 10000);
     this.timers.push(warmupTimer);
 
     // 02:00 West Africa Time (UTC+1) = 01:00 UTC.
     this.scheduleDailyAtUtcHour(1, () => { void this.runNightlyReplication(); });
     this.scheduleDailyAtUtcHour(5, () => { void this.checkTodayDevotional(); });
+
+    // Retry expired messages and failed archive manifests every 15 minutes.
+    // The service rechecks pin/keep/expiry flags and only purges after both
+    // Cloudinary verification and Supabase monitor synchronization succeed.
+    const archiveTimer = setInterval(() => { void this.runChatArchiveLifecycle(); }, 15 * 60 * 1000);
+    this.timers.push(archiveTimer);
   }
 
   onModuleDestroy() {
-    for (const timer of this.timers) clearTimeout(timer);
+    for (const timer of this.timers) {
+      clearTimeout(timer);
+      clearInterval(timer);
+    }
+  }
+
+  async runChatArchiveLifecycle() {
+    if (this.archiveRunInProgress) {
+      this.logger.warn('Chat archive lifecycle skipped because the previous run is still active.');
+      return;
+    }
+    this.archiveRunInProgress = true;
+    try {
+      const result = await this.communityService.cleanupExpiredChatMessages('system:chat-archive-scheduler', true);
+      this.logger.log(
+        `Chat archive lifecycle completed: scanned=${result.scannedCount}, archived=${result.archivedCount}, purged=${result.purgedCount}, failed=${result.failedCount}, deferred=${result.deferredCount}.`,
+      );
+      if (!result.success) this.logger.warn('Some expired chat messages remain live and will be retried on the next scheduled run.');
+    } catch (error) {
+      this.logger.error('Chat archive lifecycle failed; live messages remain retained.', error instanceof Error ? error.stack : undefined);
+    } finally {
+      this.archiveRunInProgress = false;
+    }
   }
 
   async runNightlyReplication() {
