@@ -67,9 +67,11 @@ export async function authenticateSupabaseIdentity(headers: Headers): Promise<Ve
       ...(lastSignInAt && Number.isFinite(lastSignInAt.getTime())
         ? { lastSignInAt }
         : {}),
-    }) ?? existingUser;
+    });
 
-    return dbUser ? { user: dbUser, authUser } : undefined;
+    // A concurrent first request may have inserted the same profile after our initial lookup.
+    const resolvedUser = dbUser ?? existingUser ?? await findUserById(authUser.id);
+    return resolvedUser ? { user: resolvedUser, authUser } : undefined;
   } catch (err) {
     console.error("[auth] Supabase request authentication error:", err);
     return undefined;

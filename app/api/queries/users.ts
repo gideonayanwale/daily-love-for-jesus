@@ -42,8 +42,8 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
   const updateSet: Partial<InsertUser> = {
     updatedAt: new Date(),
     email: data.email,
-    // Profile fields are deliberately insert-only here. Authentication can
-    // race an explicit profile edit; request-time snapshots must never win.
+    // Supabase profile fields remain canonical and are never overwritten by
+    // request-time auth metadata; the Neon mirror is reconciled separately.
     ...(data.lastSignInAt ? { lastSignInAt: data.lastSignInAt } : {}),
   };
 
@@ -54,6 +54,18 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
         sql`${schema.users.lastSignInAt} IS DISTINCT FROM ${data.lastSignInAt}`,
       )
     : sql`${schema.users.email} IS DISTINCT FROM ${data.email}`;
+
+  const neonUpdateSet: Partial<InsertUser> = {
+    ...updateSet,
+    // Reconcile canonical profile fields into Neon on later authenticated requests.
+    ...(data.name !== undefined ? { name: data.name } : {}),
+    ...(data.avatar !== undefined ? { avatar: data.avatar } : {}),
+  };
+  const neonConflictCondition = or(
+    conflictCondition,
+    ...(data.name !== undefined ? [sql`${schema.users.name} IS DISTINCT FROM ${data.name}`] : []),
+    ...(data.avatar !== undefined ? [sql`${schema.users.avatar} IS DISTINCT FROM ${data.avatar}`] : []),
+  );
 
   const accountDb = await getSupabaseDb();
   if (!accountDb) throw new Error("Supabase account database is unavailable.");
@@ -76,8 +88,8 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
       .values(values)
       .onConflictDoUpdate({
         target: schema.users.id,
-        set: updateSet,
-        setWhere: conflictCondition,
+        set: neonUpdateSet,
+        setWhere: neonConflictCondition,
       });
   }
 

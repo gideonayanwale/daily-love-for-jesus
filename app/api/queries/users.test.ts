@@ -167,6 +167,27 @@ describe("upsertUser dual-database consistency", () => {
     });
   });
 
+  it("repairs canonical name and avatar fields in Neon without changing Supabase profile fields", async () => {
+    const mocks = configureDbMocks();
+    const canonicalProfile = {
+      ...profile,
+      name: "Canonical Profile Name",
+      avatar: "https://cdn.example.test/canonical-avatar.png",
+    };
+
+    await upsertUser(canonicalProfile as never);
+
+    expect(mocks.supabaseConflict).toHaveBeenCalledWith(expect.objectContaining({
+      set: expect.not.objectContaining({ name: expect.anything(), avatar: expect.anything() }),
+    }));
+    expect(mocks.neonConflict).toHaveBeenCalledWith(expect.objectContaining({
+      set: expect.objectContaining({
+        name: canonicalProfile.name,
+        avatar: canonicalProfile.avatar,
+      }),
+    }));
+  });
+
   it("updates lastSignInAt only when given a trusted sign-in timestamp", async () => {
     const mocks = configureDbMocks();
     const lastSignInAt = new Date("2026-12-31T08:30:00.000Z");

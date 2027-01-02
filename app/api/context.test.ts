@@ -135,6 +135,23 @@ describe("authenticated profile provisioning", () => {
     expect(context.authError).toBe(false);
   });
 
+  it("reloads a concurrently-created profile when a conditional upsert returns no row", async () => {
+    const profile = makeProfile();
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: { full_name: profile.name },
+    });
+    findUserByIdMock.mockResolvedValueOnce(undefined).mockResolvedValueOnce(profile);
+    upsertUserMock.mockResolvedValue(undefined);
+
+    const context = await makeContext("Bearer valid-access-token");
+
+    expect(findUserByIdMock).toHaveBeenCalledTimes(2);
+    expect(context.user).toEqual(profile);
+    expect(context.authError).toBe(false);
+  });
+
   it("does not invent a sign-in timestamp when Supabase omits it", async () => {
     const profile = makeProfile();
     getUserMock.mockResolvedValue({
