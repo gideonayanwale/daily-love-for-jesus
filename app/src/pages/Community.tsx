@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/hooks/useAuth'
 import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh'
 import { trpc } from '@/providers/trpc'
@@ -296,7 +296,7 @@ export default function Community() {
       return
     }
     createGroupMutation.mutate({
-      communityId: newGroupCommunityId || undefined,
+      communityId: newGroupCommunityId || communityOptions[0]?.id || undefined,
       name: newGroupName.trim(),
       description: newGroupDescription.trim() || undefined,
       category: newGroupCategory.trim() || 'General Fellowship',
@@ -668,11 +668,11 @@ export default function Community() {
             {myGroups.map((g) => {
               const isActive = g.id === activeGroupId
               return (
-                <button
+                <Link
                   key={g.id}
+                  to={`/community?group=${g.id}`}
                   onClick={() => {
                     setSelectedGroupId(g.id)
-                    setSearchParams({ group: String(g.id) })
                     setTeacherTab('overview')
                   }}
                   className={`max-w-full break-words px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
@@ -694,7 +694,7 @@ export default function Community() {
                   >
                     {g.role}
                   </span>
-                </button>
+                </Link>
               )
             })}
           </div>
