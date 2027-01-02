@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createRouter, authedQuery, elevatedAdminQuery } from "./middleware";
-import { getDb, getSupabaseDb } from "./queries/connection";
+import { getDb } from "./queries/connection";
+import { getSupabaseServiceRoleClient } from "./lib/supabase";
 import { withReadingLogsDb } from "./lib/db";
 import {
   communities,
@@ -55,8 +56,7 @@ export const communityRouter = createRouter({
     }))
     .mutation(async ({ ctx, input }) => {
       const db = await getDb();
-      const accountDb = await getSupabaseDb();
-      if (!accountDb) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Account database is unavailable." });
+      const accountRest = getSupabaseServiceRoleClient();
 
       const requesterRole = ctx.isSuperAdmin === true ? "superadmin" : ctx.user.role;
       const isPlatformOwner = requesterRole === "superadmin" || requesterRole === "elevated_admin";
@@ -175,23 +175,66 @@ export const communityRouter = createRouter({
         return group;
       });
 
-      // Mirror content-side group records to Supabase for RLS/Realtime checks.
+      // Supabase REST is the Realtime/RLS mirror and remains available when
+      // direct account PostgreSQL connectivity is degraded.
+      let realtimeMirror: "synced" | "pending" = "synced";
       try {
         const community = await db.select().from(communities).where(eq(communities.id, communityId)).limit(1);
-        if (community[0]) await accountDb.insert(communities).values(community[0]).onConflictDoNothing({ target: communities.id });
-        await accountDb.insert(groups).values(created).onConflictDoNothing({ target: groups.id });
-        await accountDb.insert(groupMembers).values({
-          groupId: created.id,
-          userId: ctx.user.id,
+        if (!community[0]) throw new Error("Community mirror source not found.");
+        const { error: communityError } = await accountRest.from("communities").upsert({
+          id: community[0].id,
+          name: community[0].name,
+          slug: community[0].slug,
+          description: community[0].description,
+          logo: community[0].logo,
+          cover_image: community[0].coverImage,
+          contact_email: community[0].contactEmail,
+          contact_phone: community[0].contactPhone,
+          location: community[0].location,
+          timezone: community[0].timezone,
+          branding_settings: community[0].brandingSettings,
+          join_settings: community[0].joinSettings,
+          status: community[0].status,
+          created_by: community[0].createdBy,
+          approved_by: community[0].approvedBy,
+          created_at: community[0].createdAt,
+          updated_at: community[0].updatedAt,
+        }, { onConflict: "id" });
+        if (communityError) throw communityError;
+
+        const { error: groupError } = await accountRest.from("groups").upsert({
+          id: created.id,
+          community_id: created.communityId,
+          name: created.name,
+          slug: created.slug,
+          description: created.description,
+          group_image: created.groupImage,
+          category: created.category,
+          join_method: created.joinMethod,
+          invite_code: created.inviteCode,
+          qr_code_token: created.qrCodeToken,
+          privacy_setting: created.privacySetting,
+          only_admins_can_post: created.onlyAdminsCanPost,
+          status: created.status,
+          created_by: created.createdBy,
+          created_at: created.createdAt,
+          updated_at: created.updatedAt,
+        }, { onConflict: "id" });
+        if (groupError) throw groupError;
+
+        const { error: membershipError } = await accountRest.from("group_members").upsert({
+          group_id: created.id,
+          user_id: ctx.user.id,
           role: "teacher",
           status: "active",
-        }).onConflictDoNothing();
-        await accountDb.execute(sql`select setval(pg_get_serial_sequence('public.groups', 'id'), greatest(coalesce((select max(id) from public.groups), 1), 1), true)`);
+        }, { onConflict: "group_id,user_id" });
+        if (membershipError) throw membershipError;
       } catch (error) {
+        realtimeMirror = "pending";
         console.error("[community] Supabase group mirror failed:", error);
       }
 
-      return { success: true, group: created, inviteCode, realtimeMirror: "synced" as const };
+      return { success: true, group: created, inviteCode, realtimeMirror };
     }),
 
   myGroups: authedQuery.query(async ({ ctx }) => {
@@ -442,16 +485,24 @@ export const communityRouter = createRouter({
         where: and(eq(communities.id, input.communityId), eq(communities.status, "active")),
       });
       if (!community) throw new TRPCError({ code: "NOT_FOUND", message: "Active community not found." });
-      const accountDb = await getSupabaseDb();
-      if (!accountDb) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account database is unavailable." });
-      const target = await accountDb.query.users.findFirst({ where: eq(users.id, input.userId) });
+      const accountRest = getSupabaseServiceRoleClient();
+      const { data: target, error: targetError } = await accountRest.from("users")
+        .select("id,email,name,avatar,phone,whatsapp_number,role")
+        .eq("id", input.userId)
+        .maybeSingle();
+      if (targetError) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Target account profile could not be loaded." });
       if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Target user not found." });
       const mirroredTarget = await db.query.users.findFirst({ where: eq(users.id, input.userId) });
       if (!mirroredTarget) {
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: "The selected owner profile has not synchronized to the app database yet. Run the account sync and retry.",
-        });
+        await db.insert(users).values({
+          id: target.id,
+          email: target.email,
+          name: target.name,
+          avatar: target.avatar,
+          phone: target.phone,
+          whatsappNumber: target.whatsapp_number,
+          role: target.role ?? "user",
+        }).onConflictDoNothing({ target: users.id });
       }
       const existing = await db.query.communityMembers.findFirst({
         where: and(
@@ -494,6 +545,40 @@ export const communityRouter = createRouter({
           occurredAt: new Date(),
         });
       });
+
+      // Mirror community ownership to Supabase REST for Realtime/RLS consumers.
+      const { error: demoteError } = await accountRest.from("community_members")
+        .update({ role: "MEMBER" })
+        .eq("community_id", input.communityId)
+        .eq("role", "COMMUNITY_OWNER")
+        .neq("user_id", input.userId);
+      if (demoteError) console.error("[community] Previous Supabase owner demotion failed:", demoteError);
+
+      const { data: existingMembership, error: membershipReadError } = await accountRest
+        .from("community_members").select("id")
+        .eq("community_id", input.communityId)
+        .eq("user_id", input.userId)
+        .limit(1)
+        .maybeSingle();
+      if (membershipReadError) {
+        console.error("[community] Supabase owner membership read failed:", membershipReadError);
+      } else if (existingMembership) {
+        const { error } = await accountRest.from("community_members")
+          .update({ role: "COMMUNITY_OWNER", status: "active", approved_by: ctx.user.id })
+          .eq("id", existingMembership.id);
+        if (error) console.error("[community] Supabase owner membership update failed:", error);
+      } else {
+        const { error } = await accountRest.from("community_members").insert({
+          community_id: input.communityId,
+          user_id: input.userId,
+          role: "COMMUNITY_OWNER",
+          status: "active",
+          invited_by: ctx.user.id,
+          approved_by: ctx.user.id,
+        });
+        if (error) console.error("[community] Supabase owner membership insert failed:", error);
+      }
+
       return { success: true, communityId: input.communityId, userId: input.userId, role: "COMMUNITY_OWNER" as const };
     }),
 
