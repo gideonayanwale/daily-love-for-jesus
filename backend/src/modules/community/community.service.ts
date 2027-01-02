@@ -1611,9 +1611,13 @@ export class CommunityService {
       .orderBy(desc(schema.readingAssignments.dueDate))
       .limit(10);
 
+    const canViewGroupInviteCode = ['teacher', 'assistant_teacher'].includes(membership[0]?.role ?? '');
     return {
-      group,
-      myRole: membership[0]?.role ?? null,
+      group: {
+        ...group,
+        inviteCode: canViewGroupInviteCode ? group.inviteCode : null,
+      },
+      myRole: membership[0]?.role ?? communityMembership[0]?.role ?? (isPlatformAdmin ? requesterRole : null),
       announcements: recentAnnouncements,
       assignments: activeAssignments,
     };
