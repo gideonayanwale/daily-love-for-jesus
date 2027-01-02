@@ -99,6 +99,13 @@
       "when": 1798912202000,
       "tag": "0016_sync_platform_super_admin_profile_role",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798912203000,
+      "tag": "0017_platform_admin_role_rpcs",
+      "breakpoints": true
     }
   ]
 }
