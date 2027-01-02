@@ -2,8 +2,7 @@ import { z } from "zod";
 import { createRouter, adminQuery, elevatedAdminQuery } from "./middleware";
 import { env } from "./lib/env";
 import { getDb } from "./queries/connection";
-import { telegramMessages, devotionals } from "@db/schema";
-import { eq } from "drizzle-orm";
+import { telegramMessages } from "@db/schema";
 import { TRPCError } from "@trpc/server";
 import {
   listTelegramMessages,
@@ -15,6 +14,17 @@ import { parseAndCreateDevotional } from "./lib/devotionalParser";
 import { broadcastDevotionalChanged } from "./devotionalRouter";
 
 export const telegramRouter = createRouter({
+  status: adminQuery.query(async () => {
+    if (!env.telegramBotToken?.trim()) return { configured: false, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: null };
+    try {
+      const response = await fetch("https://api.telegram.org/bot" + env.telegramBotToken + "/getWebhookInfo", { signal: AbortSignal.timeout(8000) });
+      const result = await response.json() as { ok?: boolean; description?: string; result?: { url?: string; pending_update_count?: number; last_error_message?: string } };
+      if (!response.ok || result.ok !== true || !result.result) return { configured: true, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: result.description ?? "Telegram Bot API returned an unsuccessful response." };
+      return { configured: true, reachable: true, webhookConfigured: Boolean(result.result.url), pendingUpdateCount: result.result.pending_update_count ?? 0, lastErrorMessage: result.result.last_error_message ?? null };
+    } catch {
+      return { configured: true, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: "Could not reach the Telegram Bot API." };
+    }
+  }),
   // Authenticated fallback procedure. Telegram's public webhook is handled by the secret-validated Hono route.
   webhook: elevatedAdminQuery
     .input(
@@ -93,11 +103,7 @@ export const telegramRouter = createRouter({
       }
 
       // Try to auto-create devotional from message
-      const devotionalId = await tryCreateDevotionalFromMessage(
-        db,
-        storedMessage.id,
-        text
-      );
+      const devotionalId = await parseAndCreateDevotional(db, storedMessage.id, text);
       if (devotionalId !== null) {
         await broadcastDevotionalChanged(devotionalId, "import");
       }
@@ -147,11 +153,7 @@ export const telegramRouter = createRouter({
         return { status: "already_processed", devotionalId: message.devotionalId };
       }
 
-      const devotionalId = await tryCreateDevotionalFromMessage(
-        db,
-        message.id,
-        message.text
-      );
+      const devotionalId = await parseAndCreateDevotional(db, message.id, message.text);
 
       if (devotionalId !== null) {
         await markTelegramMessageProcessed(message.id, devotionalId);
@@ -189,93 +191,3 @@ export const telegramRouter = createRouter({
       return { devotionalId: devotionalId ?? null, messageId };
     }),
 });
-
-// Helper function to parse devotional from Telegram message text
-async function tryCreateDevotionalFromMessage(
-  db: Parameters<typeof parseAndCreateDevotional>[0],
-  telegramMessageId: number,
-  text: string
-): Promise<number | null> {
-  try {
-    const lines = text.split("\n").filter((l) => l.trim());
-    if (lines.length < 2) return null;
-
-    const title = lines[0].substring(0, 200);
-    let scripture = "";
-    let scriptureText = "";
-    let body = "";
-    let prayer = "";
-
-    const scripturePattern = /(\d?\s?[A-Za-z]+\s?\d+[:\d\-]+)/;
-    for (let i = 0; i < lines.length; i++) {
-      const match = lines[i].match(scripturePattern);
-      if (match) {
-        scripture = match[0];
-        let j = i + 1;
-        const scriptureLines: string[] = [];
-        while (j < lines.length && !lines[j].match(/^(Reflection|Mediation|Prayer|Thought|Body)/i)) {
-          scriptureLines.push(lines[j]);
-          j++;
-        }
-        scriptureText = scriptureLines.join("\n").substring(0, 1000);
-        break;
-      }
-    }
-
-    const bodyText = text.substring(title.length).trim();
-    const prayerMarkers = ["prayer:", "let us pray:", "prayer"];
-    let prayerIndex = -1;
-    for (const marker of prayerMarkers) {
-      const idx = bodyText.toLowerCase().indexOf(marker);
-      if (idx !== -1) {
-        prayerIndex = idx;
-        break;
-      }
-    }
-
-    if (prayerIndex !== -1) {
-      body = bodyText.substring(0, prayerIndex).trim().substring(0, 2000);
-      prayer = bodyText.substring(prayerIndex).trim().substring(0, 1000);
-    } else {
-      body = bodyText.substring(0, 2000);
-    }
-
-    const inserted = await db
-      .insert(devotionals)
-      .values({
-        title,
-        scripture: scripture || null,
-        scriptureText: scriptureText || null,
-        body,
-        reflection: null,
-        prayer: prayer || null,
-        source: "telegram",
-        telegramMessageId,
-        devotionalDate: new Date(),
-        isPublished: false,
-      })
-      .onConflictDoNothing({ target: devotionals.telegramMessageId })
-      .returning({ id: devotionals.id });
-
-    let devotionalId = inserted[0]?.id;
-    if (!devotionalId) {
-      const existing = await db
-        .select({ id: devotionals.id })
-        .from(devotionals)
-        .where(eq(devotionals.telegramMessageId, telegramMessageId))
-        .limit(1);
-      devotionalId = existing[0]?.id;
-    }
-    if (!devotionalId) return null;
-
-    await db
-      .update(telegramMessages)
-      .set({ processed: true, devotionalId })
-      .where(eq(telegramMessages.id, telegramMessageId));
-
-    return devotionalId;
-  } catch (error) {
-    console.error("Failed to create devotional from message:", error);
-    return null;
-  }
-}
