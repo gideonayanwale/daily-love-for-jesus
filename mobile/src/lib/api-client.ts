@@ -201,9 +201,20 @@ export const mobileHymnsApi = {
   getCachedCategories: async (): Promise<string[]> => {
     try {
       const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}/api/hymns/categories`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as string[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Derive categories from the saved catalogue if the category endpoint is unavailable.
+    }
+
+    try {
+      const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}/api/hymns`);
       if (!raw) return [];
-      const parsed = JSON.parse(raw) as string[];
-      return Array.isArray(parsed) ? parsed : [];
+      const parsed = JSON.parse(raw) as MobileHymn[];
+      if (!Array.isArray(parsed)) return [];
+      return [...new Set(parsed.map((hymn) => hymn.category?.trim()).filter((category): category is string => Boolean(category)))].sort();
     } catch {
       return [];
     }
