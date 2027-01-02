@@ -2056,7 +2056,7 @@ export class CommunityService {
           eq(schema.communityMembers.status, 'active'),
           inArray(schema.communityMembers.role, ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN']),
         ));
-      const available = [...new Set(memberships.map((item: any) => item.communityId))];
+      const available: string[] = Array.from(new Set<string>(memberships.map((item: any) => String(item.communityId))));
       if (available.length === 1) communityId = available[0];
       else if (available.length > 1) throw new BadRequestException('Select the community where this group should be created.');
     }
