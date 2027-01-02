@@ -3089,7 +3089,7 @@ export class CommunityService {
       process.env.SUPABASE_URL ||
       process.env.VITE_SUPABASE_URL ||
       ''
-    ).replace(/\\/+$/, '');
+    ).replace(/\/+$/, '');
     const serviceRoleKey =
       this.configService.get<string>('supabase.serviceRoleKey') ||
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
@@ -3143,7 +3143,7 @@ export class CommunityService {
       process.env.SUPABASE_URL ||
       process.env.VITE_SUPABASE_URL ||
       ''
-    ).replace(/\\/+$/, '');
+    ).replace(/\/+$/, '');
     const serviceRoleKey =
       this.configService.get<string>('supabase.serviceRoleKey') ||
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
