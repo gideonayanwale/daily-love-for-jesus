@@ -97,21 +97,43 @@ export function buildAppRouter(
   publishNotificationBroadcast: (payload: { id: number; title: string; body: string; category: string; createdAt: string }) => Promise<boolean> = async () => false,
 ) {
   const getAllAccountUserIds = async () => {
-    const accountDb = databaseService.getAccountDb();
     const ids: string[] = [];
     const pageSize = 1000;
     let offset = 0;
-    while (true) {
-      const page = await accountDb.select({ id: schema.users.id })
-        .from(schema.users)
-        .orderBy(desc(schema.users.createdAt))
-        .limit(pageSize)
-        .offset(offset);
-      ids.push(...page.map((row: { id: string }) => row.id));
-      if (page.length < pageSize) break;
-      offset += pageSize;
+    try {
+      const accountDb = databaseService.getAccountDb();
+      while (true) {
+        const page = await accountDb.select({ id: schema.users.id })
+          .from(schema.users)
+          .orderBy(desc(schema.users.createdAt))
+          .limit(pageSize)
+          .offset(offset);
+        ids.push(...page.map((row: { id: string }) => row.id));
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
+      return ids;
+    } catch (accountDbError) {
+      const rest = databaseService.getAccountRestClient();
+      while (true) {
+        const { data, error } = await rest.from('users')
+          .select('id')
+          .order('created_at', { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (error) {
+          throw new TRPCError({
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'The account directory is temporarily unavailable.',
+            cause: accountDbError,
+          });
+        }
+        const page = data ?? [];
+        ids.push(...page.map((row: { id: string }) => row.id));
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
+      return ids;
     }
-    return ids;
   };
 
   const persistAndBroadcastNotifications = async (
@@ -126,32 +148,42 @@ export function buildAppRouter(
   ) => {
     const uniqueIds = [...new Set(recipientIds)].filter(Boolean);
     if (!uniqueIds.length) return { recipientCount: 0, realtimeRecipients: 0 };
-    const accountDb = databaseService.getAccountDb();
+    const accountRest = databaseService.getAccountRestClient();
     const contentDb = databaseService.getContentDb();
     const deliveredIds: string[] = [];
 
     for (let offset = 0; offset < uniqueIds.length; offset += 500) {
       const batch = uniqueIds.slice(offset, offset + 500);
-      const profiles = await accountDb.select({
-        id: schema.users.id,
-        email: schema.users.email,
-        name: schema.users.name,
-        avatar: schema.users.avatar,
-        createdAt: schema.users.createdAt,
-        lastSignInAt: schema.users.lastSignInAt,
-      }).from(schema.users).where(inArray(schema.users.id, batch));
+      const { data, error } = await accountRest.from('users')
+        .select('id,email,name,avatar,created_at,last_sign_in_at')
+        .in('id', batch);
+      if (error) {
+        throw new TRPCError({
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Recipient account profiles could not be verified.',
+          cause: error,
+        });
+      }
+      const profiles = (data ?? []).map((profile: any) => ({
+        id: profile.id,
+        email: profile.email ?? null,
+        name: profile.name ?? 'Believer',
+        avatar: profile.avatar ?? null,
+        createdAt: profile.created_at ? new Date(profile.created_at) : new Date(),
+        lastSignInAt: profile.last_sign_in_at ? new Date(profile.last_sign_in_at) : new Date(),
+      }));
       if (!profiles.length) continue;
 
       const now = new Date();
       await contentDb.insert(schema.users).values(profiles.map((profile: any) => ({
         id: profile.id,
         email: profile.email,
-        name: profile.name ?? 'Believer',
-        avatar: profile.avatar ?? null,
+        name: profile.name,
+        avatar: profile.avatar,
         role: 'user',
-        createdAt: profile.createdAt ?? now,
+        createdAt: profile.createdAt,
         updatedAt: now,
-        lastSignInAt: profile.lastSignInAt ?? now,
+        lastSignInAt: profile.lastSignInAt,
       }))).onConflictDoNothing({ target: schema.users.id });
 
       await contentDb.insert(schema.notifications).values(profiles.map((profile: { id: string }) => ({
@@ -331,11 +363,11 @@ export function buildAppRouter(
             recipientIds = await getAllAccountUserIds();
           } else {
             const requested = [...new Set(input.userIds ?? [])];
-            const accountDb = databaseService.getAccountDb();
-            const found = await accountDb.select({ id: schema.users.id })
-              .from(schema.users)
-              .where(inArray(schema.users.id, requested));
-            if (found.length !== requested.length) {
+            const { data: found, error } = await databaseService.getAccountRestClient()
+              .from('users')
+              .select('id')
+              .in('id', requested);
+            if (error || (found ?? []).length !== requested.length) {
               throw new TRPCError({ code: 'BAD_REQUEST', message: 'One or more recipients do not exist.' });
             }
             recipientIds = requested;
@@ -398,7 +430,9 @@ export function buildAppRouter(
         return { success: true, updated: updated.length };
       }),
       summary: protectedProcedure.query(async ({ ctx }) => {
-        const db = databaseService.getAccountDb();
+        // Notification records are written to the Neon content store by the
+        // notification dispatcher; use that same source for list and unread count.
+        const db = databaseService.getContentDb();
         const [items, unread] = await Promise.all([
           db.select({
             id: schema.notifications.id,
@@ -421,7 +455,7 @@ export function buildAppRouter(
         };
       }),
       markDashboardRead: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
-        const db = databaseService.getAccountDb();
+        const db = databaseService.getContentDb();
         const [updated] = await db.update(schema.notifications).set({ isRead: true })
           .where(and(eq(schema.notifications.id, input.id), eq(schema.notifications.userId, ctx.user.id)))
           .returning({ id: schema.notifications.id });
@@ -433,27 +467,36 @@ export function buildAppRouter(
         body: z.string().trim().min(3).max(3000),
         category: z.enum(['announcement', 'reminder', 'system']).default('announcement'),
       })).mutation(async ({ ctx, input }) => {
-        const db = databaseService.getAccountDb();
-        const recipients = await db.select({ id: schema.users.id }).from(schema.users);
+        const recipients = await getAllAccountUserIds();
         if (recipients.length === 0) return { success: false, recipientCount: 0, realtimeDelivered: false };
         const createdAt = new Date();
-        const firstNotificationId = await db.transaction(async (tx: any) => {
-          let firstId: number | null = null;
-          for (let offset = 0; offset < recipients.length; offset += 500) {
-            const batch = recipients.slice(offset, offset + 500);
-            const inserted = await tx.insert(schema.notifications).values(batch.map((recipient: { id: string }) => ({
-              userId: recipient.id, title: input.title, body: input.body, category: input.category,
-              resourceType: 'broadcast', resourceId: ctx.user.id, isRead: false, createdAt,
-            }))).returning({ id: schema.notifications.id });
-            if (firstId === null && inserted[0]) firstId = inserted[0].id;
-          }
-          return firstId;
+        const result = await persistAndBroadcastNotifications(recipients, {
+          title: input.title,
+          body: input.body,
+          category: input.category,
+          resourceType: 'broadcast',
+          resourceId: ctx.user.id,
         });
-        const realtimeDelivered = firstNotificationId !== null && await publishNotificationBroadcast({
-          id: firstNotificationId, title: input.title, body: input.body,
-          category: input.category, createdAt: createdAt.toISOString(),
-        });
-        return { success: true, recipientCount: recipients.length, realtimeDelivered };
+        await recordAdminAuditEvent(
+          ctx.user.id,
+          'admin_broadcast_sent',
+          'notification',
+          null,
+          { category: input.category, recipientCount: result.recipientCount },
+        );
+        const firstNotificationId = await databaseService.getContentDb()
+          .select({ id: schema.notifications.id })
+          .from(schema.notifications)
+          .where(and(
+            eq(schema.notifications.userId, recipients[0]),
+            eq(schema.notifications.category, input.category),
+            eq(schema.notifications.resourceType, 'broadcast'),
+            eq(schema.notifications.resourceId, ctx.user.id),
+          ))
+          .orderBy(desc(schema.notifications.createdAt))
+          .limit(1);
+        const realtimeDelivered = firstNotificationId.length > 0 && result.realtimeRecipients > 0;
+        return { success: true, recipientCount: result.recipientCount, realtimeDelivered };
       }),
     }),
 
