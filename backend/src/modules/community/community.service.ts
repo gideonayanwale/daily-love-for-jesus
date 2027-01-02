@@ -1372,27 +1372,67 @@ export class CommunityService {
   }
 
   private async getCurrentSuperAdminUserId(): Promise<string | null> {
-    // A database setting takes precedence over the bootstrap environment identity.
-    // This allows a Super Admin handover without editing or redeploying Vercel.
+    const configuredId = this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
+    const configuredEmail = this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL || '';
     const accountDb = this.dbService.getAccountDb();
-    const settings = await accountDb
-      .select({ superAdminUserId: schema.platformAdminSettings.superAdminUserId })
-      .from(schema.platformAdminSettings)
-      .where(eq(schema.platformAdminSettings.id, 'primary'))
-      .limit(1);
-    if (settings[0]?.superAdminUserId) return settings[0].superAdminUserId;
+    let settings: Array<{ superAdminUserId: string }> | null = null;
 
-    const bootstrapId = this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
-    if (!bootstrapId) return null;
-    const bootstrapEmail = this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL || '';
-    const bootstrapProfile = await accountDb.select({ email: schema.users.email })
-      .from(schema.users)
-      .where(eq(schema.users.id, bootstrapId))
-      .limit(1);
+    try {
+      settings = await accountDb
+        .select({ superAdminUserId: schema.platformAdminSettings.superAdminUserId })
+        .from(schema.platformAdminSettings)
+        .where(eq(schema.platformAdminSettings.id, 'primary'))
+        .limit(1);
+    } catch (databaseError) {
+      // Fall back to the same Supabase account authority over HTTPS, not to the
+      // old environment identity. Otherwise a stale owner could regain access
+      // after a completed database-backed handover during a Postgres outage.
+      try {
+        const { data, error } = await this.dbService.getAccountRestClient()
+          .from('platform_admin_settings')
+          .select('super_admin_user_id')
+          .eq('id', 'primary')
+          .maybeSingle();
+        if (error) {
+          if (error.code !== '42P01' && error.code !== 'PGRST205') {
+            throw new ServiceUnavailableException('The current Super Admin could not be verified.');
+          }
+        } else if (data?.super_admin_user_id) {
+          return data.super_admin_user_id;
+        } else {
+          settings = [];
+        }
+      } catch (restError) {
+        if (restError instanceof ServiceUnavailableException) throw restError;
+        throw new ServiceUnavailableException('The current Super Admin could not be verified.');
+      }
+    }
+
+    if (settings?.[0]?.superAdminUserId) return settings[0].superAdminUserId;
+
+    // No setting means this installation has not completed its first handover.
+    // Verify the bootstrap account against Supabase before accepting it.
+    if (!configuredId || !configuredEmail) return null;
+    let bootstrapEmail: string | null | undefined;
+    try {
+      const rows = await accountDb.select({ email: schema.users.email })
+        .from(schema.users)
+        .where(eq(schema.users.id, configuredId))
+        .limit(1);
+      bootstrapEmail = rows[0]?.email;
+    } catch {
+      const { data, error } = await this.dbService.getAccountRestClient()
+        .from('users')
+        .select('email')
+        .eq('id', configuredId)
+        .maybeSingle();
+      if (error) throw new ServiceUnavailableException('The bootstrap Super Admin identity could not be verified.');
+      bootstrapEmail = data?.email;
+    }
     return isConfiguredSuperAdmin(
-      { id: bootstrapId, email: bootstrapProfile[0]?.email },
-      { userId: bootstrapId, email: bootstrapEmail },
-    ) ? bootstrapId : null;
+      { id: configuredId, email: bootstrapEmail },
+      { userId: configuredId, email: configuredEmail },
+    ) ? configuredId : null;
   }
 
   private async syncRingMembershipForUsers(userIds: string[]): Promise<void> {
@@ -1536,15 +1576,10 @@ export class CommunityService {
     try {
       databaseSuperAdminId = await this.getCurrentSuperAdminUserId();
     } catch (error) {
-      // If the database authority cannot be read, use the verified bootstrap
-      // identity only. Never grant authority from the profile's role string.
       this.logger.error(`Super Admin setting lookup failed: ${error instanceof Error ? error.message : 'unknown error'}`);
-      const bootstrapId = this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
-      const bootstrapEmail = this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL || '';
-      if (!isConfiguredSuperAdmin({ id: userId, email: user?.email }, { userId: bootstrapId, email: bootstrapEmail })) {
-        throw new ServiceUnavailableException('The platform administrator identity could not be verified.');
-      }
-      return 'superadmin';
+      // If neither PostgreSQL nor Supabase REST can confirm the authority
+      // record, fail closed rather than restoring a stale deployment identity.
+      throw new ServiceUnavailableException('The platform administrator identity could not be verified.');
     }
 
     if (databaseSuperAdminId && userId === databaseSuperAdminId) return 'superadmin';
