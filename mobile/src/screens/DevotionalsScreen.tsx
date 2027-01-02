@@ -25,15 +25,25 @@ export function DevotionalsScreen() {
   }, []);
 
   async function fetchDevotionals() {
-    setLoading(true);
+    // Render the local SQLite copy immediately; refresh it from the API afterwards.
+    const cached = await mobileDevotionalsApi.getCachedList(30, 0);
+    if (cached.items.length) {
+      setDevotionals(cached.items);
+      setSelectedDevotional((current) => current ?? cached.items[0]);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const data = await mobileDevotionalsApi.getList(30, 0);
       setDevotionals(data.items || []);
-      if (data.items && data.items.length > 0) {
-        setSelectedDevotional(data.items[0]);
-      }
+      setSelectedDevotional((current) => {
+        if (!current) return data.items?.[0] ?? null;
+        return data.items?.find((item) => item.id === current.id) ?? current;
+      });
     } catch (err) {
-      console.warn('[DevotionalsScreen] Error loading devotionals:', err);
+      console.warn('[DevotionalsScreen] Using saved devotionals because refresh failed:', err);
     } finally {
       setLoading(false);
     }
