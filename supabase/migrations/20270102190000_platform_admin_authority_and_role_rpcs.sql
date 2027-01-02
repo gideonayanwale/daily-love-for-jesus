@@ -47,8 +47,22 @@ BEGIN
   INSERT INTO public.platform_admin_settings (id, super_admin_user_id)
   VALUES ('primary', bootstrap_user_id)
   ON CONFLICT (id) DO NOTHING;
+
+  -- Preserve an existing authority pointer; only align the profile role when
+  -- this migration actually bootstrapped (or confirms) the same account.
+  IF EXISTS (
+    SELECT 1
+    FROM public.platform_admin_settings
+    WHERE id = 'primary'
+      AND super_admin_user_id = bootstrap_user_id
+  ) THEN
+    UPDATE public.users
+    SET role = 'superadmin', updated_at = now()
+    WHERE id = bootstrap_user_id
+      AND role IS DISTINCT FROM 'superadmin';
+  END IF;
 END
-$$;
+$;
 
 CREATE OR REPLACE FUNCTION public.set_platform_user_role(
   p_requester_id uuid,
