@@ -12,6 +12,11 @@ async function getDatabase(): Promise<SQLiteDatabase> {
       const database = await openDatabaseAsync(DATABASE_NAME);
       await database.execAsync(`
         PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS offline_key_value (
+          storage_key TEXT PRIMARY KEY NOT NULL,
+          storage_value TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS offline_devotionals (
           id INTEGER PRIMARY KEY NOT NULL,
           devotional_date TEXT NOT NULL,
@@ -145,5 +150,44 @@ export async function pruneDevotionalCache(): Promise<void> {
     );
   } catch (error) {
     console.warn('[mobileDevotionalStorage] Could not prune devotional cache:', error);
+  }
+}
+
+
+/**
+ * Durable key-value storage for offline queues and small app state.
+ * Returns null/false when SQLite is unavailable so callers can use a fallback.
+ */
+export async function getOfflineStorageValue(key: string): Promise<string | null> {
+  try {
+    const database = await getDatabase();
+    const row = await database.getFirstAsync<{ storage_value: string }>(
+      'SELECT storage_value FROM offline_key_value WHERE storage_key = ? LIMIT 1',
+      key,
+    );
+    return row?.storage_value ?? null;
+  } catch (error) {
+    console.warn('[mobileDevotionalStorage] SQLite queue read unavailable:', error);
+    return null;
+  }
+}
+
+export async function setOfflineStorageValue(key: string, value: string): Promise<boolean> {
+  try {
+    const database = await getDatabase();
+    await database.runAsync(
+      `INSERT INTO offline_key_value (storage_key, storage_value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(storage_key) DO UPDATE SET
+         storage_value = excluded.storage_value,
+         updated_at = excluded.updated_at`,
+      key,
+      value,
+      Date.now(),
+    );
+    return true;
+  } catch (error) {
+    console.warn('[mobileDevotionalStorage] SQLite queue write unavailable:', error);
+    return false;
   }
 }
