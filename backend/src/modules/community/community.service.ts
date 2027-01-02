@@ -1398,15 +1398,15 @@ export class CommunityService {
         eq(schema.communities.status, 'active'),
       ),
     });
-    const byId = new Map(managedCommunities.map((community) => [community.id, community]));
-    if (platformCommunity) {
-      byId.set(platformCommunity.id, {
+    const byId: Array<typeof managedCommunities[number]> = [...managedCommunities];
+    if (platformCommunity && !byId.some((community) => community.id === platformCommunity.id)) {
+      byId.push({
         id: platformCommunity.id,
         name: platformCommunity.name,
         slug: platformCommunity.slug,
       });
     }
-    return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name));
+    return byId.sort((left, right) => left.name.localeCompare(right.name));
   }
 
   /**
