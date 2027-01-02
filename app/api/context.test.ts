@@ -133,6 +133,23 @@ describe("authenticated profile provisioning", () => {
     expect(context.authError).toBe(false);
   });
 
+  it("preserves a verified ordinary session when the platform authority lookup is unavailable", async () => {
+    const profile = makeProfile("user");
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      user_metadata: {},
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+    getSupabaseDbMock.mockRejectedValue(new Error("platform settings database unavailable"));
+
+    const context = await makeContext("Bearer valid-access-token");
+
+    expect(context.user).toEqual(profile);
+    expect(context.authError).toBe(false);
+    expect(context.isSuperAdmin).toBe(false);
+  });
+
   it("rejects Super Admin when the verified email does not match the configured account", async () => {
     const profile = makeProfile("user");
     vi.stubEnv("ADMIN_USER_ID", profile.id);
