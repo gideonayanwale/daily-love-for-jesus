@@ -31,8 +31,7 @@ import { fetchDaBibleChapter } from "@/lib/dabible";
 import {
   saveOfflineChapter,
   getOfflineChapter,
-  isTranslationDownloaded,
-  markTranslationDownloaded,
+  isChapterDownloaded,
   type OfflineVerse,
 } from "@/lib/bibleOffline";
 import {
@@ -133,8 +132,12 @@ export default function BibleReader() {
 
   // Check offline status
   useEffect(() => {
-    isTranslationDownloaded(translation).then(setIsCurrentTranslationDownloaded);
-  }, [translation]);
+    let active = true;
+    void isChapterDownloaded(translation, bNum, chNum).then((downloaded) => {
+      if (active) setIsCurrentTranslationDownloaded(downloaded);
+    });
+    return () => { active = false; };
+  }, [translation, bNum, chNum]);
 
   // Load Book metadata
   const { data: book } = trpc.bible.bookById.useQuery({
@@ -399,15 +402,12 @@ export default function BibleReader() {
     toast.info(`Downloading ${translation} translation for offline use...`);
 
     try {
-      if (verses && verses.length > 0) {
-        await saveOfflineChapter(translation, bNum, chNum, verses as OfflineVerse[]);
+      if (!verses || verses.length === 0) {
+        throw new Error("This chapter has no verse data to save.");
       }
-      await markTranslationDownloaded(translation, {
-        downloadedAt: Date.now(),
-        name: translation,
-      });
+      await saveOfflineChapter(translation, bNum, chNum, verses as OfflineVerse[]);
       setIsCurrentTranslationDownloaded(true);
-      toast.success(`${translation} is now saved for offline reading!`);
+      toast.success(`${translation} ${bNum}:${chNum} is saved for offline reading.`);
     } catch {
       toast.error("Failed to complete offline download");
     } finally {
