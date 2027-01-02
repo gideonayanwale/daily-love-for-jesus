@@ -1240,6 +1240,16 @@ export function buildAppRouter(
       myGroups: protectedProcedure.query(async ({ ctx }) => {
         return communityService.getMyGroups(ctx.user.id);
       }),
+      createGroup: protectedProcedure
+        .input(z.object({
+          communityId: z.string().uuid().optional(),
+          name: z.string().trim().min(3).max(100),
+          description: z.string().max(2000).optional(),
+          category: z.string().trim().max(100).optional(),
+          privacySetting: z.enum(['public', 'private', 'hidden']).default('public'),
+          onlyAdminsCanPost: z.boolean().default(false),
+        }))
+        .mutation(async ({ ctx, input }) => communityService.createGroup(ctx.user.id, input)),
       groupDetails: protectedProcedure
         .input(z.object({ groupId: z.number().int().positive() }))
         .query(async ({ ctx, input }) => {
