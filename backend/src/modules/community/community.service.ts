@@ -3259,7 +3259,9 @@ export class CommunityService {
       }
 
       try {
-        const publicId = `daily-love-chat-archives/${message.channelType}/message-${message.id}.json.enc`;
+        const folder = `daily-love-chat-archives/${message.channelType}`;
+        const assetName = `message-${message.id}.json.enc`;
+        const publicId = `${folder}/${assetName}`;
         const payload = JSON.stringify({
           archiveVersion: 1,
           archivedAt: new Date().toISOString(),
@@ -3279,15 +3281,14 @@ export class CommunityService {
         ]);
         const authTag = cipher.getAuthTag();
         const timestamp = Math.floor(Date.now() / 1000);
-        const folder = publicId.substring(0, publicId.lastIndexOf('/'));
-        const stringToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${credentials.apiSecret}`;
+        const stringToSign = `folder=${folder}&public_id=${assetName}&timestamp=${timestamp}${credentials.apiSecret}`;
         const signature = crypto.createHash('sha1').update(stringToSign).digest('hex');
         const formData = new FormData();
         formData.append('file', `data:application/octet-stream;base64,${encryptedPayload.toString('base64')}`);
         formData.append('api_key', credentials.apiKey);
         formData.append('timestamp', String(timestamp));
         formData.append('folder', folder);
-        formData.append('public_id', publicId);
+        formData.append('public_id', assetName);
         formData.append('signature', signature);
 
         const uploadResponse = await fetch(
