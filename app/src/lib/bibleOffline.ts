@@ -61,6 +61,7 @@ export async function saveOfflineChapter(
     });
   } catch (err) {
     console.warn("Failed to save offline chapter:", err);
+    throw err;
   }
 }
 
@@ -87,6 +88,16 @@ export async function getOfflineChapter(
   } catch {
     return null;
   }
+}
+
+/** Check whether one specific chapter is stored locally. */
+export async function isChapterDownloaded(
+  translation: string,
+  bookNumber: number,
+  chapter: number,
+): Promise<boolean> {
+  const verses = await getOfflineChapter(translation, bookNumber, chapter);
+  return Array.isArray(verses) && verses.length > 0;
 }
 
 /**
@@ -207,10 +218,31 @@ export async function downloadBook(
           try {
             const res = await fetch(`/api/bible/verses?bookNumber=${bookNumber}&chapter=${chapterNum}&translation=${trans}`);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const verses = await res.json();
-            if (Array.isArray(verses) && verses.length > 0) {
-              await saveOfflineChapter(trans, bookNumber, chapterNum, verses);
+            const verses: unknown = await res.json();
+            if (!Array.isArray(verses) || verses.length === 0) {
+              throw new Error("The chapter response contains no verses.");
             }
+            const normalized = verses as OfflineVerse[];
+            const seen = new Set<number>();
+            for (const verse of normalized) {
+              if (
+                !verse ||
+                !Number.isInteger(verse.bookNumber) ||
+                verse.bookNumber !== bookNumber ||
+                !Number.isInteger(verse.chapter) ||
+                verse.chapter !== chapterNum ||
+                !Number.isInteger(verse.verse) ||
+                verse.verse < 1 ||
+                typeof verse.text !== "string" ||
+                !verse.text.trim() ||
+                seen.has(verse.verse)
+              ) {
+                throw new Error("The chapter response contains invalid or duplicate verse coordinates.");
+              }
+              seen.add(verse.verse);
+            }
+            normalized.sort((a, b) => a.verse - b.verse);
+            await saveOfflineChapter(trans, bookNumber, chapterNum, normalized);
             completed++;
           } catch {
             errors++;

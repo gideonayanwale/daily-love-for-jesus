@@ -101,20 +101,15 @@ curl -X POST -H "x-admin-secret: YOUR_APP_SECRET" http://localhost:3000/api/sync
 
 ## Schema Migrations
 
-Drizzle Kit automatically picks up Neon if `NEON_DATABASE_URL` is set:
+The active NestJS backend has its own Neon-only SQL migration runner. From the
+repository root, run `npm run db:migrate` with `NEON_DATABASE_URL` set. Production
+backend startup also runs these backend migrations before serving traffic, while
+Vercel preview deployments skip them. See [Database Migrations](../../docs/DATABASE_MIGRATIONS.md).
 
-```bash
-# Push schema to Neon (default when NEON_DATABASE_URL is set)
-npm run db:push
-
-# Generate migration files
-npm run db:generate
-
-# Apply migrations
-npm run db:migrate
-```
-
-To migrate Supabase instead, temporarily unset `NEON_DATABASE_URL` or run the schema SQL directly from Supabase Dashboard.
+The `app/db/migrations` directory is a separate legacy Drizzle migration set for
+the Hono app. Its `db:migrate` command does not apply backend-owned SQL files.
+Keep the database target explicit with `DRIZZLE_DB_TARGET` when working on that
+legacy schema; do not use it to migrate the NestJS backend.
 
 ---
 
