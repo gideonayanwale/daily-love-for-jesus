@@ -114,7 +114,7 @@ export class MobileFeaturesController {
   @ApiOperation({ summary: 'Create an anonymous discussion thread' })
   async createGatheringThread(
     @Param('boxId') boxId: string,
-    @Body() body: { title: string; body?: string; attachments?: unknown[] },
+    @Body() body: { title: string; body?: string; attachments?: unknown[]; clientMutationId?: string; initialPostMutationId?: string },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
@@ -123,6 +123,8 @@ export class MobileFeaturesController {
       title: body.title,
       body: body.body ?? '',
       attachments: body.attachments as any,
+      clientMutationId: body.clientMutationId,
+      initialPostMutationId: body.initialPostMutationId,
     });
   }
 
@@ -130,7 +132,7 @@ export class MobileFeaturesController {
   @ApiOperation({ summary: 'Create an anonymous post or threaded reply' })
   async createGatheringPost(
     @Param('threadId') threadId: string,
-    @Body() body: { body?: string; parentPostId?: string; attachments?: unknown[] },
+    @Body() body: { body?: string; parentPostId?: string; attachments?: unknown[]; clientMutationId?: string },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
@@ -139,6 +141,7 @@ export class MobileFeaturesController {
       body: body.body ?? '',
       parentPostId: body.parentPostId,
       attachments: body.attachments as any,
+      clientMutationId: body.clientMutationId,
     });
   }
 
@@ -181,11 +184,15 @@ export class MobileFeaturesController {
 
   @Post('reading-journey/start')
   async startReadingPlan(
-    @Body() body: { planId: string },
+    @Body() body: { planId: string; clientMutationId?: string; startDate?: string },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return (await this.caller(req, res)).readingJourney.start({ planId: body.planId });
+    return (await this.caller(req, res)).readingJourney.start({
+      planId: body.planId,
+      clientMutationId: body.clientMutationId,
+      startDate: body.startDate ? new Date(body.startDate) : undefined,
+    });
   }
 
   @Post('reading-journey/pause')

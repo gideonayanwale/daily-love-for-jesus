@@ -6,7 +6,7 @@ import { canManageCommunity } from "./community-role-authorization";
 
 async function hasElevatedPlatformRole(user: Pick<User, "id" | "email" | "role"> | undefined): Promise<boolean> {
   if (!user) return false;
-  if (user.role === "admin" || user.role === "elevated_admin") return true;
+  if (user.role === "elevated_admin") return true;
   return isCurrentSuperAdmin(user.id);
 }
 

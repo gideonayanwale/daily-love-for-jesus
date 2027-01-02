@@ -28,19 +28,6 @@ export class TelegramService {
     const messageId = message.message_id ?? message.messageId;
     const chatId = message.chat?.id;
 
-    // Check duplicate
-    const existing = await db
-      .select()
-      .from(schema.telegramMessages)
-      .where(
-        sql`${schema.telegramMessages.messageId} = ${messageId} AND ${schema.telegramMessages.chatId} = ${chatId}`,
-      )
-      .limit(1);
-
-    if (existing.length > 0) {
-      return { status: 'duplicate', id: existing[0].id };
-    }
-
     const from = message.from ?? {};
     const messageDate = message.date ? new Date(message.date * 1000) : new Date();
 
@@ -61,24 +48,29 @@ export class TelegramService {
       })
       .returning({ id: schema.telegramMessages.id });
 
-    if (!inserted[0]) {
+    let storedId = inserted[0]?.id;
+    if (!storedId) {
       const duplicate = await db
-        .select({ id: schema.telegramMessages.id })
+        .select()
         .from(schema.telegramMessages)
         .where(and(
           eq(schema.telegramMessages.messageId, messageId),
           eq(schema.telegramMessages.chatId, chatId),
         ))
         .limit(1);
-      return { status: 'duplicate', id: duplicate[0]?.id ?? null };
+      const existing = duplicate[0];
+      if (!existing) throw new Error('Telegram update conflict could not be resolved.');
+      if (existing.processed) return { status: 'duplicate', id: existing.id, devotionalId: existing.devotionalId };
+      // A previous attempt may have stored the post but failed during draft creation.
+      // Retry parsing the stored message instead of permanently dropping the retry.
+      storedId = existing.id;
     }
-
-    const storedId = inserted[0].id;
     const devotionalId = await this.tryCreateDevotionalFromText(db, storedId, text);
+    await this.broadcastTelegramMessageReceived(storedId, Boolean(devotionalId));
     if (devotionalId) await this.broadcastDevotionalChanged(devotionalId, 'import');
 
     return {
-      status: 'processed',
+      status: devotionalId ? 'draft_created' : 'stored_for_review',
       messageId: storedId,
       devotionalId,
     };
@@ -126,8 +118,9 @@ export class TelegramService {
     }
 
     const devotionalId = await this.tryCreateDevotionalFromText(db, message.id, message.text);
+    await this.broadcastTelegramMessageReceived(message.id, Boolean(devotionalId));
     if (devotionalId) await this.broadcastDevotionalChanged(devotionalId, 'import');
-    return { status: 'processed', devotionalId };
+    return { status: devotionalId ? 'draft_created' : 'stored_for_review', devotionalId };
   }
 
   private async broadcastDevotionalChanged(id: number, action: string): Promise<void> {
@@ -136,7 +129,7 @@ export class TelegramService {
     if (!supabaseUrl || !serviceRoleKey) return;
 
     try {
-      const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
+      const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -146,6 +139,10 @@ export class TelegramService {
         body: JSON.stringify({
           messages: [{
             topic: 'devotionals',
+            event: 'devotional_changed',
+            payload: { id, action },
+          }, {
+            topic: 'admin:devotionals',
             event: 'devotional_changed',
             payload: { id, action },
           }],
@@ -159,6 +156,32 @@ export class TelegramService {
     }
   }
 
+  private async broadcastTelegramMessageReceived(id: number, hasDraft: boolean): Promise<void> {
+    const supabaseUrl = this.configService.get<string>('supabase.url') || process.env.SUPABASE_URL;
+    const serviceRoleKey = this.configService.get<string>('supabase.serviceRoleKey') || process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !serviceRoleKey) return;
+    try {
+      const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+        body: JSON.stringify({
+          messages: [{
+            topic: 'admin:devotionals',
+            event: 'telegram_message_received',
+            payload: { id, hasDraft },
+          }],
+        }),
+      });
+      if (!response.ok) this.logger.error(`Telegram admin Realtime broadcast failed: ${response.status} ${await response.text()}`);
+    } catch (error: unknown) {
+      this.logger.error('Telegram admin Realtime broadcast failed', error instanceof Error ? error.stack : undefined);
+    }
+  }
+
   private async tryCreateDevotionalFromText(
     db: any,
     telegramMessageId: number,
@@ -166,9 +189,9 @@ export class TelegramService {
   ): Promise<number | null> {
     try {
       const lines = text.split('\n').filter((l: string) => l.trim());
-      if (lines.length < 2) return null;
+      if (lines.length === 0) return null;
 
-      const title = lines[0].substring(0, 200);
+      const title = lines[0].replace(/^title\s*[:：]\s*/i, '').substring(0, 200);
       const scripturePattern = /(\d?\s?[A-Za-z]+\s?\d+[:\d\-]+)/;
       let scripture = '';
       let scriptureText = '';
@@ -193,7 +216,7 @@ export class TelegramService {
         }
       }
 
-      const bodyText = text.substring(title.length).trim();
+      const bodyText = lines.slice(1).join('\n').trim();
       const prayerMarkers = ['prayer:', 'let us pray:', 'prayer'];
       let prayerIndex = -1;
       for (const marker of prayerMarkers) {
@@ -210,6 +233,7 @@ export class TelegramService {
       } else {
         body = bodyText.substring(0, 2000);
       }
+      if (!body.trim()) body = title;
 
       const inserted = await db
         .insert(schema.devotionals)

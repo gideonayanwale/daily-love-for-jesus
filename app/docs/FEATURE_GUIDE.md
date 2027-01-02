@@ -178,39 +178,30 @@ For each message, click **Convert to Devotional** to parse the text and create a
 
 ---
 
-## 6. Telegram Scheduler
+## 6. Telegram Instant Ingestion
 
-### 6a. How It Works
+### 6a. Event-driven webhook
 
-The app's backend includes a built-in scheduler that polls the Telegram Bot API at scheduled times each day. When new messages are found, they are stored in the database and automatically parsed into devotional records.
+Telegram messages are delivered to the app through a webhook. Telegram calls the public `/api/telegram/webhook` endpoint as soon as a channel post arrives; the app does not wait for a scheduled polling run.
 
-This runs only when:
-- `TELEGRAM_BOT_TOKEN` is set in `.env`
-- The backend is running as a long-lived server process (not on a serverless platform like Vercel or Netlify)
+The webhook validates the Telegram secret and configured channel, stores the message idempotently, and immediately attempts to create an **unpublished devotional draft**. The admin portal receives a Realtime event and refreshes both the Telegram import list and Manage Devotions. A message that needs manual review remains visible in the Telegram import list.
 
-### 6b. Schedule (2 AM and 4 AM)
+### 6b. Enable instant delivery
 
-The scheduler fires at **2:00 AM** and **4:00 AM** (server local time). These times match the typical schedule when daily devotionals are posted to the ministry's Telegram channel.
+1. Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `TELEGRAM_WEBHOOK_SECRET` as server-side environment variables.
+2. Add the bot as an administrator of the devotional channel with permission to read channel posts.
+3. Open **Admin → Devotionals → Import from Telegram**.
+4. Check the Telegram bot connection panel.
+5. Select **Enable instant Telegram delivery**. The app registers the current public HTTPS API URL with Telegram using the configured webhook secret.
+6. Confirm the panel reports **Webhook: active** and **Bot API: reachable**.
 
-A guard prevents the same hour from being processed twice — even if the server clock drifts slightly, the scheduler will not fire twice within the same hour.
+The panel also reports pending updates and Telegram's latest webhook delivery error without exposing the bot token or webhook secret.
 
-### 6c. Webhook vs Polling
+### 6c. Draft review and publication
 
-The app supports both methods for receiving Telegram messages:
+Every imported post remains unpublished until an authorized administrator reviews and publishes it. Only published devotionals appear in the public feed. A Telegram import event refreshes the admin portal immediately; it does not send a misleading "new devotional available" notification to members before publication.
 
-**Webhook (recommended for production):** Telegram pushes updates to your server immediately when a message is posted. Set up by calling Telegram's `setWebhook` API pointing to `https://yourdomain.com/api/telegram/webhook`. The `TELEGRAM_WEBHOOK_SECRET` value is sent with every call and verified by the server — messages from any other source are rejected with a 401 error.
-
-**Polling (scheduler fallback):** The scheduler polls Telegram at 2 AM and 4 AM. This is the default for self-hosted servers where a public webhook URL may not be available. No extra setup is needed beyond setting `TELEGRAM_BOT_TOKEN`.
-
-Both methods store messages in the same database table and can run simultaneously without creating duplicates (duplicate detection is built in).
-
-### 6d. What Happens If Telegram Is Down
-
-If the Telegram API is unavailable during a scheduled poll, the error is logged and the scheduler moves on silently — it does not crash the server. The devotional for that day will not be created automatically.
-
-In that case, the **elevated_admin** uses the **New Devotion** tab (section 5b) to create the devotional manually. This is the designed fallback path.
-
----
+There is no scheduled polling fallback. If the webhook is not registered or the Bot API reports a delivery error, fix the connection in the Telegram bot panel rather than waiting for a scheduled run.
 
 ## 7. Real-Time Dashboard
 

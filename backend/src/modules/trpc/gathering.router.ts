@@ -104,6 +104,25 @@ async function broadcastGatheringEvent(threadId: string, action: string) {
   }
 }
 
+async function findThreadIdentityAlias(tx: any, threadId: string, userId: string): Promise<string | null> {
+  const { indexKey } = identityKeys();
+  const lookupHash = identityIndex(userId, indexKey);
+  const existing = await tx.select({
+    alias: schema.gatheringIdentityMappings.alias,
+  }).from(schema.gatheringIdentityMappings).where(and(
+    eq(schema.gatheringIdentityMappings.threadId, threadId),
+    eq(schema.gatheringIdentityMappings.lookupHash, lookupHash),
+  )).limit(1);
+  return existing[0]?.alias as string | undefined ?? null;
+}
+
+export function isSameGatheringAuthor(
+  existingAlias: string | null | undefined,
+  currentAlias: string | null | undefined,
+): boolean {
+  return Boolean(existingAlias && currentAlias && existingAlias === currentAlias);
+}
+
 async function getThreadIdentity(tx: any, threadId: string, userId: string) {
   const { key, indexKey } = identityKeys();
   const lookupHash = identityIndex(userId, indexKey);
@@ -278,12 +297,39 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         title: z.string().trim().min(3).max(180),
         body: z.string().trim().max(10000).optional().default(''),
         attachments: z.array(attachmentSchema).max(5).default([]),
+        clientMutationId: z.string().uuid().optional(),
+        initialPostMutationId: z.string().uuid().optional(),
       }))
       .mutation(async ({ ctx, input }: any) => {
         const db = databaseService.getDb();
         await assertEligible(db, ctx.user.id);
         if (!input.body && input.attachments.length === 0) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Add a message or an attachment to start the discussion.' });
+        }
+        if (input.clientMutationId && input.initialPostMutationId) {
+          const existing = await db.select({
+            id: schema.gatheringThreads.id,
+            title: schema.gatheringThreads.title,
+            status: schema.gatheringThreads.status,
+          }).from(schema.gatheringThreads).where(and(
+            eq(schema.gatheringThreads.id, input.clientMutationId),
+            eq(schema.gatheringThreads.boxId, input.boxId),
+          )).limit(1);
+          if (existing.length) {
+            const [callerAlias, initialPost] = await Promise.all([
+              findThreadIdentityAlias(db, existing[0].id, ctx.user.id),
+              db.select({ authorAlias: schema.gatheringPosts.authorAlias })
+                .from(schema.gatheringPosts)
+                .where(and(
+                  eq(schema.gatheringPosts.id, input.initialPostMutationId),
+                  eq(schema.gatheringPosts.threadId, existing[0].id),
+                )).limit(1),
+            ]);
+            if (!initialPost.length || !isSameGatheringAuthor(initialPost[0].authorAlias, callerAlias)) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'The discussion could not be confirmed for this account.' });
+            }
+            return { ...existing[0], deduplicated: true };
+          }
         }
         const boxRows = await db.select().from(schema.gatheringBoxes)
           .where(and(eq(schema.gatheringBoxes.id, input.boxId), eq(schema.gatheringBoxes.status, 'active'))).limit(1);
@@ -293,21 +339,84 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         if ((box.opensAt && box.opensAt > now) || (box.closesAt && box.closesAt < now)) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'This suggestion box is not currently accepting discussions.' });
         }
+        const clientMutationId = input.clientMutationId as string | undefined;
         const created = await db.transaction(async (tx: any) => {
-          const [thread] = await tx.insert(schema.gatheringThreads).values({
-            boxId: input.boxId,
-            title: input.title,
-          }).returning({ id: schema.gatheringThreads.id });
+          const existing = clientMutationId
+            ? await tx.select({
+                id: schema.gatheringThreads.id,
+                title: schema.gatheringThreads.title,
+                status: schema.gatheringThreads.status,
+              }).from(schema.gatheringThreads)
+                .where(and(
+                  eq(schema.gatheringThreads.id, clientMutationId),
+                  eq(schema.gatheringThreads.boxId, input.boxId),
+                )).limit(1)
+            : [];
+          if (existing.length) {
+            const callerAlias = input.initialPostMutationId
+              ? await findThreadIdentityAlias(tx, existing[0].id, ctx.user.id)
+              : null;
+            const initialPost = input.initialPostMutationId
+              ? await tx.select({ authorAlias: schema.gatheringPosts.authorAlias })
+                  .from(schema.gatheringPosts)
+                  .where(and(
+                    eq(schema.gatheringPosts.id, input.initialPostMutationId),
+                    eq(schema.gatheringPosts.threadId, existing[0].id),
+                  )).limit(1)
+              : [];
+            if (!initialPost.length || !isSameGatheringAuthor(initialPost[0].authorAlias, callerAlias)) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'The discussion could not be confirmed for this account.' });
+            }
+            return { ...existing[0], deduplicated: true };
+          }
+
+          const values = { boxId: input.boxId, title: input.title, ...(clientMutationId ? { id: clientMutationId } : {}) };
+          const insert = tx.insert(schema.gatheringThreads).values(values);
+          const inserted = clientMutationId
+            ? await insert.onConflictDoNothing({ target: schema.gatheringThreads.id })
+                .returning({ id: schema.gatheringThreads.id })
+            : await insert.returning({ id: schema.gatheringThreads.id });
+          const thread = inserted[0];
+          if (!thread) {
+            const concurrent = clientMutationId
+              ? await tx.select({
+                  id: schema.gatheringThreads.id,
+                  title: schema.gatheringThreads.title,
+                  status: schema.gatheringThreads.status,
+                }).from(schema.gatheringThreads)
+                  .where(and(
+                    eq(schema.gatheringThreads.id, clientMutationId),
+                    eq(schema.gatheringThreads.boxId, input.boxId),
+                  )).limit(1)
+              : [];
+            const callerAlias = concurrent.length && input.initialPostMutationId
+              ? await findThreadIdentityAlias(tx, concurrent[0].id, ctx.user.id)
+              : null;
+            const initialPost = concurrent.length && input.initialPostMutationId
+              ? await tx.select({ authorAlias: schema.gatheringPosts.authorAlias })
+                  .from(schema.gatheringPosts)
+                  .where(and(
+                    eq(schema.gatheringPosts.id, input.initialPostMutationId),
+                    eq(schema.gatheringPosts.threadId, concurrent[0].id),
+                  )).limit(1)
+              : [];
+            if (!concurrent.length || !initialPost.length ||
+              !isSameGatheringAuthor(initialPost[0].authorAlias, callerAlias)) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'The discussion could not be confirmed for this account.' });
+            }
+            return { ...concurrent[0], deduplicated: true };
+          }
           const alias = await getThreadIdentity(tx, thread.id, ctx.user.id);
           await tx.insert(schema.gatheringPosts).values({
+            ...(input.initialPostMutationId ? { id: input.initialPostMutationId } : {}),
             threadId: thread.id,
             body: input.body,
             attachments: input.attachments,
             authorAlias: alias,
           });
-          return { id: thread.id, title: input.title, status: 'open' };
+          return { id: thread.id, title: input.title, status: 'open', deduplicated: false };
         });
-        await broadcastGatheringEvent(created.id, 'thread_created');
+        if (!created.deduplicated) await broadcastGatheringEvent(created.id, 'thread_created');
         return created;
       }),
 
@@ -349,12 +458,30 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
         parentPostId: z.string().uuid().optional(),
         body: z.string().trim().max(10000).optional().default(''),
         attachments: z.array(attachmentSchema).max(5).default([]),
+        clientMutationId: z.string().uuid().optional(),
       }))
       .mutation(async ({ ctx, input }: any) => {
         const db = databaseService.getDb();
         await assertEligible(db, ctx.user.id);
         if (!input.body && input.attachments.length === 0) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'A reply must contain text or an attachment.' });
+        }
+        if (input.clientMutationId) {
+          const existing = await db.select({
+            id: schema.gatheringPosts.id,
+            createdAt: schema.gatheringPosts.createdAt,
+            authorAlias: schema.gatheringPosts.authorAlias,
+          }).from(schema.gatheringPosts).where(and(
+            eq(schema.gatheringPosts.id, input.clientMutationId),
+            eq(schema.gatheringPosts.threadId, input.threadId),
+          )).limit(1);
+          if (existing.length) {
+            const callerAlias = await findThreadIdentityAlias(db, input.threadId, ctx.user.id);
+            if (!isSameGatheringAuthor(existing[0].authorAlias, callerAlias)) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'The reply could not be confirmed for this account.' });
+            }
+            return { ...existing[0], deduplicated: true };
+          }
         }
         const threadRows = await db.select({
           id: schema.gatheringThreads.id,
@@ -371,20 +498,64 @@ export function buildGatheringRouter(createRouter: any, protectedProcedure: any,
             .where(and(eq(schema.gatheringPosts.id, input.parentPostId), eq(schema.gatheringPosts.threadId, input.threadId), eq(schema.gatheringPosts.status, 'visible'))).limit(1);
           if (!parent.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The reply target is not part of this discussion.' });
         }
+        const clientMutationId = input.clientMutationId as string | undefined;
         const created = await db.transaction(async (tx: any) => {
+          const existing = clientMutationId
+            ? await tx.select({
+                id: schema.gatheringPosts.id,
+                createdAt: schema.gatheringPosts.createdAt,
+                authorAlias: schema.gatheringPosts.authorAlias,
+              }).from(schema.gatheringPosts)
+                .where(and(
+                  eq(schema.gatheringPosts.id, clientMutationId),
+                  eq(schema.gatheringPosts.threadId, input.threadId),
+                )).limit(1)
+            : [];
+          if (existing.length) {
+            const callerAlias = await findThreadIdentityAlias(tx, input.threadId, ctx.user.id);
+            if (!isSameGatheringAuthor(existing[0].authorAlias, callerAlias)) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'The reply could not be confirmed for this account.' });
+            }
+            return { ...existing[0], deduplicated: true };
+          }
+
           const alias = await getThreadIdentity(tx, input.threadId, ctx.user.id);
-          const [post] = await tx.insert(schema.gatheringPosts).values({
+          const values = {
             threadId: input.threadId,
             parentPostId: input.parentPostId ?? null,
             body: input.body,
             attachments: input.attachments,
             authorAlias: alias,
-          }).returning({ id: schema.gatheringPosts.id, createdAt: schema.gatheringPosts.createdAt });
+            ...(clientMutationId ? { id: clientMutationId } : {}),
+          };
+          const insert = tx.insert(schema.gatheringPosts).values(values);
+          const inserted = clientMutationId
+            ? await insert.onConflictDoNothing({ target: schema.gatheringPosts.id })
+                .returning({ id: schema.gatheringPosts.id, createdAt: schema.gatheringPosts.createdAt })
+            : await insert.returning({ id: schema.gatheringPosts.id, createdAt: schema.gatheringPosts.createdAt });
+          const post = inserted[0];
+          if (!post) {
+            const concurrent = clientMutationId
+              ? await tx.select({
+                  id: schema.gatheringPosts.id,
+                  createdAt: schema.gatheringPosts.createdAt,
+                  authorAlias: schema.gatheringPosts.authorAlias,
+                }).from(schema.gatheringPosts)
+                  .where(and(
+                    eq(schema.gatheringPosts.id, clientMutationId),
+                    eq(schema.gatheringPosts.threadId, input.threadId),
+                  )).limit(1)
+              : [];
+            if (!concurrent.length || !isSameGatheringAuthor(concurrent[0].authorAlias, alias)) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'The reply could not be confirmed for this account.' });
+            }
+            return { ...concurrent[0], deduplicated: true };
+          }
           await tx.update(schema.gatheringThreads).set({ updatedAt: new Date() })
             .where(eq(schema.gatheringThreads.id, input.threadId));
-          return { id: post.id, createdAt: post.createdAt, authorAlias: alias };
+          return { id: post.id, createdAt: post.createdAt, authorAlias: alias, deduplicated: false };
         });
-        await broadcastGatheringEvent(input.threadId, 'post_created');
+        if (!created.deduplicated) await broadcastGatheringEvent(input.threadId, 'post_created');
         return created;
       }),
 

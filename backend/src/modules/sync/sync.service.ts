@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 export interface SyncResult {
@@ -19,6 +19,82 @@ export class SyncService {
   private running = false;
 
   constructor(private readonly dbService: DatabaseService) {}
+
+  async syncMobileActivityEvents(userId: string, rawEvents: unknown) {
+    const eventSchema = z.object({
+      clientEventId: z.string().trim().min(8).max(100),
+      eventType: z.string().trim().min(2).max(80).regex(/^[a-zA-Z0-9_.:-]+$/),
+      payload: z.record(z.string(), z.unknown()).default({}),
+      occurredAt: z.string().datetime(),
+      deviceId: z.string().trim().min(1).max(100).optional(),
+      appVersion: z.string().trim().min(1).max(40).optional(),
+    });
+    const parsed = z.array(eventSchema).min(1).max(100).safeParse(rawEvents);
+    if (!parsed.success) {
+      throw new BadRequestException('Mobile activity payload is invalid or exceeds the 100-event batch limit.');
+    }
+    for (const event of parsed.data) {
+      if (JSON.stringify(event.payload).length > 64 * 1024) {
+        throw new BadRequestException('A mobile activity payload exceeds the 64 KB limit.');
+      }
+    }
+
+    for (const event of parsed.data) {
+      if (event.eventType === 'notification.mark_read') {
+        const notificationId = event.payload.notificationId;
+        if (!Number.isSafeInteger(notificationId) || Number(notificationId) <= 0) {
+          throw new BadRequestException('notification.mark_read requires a positive notificationId.');
+        }
+      }
+    }
+
+    const db = this.dbService.getContentDb();
+    const rows = parsed.data.map((event) => ({
+      userId,
+      clientEventId: event.clientEventId,
+      eventType: event.eventType,
+      payload: event.payload,
+      occurredAt: new Date(event.occurredAt),
+      deviceId: event.deviceId ?? null,
+      appVersion: event.appVersion ?? null,
+    }));
+    const inserted = await db.insert(schema.mobileActivityEvents).values(rows)
+      .onConflictDoNothing({
+        target: [schema.mobileActivityEvents.userId, schema.mobileActivityEvents.clientEventId],
+      })
+      .returning({ id: schema.mobileActivityEvents.id });
+
+    // Only explicitly allowlisted idempotent commands are replayed from the offline outbox.
+    for (const event of parsed.data) {
+      if (event.eventType === 'notification.mark_read') {
+        const notificationId = event.payload.notificationId as number;
+        await db.update(schema.notifications)
+          .set({ isRead: true })
+          .where(and(
+            eq(schema.notifications.userId, userId),
+            eq(schema.notifications.id, Number(notificationId)),
+          ));
+      } else if (event.eventType === 'notification.mark_all_read') {
+        const requestedCutoff = event.payload.createdBefore;
+        const parsedCutoff = typeof requestedCutoff === 'string' ? Date.parse(requestedCutoff) : Number.NaN;
+        // Older queued clients may not include createdBefore; occurredAt is their action time.
+        const createdBefore = new Date(Number.isFinite(parsedCutoff) ? parsedCutoff : Date.parse(event.occurredAt));
+        await db.update(schema.notifications)
+          .set({ isRead: true })
+          .where(and(
+            eq(schema.notifications.userId, userId),
+            eq(schema.notifications.isRead, false),
+            lte(schema.notifications.createdAt, createdBefore),
+          ));
+      }
+    }
+
+    return {
+      insertedCount: inserted.length,
+      acceptedCount: rows.length,
+      acknowledgedEventIds: rows.map((row) => row.clientEventId),
+    };
+  }
 
   async syncReadingLogs(userId: string, rawLogs: unknown, profile?: { email?: string | null; name?: string | null; avatar?: string | null; createdAt?: Date | string; lastSignInAt?: Date | string }) {
     const logSchema = z.object({

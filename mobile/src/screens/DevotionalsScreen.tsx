@@ -6,12 +6,15 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   TextInput,
+  Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NavBar } from '../components/NavBar';
 import GlassCard from '../components/GlassCard';
 import { mobileDevotionalsApi, MobileDevotional } from '../lib/api-client';
 import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
+import { clearOlderCachedDevotionals, getCachedDevotionalList } from '../lib/offlineStore';
+import { recordMobileActivity } from '../lib/activitySync';
 
 export function DevotionalsScreen() {
   const navigation = useNavigation<any>();
@@ -48,6 +51,31 @@ export function DevotionalsScreen() {
   return (
     <View className="flex-1 bg-slate-900">
       <NavBar title="Daily Devotionals" onBack={() => navigation.goBack()} />
+      <View className="px-4 pt-2 flex-row items-center justify-between">
+        <Text className="text-slate-400 text-xs">Recent devotionals are saved on this device for offline reading.</Text>
+        <TouchableOpacity
+          onPress={() => Alert.alert(
+            'Clear older saved devotionals?',
+            'This keeps the 7 newest devotionals on this device. Online devotional records are not deleted.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Clear older', style: 'destructive', onPress: () => {
+                void (async () => {
+                  const removed = await clearOlderCachedDevotionals(7);
+                  const remaining = await getCachedDevotionalList<MobileDevotional>(7);
+                  setDevotionals(remaining);
+                  if (selectedDevotional && !remaining.some((item) => item.id === selectedDevotional.id)) {
+                    setSelectedDevotional(remaining[0] ?? null);
+                  }
+                  Alert.alert('Device storage updated', `${removed} older saved devotional(s) cleared from this device.`);
+                })();
+              } },
+            ],
+          )}
+        >
+          <Text className="text-amber-400 text-xs font-semibold">Clear older</Text>
+        </TouchableOpacity>
+      </View>
 
       {/* If a devotional is opened in reader view */}
       {selectedDevotional ? (
@@ -152,7 +180,7 @@ export function DevotionalsScreen() {
                 <TouchableOpacity
                   key={item.id}
                   activeOpacity={0.8}
-                  onPress={() => setSelectedDevotional(item)}
+                  onPress={() => { setSelectedDevotional(item); void recordMobileActivity('devotional.opened', { devotionalId: item.id }); }}
                   className="mb-2.5 bg-white/5 border border-white/10 rounded-xl p-3.5 hover:bg-white/10"
                 >
                   <View className="flex-row items-center justify-between mb-1">
