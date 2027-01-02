@@ -76,25 +76,27 @@ export async function getActivePlatformSuperAdminId(): Promise<string> {
 
 /** Resolve authority from the settings pointer; a stale profile or env var is not sufficient. */
 export async function getPlatformRole(userId: string, fallbackRole?: string | null): Promise<string> {
-  const [superAdminId, accountDb] = await Promise.all([
-    getActivePlatformSuperAdminId(),
-    getSupabaseDb(),
-  ]);
+  const superAdminId = await getActivePlatformSuperAdminId();
   let profile: PlatformProfile | undefined;
-  if (accountDb) {
-    const rows = await accountDb.select({
-      id: schema.users.id,
-      email: schema.users.email,
-      name: schema.users.name,
-      avatar: schema.users.avatar,
-      phone: schema.users.phone,
-      whatsappNumber: schema.users.whatsappNumber,
-      role: schema.users.role,
-      createdAt: schema.users.createdAt,
-      updatedAt: schema.users.updatedAt,
-      lastSignInAt: schema.users.lastSignInAt,
-    }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
-    if (rows[0]) profile = mapProfile(rows[0]);
+  try {
+    const accountDb = await getSupabaseDb();
+    if (accountDb) {
+      const rows = await accountDb.select({
+        id: schema.users.id,
+        email: schema.users.email,
+        name: schema.users.name,
+        avatar: schema.users.avatar,
+        phone: schema.users.phone,
+        whatsappNumber: schema.users.whatsappNumber,
+        role: schema.users.role,
+        createdAt: schema.users.createdAt,
+        updatedAt: schema.users.updatedAt,
+        lastSignInAt: schema.users.lastSignInAt,
+      }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+      if (rows[0]) profile = mapProfile(rows[0]);
+    }
+  } catch (databaseError) {
+    console.warn("[admin-ring] Direct Supabase role read failed; retrying REST:", databaseError);
   }
   if (!profile) {
     const rows = await supabaseRest<any[]>(
