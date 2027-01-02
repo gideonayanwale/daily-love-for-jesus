@@ -64,7 +64,7 @@ export default function CommunityOwnerAdmin() {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [roleSelections, setRoleSelections] = useState<Record<string, 'user' | 'admin' | 'elevated_admin'>>({});
 
-  const { data: communityRows, isLoading: communitiesLoading, error: communitiesError } =
+  const { data: communityRows, isLoading: communitiesLoading } =
     trpc.community.listForRoleManagement.useQuery();
 
   const groupedCommunities = useMemo(() => {
