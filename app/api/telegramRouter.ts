@@ -15,14 +15,14 @@ import { broadcastDevotionalChanged } from "./devotionalRouter";
 
 export const telegramRouter = createRouter({
   status: adminQuery.query(async () => {
-    if (!env.telegramBotToken?.trim()) return { configured: false, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: null };
+    if (!env.telegramBotToken?.trim()) return { configured: false, channelConfigured: Boolean(env.telegramChannelId.trim()), reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: null };
     try {
       const response = await fetch("https://api.telegram.org/bot" + env.telegramBotToken + "/getWebhookInfo", { signal: AbortSignal.timeout(8000) });
       const result = await response.json() as { ok?: boolean; description?: string; result?: { url?: string; pending_update_count?: number; last_error_message?: string } };
-      if (!response.ok || result.ok !== true || !result.result) return { configured: true, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: result.description ?? "Telegram Bot API returned an unsuccessful response." };
-      return { configured: true, reachable: true, webhookConfigured: Boolean(result.result.url), pendingUpdateCount: result.result.pending_update_count ?? 0, lastErrorMessage: result.result.last_error_message ?? null };
+      if (!response.ok || result.ok !== true || !result.result) return { configured: true, channelConfigured: Boolean(env.telegramChannelId.trim()), reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: result.description ?? "Telegram Bot API returned an unsuccessful response." };
+      return { configured: true, channelConfigured: Boolean(env.telegramChannelId.trim()), reachable: true, webhookConfigured: Boolean(result.result.url), pendingUpdateCount: result.result.pending_update_count ?? 0, lastErrorMessage: result.result.last_error_message ?? null };
     } catch {
-      return { configured: true, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: "Could not reach the Telegram Bot API." };
+      return { configured: true, channelConfigured: Boolean(env.telegramChannelId.trim()), reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: "Could not reach the Telegram Bot API." };
     }
   }),
   // Authenticated fallback procedure. Telegram's public webhook is handled by the secret-validated Hono route.
