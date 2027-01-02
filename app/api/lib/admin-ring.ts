@@ -1,4 +1,4 @@
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, notInArray } from "drizzle-orm";
 import * as schema from "@db/schema";
 import { getDb, getSupabaseDb } from "../queries/connection";
 import { env } from "./env";
@@ -273,5 +273,30 @@ export async function ensureAllAdminRingMemberships(): Promise<void> {
     .map((row) => row.id));
   administratorIds.add(superAdminId);
   for (const id of administratorIds) await ensureAdminRingMembership(id);
+
+  // A role revocation or Community Owner replacement must also remove the
+  // previous administrator from the private Ring, even if they do not sign in.
+  const platformCommunity = await db.query.communities.findFirst({
+    where: and(
+      eq(schema.communities.slug, "daily-love-for-jesus-platform"),
+      eq(schema.communities.status, "active"),
+    ),
+  });
+  if (platformCommunity) {
+    const ring = await db.query.groups.findFirst({
+      where: and(
+        eq(schema.groups.communityId, platformCommunity.id),
+        eq(schema.groups.name, "THE RING"),
+      ),
+    });
+    if (ring) {
+      await db.update(schema.groupMembers)
+        .set({ status: "removed" })
+        .where(and(
+          eq(schema.groupMembers.groupId, ring.id),
+          notInArray(schema.groupMembers.userId, [...administratorIds]),
+        ));
+    }
+  }
 }
 

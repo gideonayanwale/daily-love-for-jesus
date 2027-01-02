@@ -1357,12 +1357,36 @@ export class CommunityService {
     const communityAdminIds = new Set(communityAdmins.map((row) => row.userId));
     const administratorIds = [...new Set([
       ...accountUsers
-        .filter((row) => ['superadmin', 'elevated_admin', 'admin'].includes(row.role ?? '') || communityAdminIds.has(row.id))
+        .filter((row) => ['elevated_admin', 'admin'].includes(row.role ?? '') || communityAdminIds.has(row.id))
         .map((row) => row.id),
       platformSettings.super_admin_user_id,
     ])];
     for (const id of administratorIds) {
       await this.ensureAdminRingMembershipForUser(id);
+    }
+
+    // Remove stale Ring memberships as part of the same reconciliation pass.
+    const platformCommunity = await db.query.communities.findFirst({
+      where: and(
+        eq(schema.communities.slug, 'daily-love-for-jesus-platform'),
+        eq(schema.communities.status, 'active'),
+      ),
+    });
+    if (platformCommunity) {
+      const ring = await db.query.groups.findFirst({
+        where: and(
+          eq(schema.groups.communityId, platformCommunity.id),
+          eq(schema.groups.name, 'THE RING'),
+        ),
+      });
+      if (ring) {
+        await db.update(schema.groupMembers)
+          .set({ status: 'removed' })
+          .where(and(
+            eq(schema.groupMembers.groupId, ring.id),
+            notInArray(schema.groupMembers.userId, administratorIds),
+          ));
+      }
     }
   }
 
