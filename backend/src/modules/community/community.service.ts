@@ -1162,6 +1162,21 @@ export class CommunityService {
       );
   }
 
+  async getMyCommunityPermissions(userId: string) {
+    const role = await this.getUserRole(userId);
+    const communities = await this.getMyCommunities(userId);
+    const isPlatformGroupManager = ['superadmin', 'elevated_admin'].includes(role);
+    const eligibleCommunities = isPlatformGroupManager
+      ? await this.getAdminCommunities(userId)
+      : communities.filter((community) => ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN'].includes(community.role));
+    return {
+      role,
+      isPlatformGroupManager,
+      canCreateGroup: isPlatformGroupManager || eligibleCommunities.length > 0,
+      communities: eligibleCommunities,
+    };
+  }
+
   async getMyGroups(userId: string) {
     try {
       await this.syncRingMembershipForUsers([userId]);
