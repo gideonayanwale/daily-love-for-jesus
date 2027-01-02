@@ -341,7 +341,7 @@ export const groupMembers = pgTable(
     invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
   },
   (table) => [
-    index("idx_group_members_group_user").on(table.groupId, table.userId),
+    uniqueIndex("group_members_group_id_user_id_key").on(table.groupId, table.userId),
     index("idx_group_members_user").on(table.userId),
     index("idx_group_members_group_role").on(table.groupId, table.role),
   ]
