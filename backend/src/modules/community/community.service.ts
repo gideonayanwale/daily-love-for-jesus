@@ -1453,12 +1453,58 @@ export class CommunityService {
     ) ? configuredId : null;
   }
 
+  private async getAccountUserProfile(userId: string): Promise<any | undefined> {
+    try {
+      const accountDb = this.dbService.getAccountDb();
+      const rows = await accountDb.select().from(schema.users)
+        .where(eq(schema.users.id, userId)).limit(1);
+      if (rows[0]) return rows[0];
+    } catch (error) {
+      this.logger.warn(`Direct Supabase profile read failed for ${userId}; using service-role REST: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
+
+    const { data, error } = await this.dbService.getAccountRestClient()
+      .from('users').select('*').eq('id', userId).maybeSingle();
+    if (error) {
+      this.logger.error(`Supabase REST profile read failed for ${userId}: ${error.message}`);
+      throw new ServiceUnavailableException('The account profile could not be loaded.');
+    }
+    if (!data) return undefined;
+    return {
+      id: data.id,
+      email: data.email ?? null,
+      name: data.name ?? null,
+      avatar: data.avatar ?? null,
+      phone: data.phone ?? null,
+      whatsappNumber: data.whatsapp_number ?? null,
+      role: data.role ?? 'user',
+      createdAt: data.created_at,
+      updatedAt: data.updated_at,
+      lastSignInAt: data.last_sign_in_at,
+    };
+  }
+
+  private async runAccountRoleRpc(
+    functionName: 'set_platform_user_role' | 'transfer_platform_super_admin',
+    args: Record<string, unknown>,
+  ): Promise<any> {
+    const { data, error } = await this.dbService.getAccountRestClient().rpc(functionName, args);
+    if (error) {
+      if (error.code === '42501') throw new ForbiddenException(error.message);
+      if (error.code === 'P0002') throw new NotFoundException(error.message);
+      if (error.code === '22023' || error.code === '23514') throw new BadRequestException(error.message);
+      this.logger.error(`Supabase role RPC ${functionName} failed: ${error.message}`);
+      throw new ServiceUnavailableException('The platform role change could not be committed.');
+    }
+    return data;
+  }
+
   private async syncRingMembershipForUsers(userIds: string[]): Promise<void> {
     const ids = [...new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0))];
     if (!ids.length) return;
 
     const contentDb = this.dbService.getDb();
-    const accountDb = this.dbService.getAccountDb();
+    const accountRest = this.dbService.getAccountRestClient();
     const ringRows = await contentDb
       .select({ id: schema.groups.id })
       .from(schema.groups)
@@ -1467,16 +1513,10 @@ export class CommunityService {
     const ring = ringRows[0];
     if (!ring) return;
 
-    const [profiles, communityAdmins, currentSuperAdminId] = await Promise.all([
-      accountDb.select({
-        id: schema.users.id,
-        email: schema.users.email,
-        name: schema.users.name,
-        avatar: schema.users.avatar,
-        phone: schema.users.phone,
-        whatsappNumber: schema.users.whatsappNumber,
-        role: schema.users.role,
-      }).from(schema.users).where(inArray(schema.users.id, ids)),
+    const [profileResponse, communityAdmins, currentSuperAdminId] = await Promise.all([
+      accountRest.from('users')
+        .select('id,email,name,avatar,phone,whatsapp_number,role')
+        .in('id', ids),
       contentDb.select({ userId: schema.communityMembers.userId })
         .from(schema.communityMembers)
         .where(and(
@@ -1486,7 +1526,19 @@ export class CommunityService {
         )),
       this.getCurrentSuperAdminUserId(),
     ]);
+    if (profileResponse.error) {
+      throw new ServiceUnavailableException('Supabase profiles could not be loaded for THE RING membership synchronization.');
+    }
 
+    const profiles = (profileResponse.data ?? []).map((profile: any) => ({
+      id: profile.id,
+      email: profile.email ?? null,
+      name: profile.name ?? null,
+      avatar: profile.avatar ?? null,
+      phone: profile.phone ?? null,
+      whatsappNumber: profile.whatsapp_number ?? null,
+      role: profile.role ?? 'user',
+    }));
     const eligible = new Set<string>(communityAdmins.map((row: any) => row.userId));
     for (const profile of profiles) {
       if (['admin', 'elevated_admin', 'superadmin'].includes(profile.role) || profile.id === currentSuperAdminId) {
@@ -1499,15 +1551,7 @@ export class CommunityService {
     const existingIds = new Set(existingProfiles.map((row: any) => row.id));
     const missingProfiles = profiles.filter((profile: any) => !existingIds.has(profile.id));
     if (missingProfiles.length) {
-      await contentDb.insert(schema.users).values(missingProfiles.map((profile: any) => ({
-        id: profile.id,
-        email: profile.email,
-        name: profile.name,
-        avatar: profile.avatar,
-        phone: profile.phone,
-        whatsappNumber: profile.whatsappNumber,
-        role: profile.role,
-      }))).onConflictDoNothing({ target: schema.users.id });
+      await contentDb.insert(schema.users).values(missingProfiles).onConflictDoNothing({ target: schema.users.id });
     }
 
     const eligibleIds = [...eligible];
@@ -1533,33 +1577,33 @@ export class CommunityService {
         ));
     }
 
-    // Supabase mirrors THE RING membership for Realtime/RLS decisions. The
-    // matching platform group is created by the same ordered migration.
-    const accountRingRows = await accountDb.select({ id: schema.groups.id })
-      .from(schema.groups)
-      .where(eq(schema.groups.slug, 'the-ring'))
-      .limit(1);
-    const accountRing = accountRingRows[0];
-    if (accountRing) {
-      if (eligibleIds.length) {
-        await accountDb.insert(schema.groupMembers).values(eligibleIds.map((userId) => ({
-          groupId: accountRing.id,
-          userId,
+    // Supabase's service-role REST client mirrors RLS/Realtime membership;
+    // this remains available even when the direct account PostgreSQL URL is down.
+    const { data: accountRing, error: accountRingError } = await accountRest
+      .from('groups').select('id').eq('slug', 'the-ring').maybeSingle();
+    if (accountRingError) {
+      throw new ServiceUnavailableException('THE RING account-side group could not be loaded.');
+    }
+    if (!accountRing) return;
+
+    if (eligibleIds.length) {
+      const { error } = await accountRest.from('group_members').upsert(
+        eligibleIds.map((userId) => ({
+          group_id: accountRing.id,
+          user_id: userId,
           role: 'moderator',
           status: 'active',
-        }))).onConflictDoUpdate({
-          target: [schema.groupMembers.groupId, schema.groupMembers.userId],
-          set: { role: 'moderator', status: 'active' },
-        });
-      }
-      if (revokedIds.length) {
-        await accountDb.update(schema.groupMembers)
-          .set({ status: 'removed' })
-          .where(and(
-            eq(schema.groupMembers.groupId, accountRing.id),
-            inArray(schema.groupMembers.userId, revokedIds),
-          ));
-      }
+        })),
+        { onConflict: 'group_id,user_id' },
+      );
+      if (error) throw new ServiceUnavailableException('THE RING membership could not be mirrored to Supabase.');
+    }
+    if (revokedIds.length) {
+      const { error } = await accountRest.from('group_members')
+        .update({ status: 'removed' })
+        .eq('group_id', accountRing.id)
+        .in('user_id', revokedIds);
+      if (error) throw new ServiceUnavailableException('Removed THE RING memberships could not be mirrored to Supabase.');
     }
   }
 
