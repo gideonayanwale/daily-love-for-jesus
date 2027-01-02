@@ -39,14 +39,6 @@ WHERE c.slug = 'daily-love-for-jesus-platform'
   )
 ON CONFLICT DO NOTHING;
 
--- Preserve the current, verified Super Admin identity in the database. The
--- same migration runs on Supabase and Neon, keeping the mirrored setting aligned.
-INSERT INTO public.platform_admin_settings (id, super_admin_user_id, updated_by)
-SELECT 'primary', u.id, u.id
-FROM public.users u
-WHERE u.id = '52a2ed16-db2c-4257-afc7-820cd88e4404'
-  AND lower(coalesce(u.email, '')) = lower('ayanwalegideon@gmail.com')
-ON CONFLICT (id) DO NOTHING;
 
 -- All platform and community administrators begin with a real THE RING
 -- membership; regular users are never added by this seed.
