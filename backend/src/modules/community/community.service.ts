@@ -3072,6 +3072,74 @@ export class CommunityService {
     };
   }
 
+  private async syncArchiveMonitor(record: {
+    messageId: number;
+    channelType: string;
+    channelId: string;
+    storageProvider: string;
+    storagePublicId: string | null;
+    storageUrl: string | null;
+    checksum: string | null;
+    fileSizeBytes: number;
+    status: string;
+    attemptCount: number;
+    lastError: string | null;
+    archivedAt: Date | null;
+    nextRetryAt: Date | null;
+    metadata: unknown;
+  }): Promise<void> {
+    const supabaseUrl = (
+      this.configService.get<string>('supabase.url') ||
+      process.env.SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      ''
+    ).replace(/\\/+$/, '');
+    const serviceRoleKey =
+      this.configService.get<string>('supabase.serviceRoleKey') ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      '';
+    if (!supabaseUrl || !serviceRoleKey) {
+      throw new ServiceUnavailableException(
+        'Supabase archive monitoring is not configured; the live message was retained.',
+      );
+    }
+
+    const response = await fetch(
+      `${supabaseUrl}/rest/v1/chat_message_archive_monitor?on_conflict=message_id`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify({
+          message_id: record.messageId,
+          channel_type: record.channelType,
+          channel_id: record.channelId,
+          storage_provider: record.storageProvider,
+          storage_public_id: record.storagePublicId,
+          storage_url: record.storageUrl,
+          checksum: record.checksum,
+          file_size_bytes: record.fileSizeBytes,
+          status: record.status,
+          attempt_count: record.attemptCount,
+          last_error: record.lastError,
+          archived_at: record.archivedAt?.toISOString() ?? null,
+          next_retry_at: record.nextRetryAt?.toISOString() ?? null,
+          metadata: record.metadata,
+          updated_at: new Date().toISOString(),
+        }),
+      },
+    );
+    if (!response.ok) {
+      throw new Error(
+        `Supabase archive monitor sync failed with HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`,
+      );
+    }
+  }
+
   // ─── 7-Day Archive-Then-Purge Lifecycle ───────────────────────────────────
   /**
    * Expired community/group messages are removed from the live table only after
@@ -3133,6 +3201,13 @@ export class CommunityService {
       }
 
       if (manifest.status === 'uploaded') {
+        try {
+          await this.syncArchiveMonitor(manifest);
+        } catch (monitorError) {
+          failedCount += 1;
+          this.logger.error(`Supabase archive monitoring is not confirmed for message #${message.id}; original retained: ${monitorError instanceof Error ? monitorError.message : String(monitorError)}`);
+          continue;
+        }
         const deleted = await db.delete(schema.chatMessages).where(and(
           eq(schema.chatMessages.id, message.id),
           eq(schema.chatMessages.isPinned, false),
@@ -3237,6 +3312,19 @@ export class CommunityService {
           updatedAt: new Date(),
         }).where(eq(schema.chatMessageArchives.id, manifest.id));
         archivedCount += 1;
+        const [verifiedManifest] = await db.select().from(schema.chatMessageArchives)
+          .where(eq(schema.chatMessageArchives.id, manifest.id)).limit(1);
+        if (!verifiedManifest) {
+          failedCount += 1;
+          continue;
+        }
+        try {
+          await this.syncArchiveMonitor(verifiedManifest);
+        } catch (monitorError) {
+          failedCount += 1;
+          this.logger.error(`Supabase archive monitoring is not confirmed for message #${message.id}; original retained: ${monitorError instanceof Error ? monitorError.message : String(monitorError)}`);
+          continue;
+        }
 
         // Re-check retention flags and expiry at delete time to avoid racing a moderator's keep/pin.
         const deleted = await db.delete(schema.chatMessages).where(and(
