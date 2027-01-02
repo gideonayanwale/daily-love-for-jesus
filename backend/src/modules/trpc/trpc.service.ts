@@ -213,8 +213,16 @@ export class TrpcService {
       this.trackAnonymousVisit(req);
     }
 
-    const configuredSuperAdminId = this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
-    const isSuperAdmin = Boolean(configuredSuperAdminId && user?.id === configuredSuperAdminId && !authError);
+    let isSuperAdmin = false;
+    if (user && !authError) {
+      try {
+        isSuperAdmin = await this.communityService.getUserRole(user.id) === 'superadmin';
+      } catch (roleError) {
+        authError = true;
+        user = undefined;
+        this.logger.warn(`tRPC platform role verification failed closed: ${roleError instanceof Error ? roleError.message : 'unknown error'}`);
+      }
+    }
     return { req, res, user, isSuperAdmin, authError };
   }
 
