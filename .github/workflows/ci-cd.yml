@@ -116,7 +116,8 @@ jobs:
           test -d app/dist/public || { echo "Frontend output missing at app/dist/public"; exit 1; }
           test -f app/dist/public/index.html || { echo "Frontend index.html missing"; exit 1; }
           test -f backend/dist/main.js || { echo "NestJS backend output missing at backend/dist/main.js"; exit 1; }
-          echo "Frontend SPA and NestJS backend compiled successfully."
+          test -f backend/dist/database/migrations/20261227_001_restore_chat_tables.sql || { echo "Backend SQL migrations were not packaged into the runtime build."; exit 1; }
+          echo "Frontend SPA, NestJS backend and backend SQL migrations compiled successfully."
 
   # ─── Job 3: Multi-Stage Container Build ─────────────────────────────────────
   docker-build:
