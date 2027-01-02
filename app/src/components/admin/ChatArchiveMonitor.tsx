@@ -34,6 +34,28 @@ export default function ChatArchiveMonitor() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [restoringMessageId, setRestoringMessageId] = useState<number | null>(null);
+
+  const restoreMessage = async (messageId: number) => {
+    if (!window.confirm(`Restore archived message #${messageId} into its original chat? It will receive a new seven-day retention window.`)) return;
+    setRestoringMessageId(messageId);
+    try {
+      const token = await getSupabaseAccessToken();
+      if (!token) throw new Error('Your authenticated session could not be confirmed.');
+      const response = await fetch(`${API_BASE}/api/chat/archives/messages/${messageId}/restore`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        credentials: 'include',
+      });
+      if (!response.ok) throw new Error((await response.text()).slice(0, 240) || 'Archive restore failed.');
+      await loadRecords();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to restore this archived message.');
+    } finally {
+      setRestoringMessageId(null);
+    }
+  };
+
   const loadRecords = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
     setError(null);
@@ -129,6 +151,16 @@ export default function ChatArchiveMonitor() {
                 <p>Archived: {formatDate(record.archived_at)}</p>
                 <p className="mt-1">Updated: {formatDate(record.updated_at)}</p>
                 {record.next_retry_at ? <p className="mt-1">Next retry: {formatDate(record.next_retry_at)}</p> : null}
+                {record.status === 'uploaded' ? (
+                  <button
+                    type="button"
+                    className="mt-2 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-100"
+                    onClick={() => void restoreMessage(record.message_id)}
+                    disabled={restoringMessageId !== null}
+                  >
+                    {restoringMessageId === record.message_id ? 'Restoring…' : 'Restore message'}
+                  </button>
+                ) : null}
               </div>
             </article>
           ))}
