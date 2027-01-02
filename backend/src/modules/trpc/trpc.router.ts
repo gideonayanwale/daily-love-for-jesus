@@ -1343,7 +1343,7 @@ export function buildAppRouter(
         .input(z.object({ communityId: z.string().uuid(), userId: z.string().uuid() }))
         .mutation(async ({ ctx, input }) => {
           const result = await communityService.assignCommunityOwner(ctx.user.id, input.communityId, input.userId);
-          await communityService.ensureAdminRingMembership(input.userId);
+          await communityService.ensureAllAdminRingMemberships();
           return result;
         }),
     }),
