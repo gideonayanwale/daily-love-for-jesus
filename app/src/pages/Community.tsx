@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/hooks/useAuth'
 import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh'
 import { trpc } from '@/providers/trpc'
@@ -23,6 +23,7 @@ import { toast } from 'sonner'
 import { format } from 'date-fns'
 import { CommunityChat } from '@/components/CommunityChat'
 import { getSupabaseAccessToken } from '@/lib/supabase'
+import AdminGroupCreator from '@/components/admin/AdminGroupCreator'
 
 /** Reads the current Supabase-managed session token for authenticated REST calls. */
 async function getAuthHeader(): Promise<Record<string, string>> {
@@ -68,6 +69,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 export default function Community() {
   const navigate = useNavigate()
   const { user, isSuperAdmin, isAuthenticated, isLoading: authLoading } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [inviteCode, setInviteCode] = useState('')
   const [userWhatsApp, setUserWhatsApp] = useState(() => {
     try {
@@ -77,7 +79,6 @@ export default function Community() {
     }
   })
   const [isJoining, setIsJoining] = useState(false)
-  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null)
   const [teacherTab, setTeacherTab] = useState<'overview' | 'chat' | 'roster' | 'attendance' | 'report'>('overview')
 
   // Announcement composer state
@@ -108,8 +109,11 @@ export default function Community() {
     inviteCode?: string | null
   }> | undefined
 
-  // Auto-select first group
-  const activeGroupId = selectedGroupId ?? myGroups?.[0]?.id ?? null
+  // Restore a member's previously selected group from its shareable URL.
+  const requestedGroupId = Number(searchParams.get('group'))
+  const activeGroupId = myGroups?.some((group) => group.id === requestedGroupId)
+    ? requestedGroupId
+    : myGroups?.[0]?.id ?? null
 
   const { data: groupDetailsData, refetch: refetchDetails } =
     trpc.community.groupDetails.useQuery(
@@ -241,8 +245,8 @@ export default function Community() {
 
       toast.success(data.message || `Joined ${data.groupName}!`)
       setInviteCode('')
-      refetchGroups()
-      setSelectedGroupId(data.groupId)
+      await refetchGroups()
+      setSearchParams({ group: String(data.groupId) })
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, 'Could not join class. Check the invite code.'))
     } finally {
@@ -452,6 +456,8 @@ export default function Community() {
         </div>
       </div>
 
+      <AdminGroupCreator />
+
       {/* Join Group with 6-Digit Code */}
       <section className="bg-gradient-to-r from-amber-500 to-orange-500 rounded-2xl p-4 text-white shadow-md">
         <div className="flex items-center gap-2 mb-2">
@@ -494,46 +500,43 @@ export default function Community() {
         </form>
       </section>
 
-      {/* Group Selector Pills */}
+      {/* Previously joined groups remain available as direct links. */}
       {myGroups && myGroups.length > 0 && (
-        <div className="space-y-2">
+        <section className="space-y-2">
           <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-            My Enrolled Classes
+            My joined groups
           </label>
-          <div className="flex flex-wrap gap-2 pb-1">
+          <nav aria-label="Previously joined groups" className="flex flex-wrap gap-2 pb-1">
             {myGroups.map((g) => {
               const isActive = g.id === activeGroupId
               return (
-                <button
+                <Link
                   key={g.id}
-                  onClick={() => {
-                    setSelectedGroupId(g.id)
-                    setTeacherTab('overview')
-                  }}
+                  to={`/community?group=${g.id}`}
+                  onClick={() => setTeacherTab('overview')}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`max-w-full break-words px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-amber-600 text-white shadow-sm'
                       : 'bg-white text-gray-700 border border-gray-200 hover:border-amber-400'
                   }`}
                 >
-                  {g.role === 'teacher' ? (
+                  {g.role === 'teacher' || g.role === 'assistant_teacher' ? (
                     <GraduationCap className="w-3.5 h-3.5 text-amber-200" />
                   ) : (
                     <Users className="w-3.5 h-3.5 opacity-60" />
                   )}
-                  {g.name}
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full uppercase ${
-                      isActive ? 'bg-amber-700/60 text-white' : 'bg-gray-100 text-gray-500'
-                    }`}
-                  >
+                  <span className="break-words">{g.name}</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full uppercase ${
+                    isActive ? 'bg-amber-700/60 text-white' : 'bg-gray-100 text-gray-500'
+                  }`}>
                     {g.role}
                   </span>
-                </button>
+                </Link>
               )
             })}
-          </div>
-        </div>
+          </nav>
+        </section>
       )}
 
       {/* Active Group Content View */}

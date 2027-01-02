@@ -1,8 +1,8 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
 import type { User } from "@db/schema";
 import { supabaseAdmin, type SupabaseAuthUser } from "./lib/supabase";
-import { isConfiguredSuperAdmin } from "./lib/super-admin-identity";
 import { findUserById, upsertUser } from "./queries/users";
+import { getPlatformRole } from "./lib/admin-ring";
 import * as cookie from "cookie";
 
 export type TrpcContext = {
@@ -96,12 +96,17 @@ export async function createContext(
   try {
     const identity = await authenticateSupabaseIdentity(opts.req.headers);
     ctx.user = identity?.user;
-    ctx.isSuperAdmin = Boolean(
-      suppliedCredential && identity && isConfiguredSuperAdmin({
-        id: identity.authUser.id,
-        email: identity.authUser.email,
-      }),
-    );
+    ctx.isSuperAdmin = false;
+    if (suppliedCredential && identity) {
+      try {
+        ctx.isSuperAdmin = (await getPlatformRole(identity.user.id, identity.user.role)) === "superadmin";
+      } catch (authorityError) {
+        // The current Super Admin pointer must be verified; a settings outage
+        // removes Super Admin access but does not make a valid member session invalid.
+        console.warn("[auth] Platform authority could not be verified:", authorityError);
+        ctx.isSuperAdmin = false;
+      }
+    }
     ctx.authError = suppliedCredential && !ctx.user;
     if (ctx.authError) ctx.isSuperAdmin = false;
   } catch {

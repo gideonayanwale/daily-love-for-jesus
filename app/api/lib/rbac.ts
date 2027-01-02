@@ -2,12 +2,13 @@ import { getDb, getSupabaseDb } from "../queries/connection";
 import { groupMembers, communityMembers, groups, users, type User } from "@db/schema";
 import { eq, and } from "drizzle-orm";
 import { authenticateSupabaseRequest } from "../context";
-import { isConfiguredSuperAdmin } from "./super-admin-identity";
 import { canManageCommunity } from "./community-role-authorization";
+import { getPlatformRole } from "./admin-ring";
 
-function hasElevatedPlatformRole(user: Pick<User, "id" | "email" | "role"> | undefined): boolean {
+async function hasElevatedPlatformRole(user: Pick<User, "id" | "email" | "role"> | undefined): Promise<boolean> {
   if (!user) return false;
-  return isConfiguredSuperAdmin({ id: user.id, email: user.email }) || user.role === "elevated_admin";
+  const role = await getPlatformRole(user.id, user.role);
+  return role === "superadmin" || role === "elevated_admin";
 }
 
 export type GroupRole = "teacher" | "assistant_teacher" | "student" | "moderator";
@@ -97,7 +98,7 @@ export async function assertCommunityAdmin(userId: string, communityId: string) 
   const userRecord = await accountDb.query.users.findFirst({
     where: eq(users.id, userId),
   });
-  if (hasElevatedPlatformRole(userRecord)) {
+  if (await hasElevatedPlatformRole(userRecord)) {
     return { role: "COMMUNITY_ADMIN" as CommunityRole, status: "active" };
   }
 
@@ -129,7 +130,7 @@ export async function assertCanAssignTeacher(requestingUserId: string): Promise<
   const userRecord = await accountDb.query.users.findFirst({
     where: eq(users.id, requestingUserId),
   });
-  if (!hasElevatedPlatformRole(userRecord)) {
+  if (!(await hasElevatedPlatformRole(userRecord))) {
     throw new AuthorizationError('Only admins or elevated admins can assign Sunday School teachers', 403);
   }
 }
