@@ -67,7 +67,7 @@ export async function authenticateSupabaseIdentity(headers: Headers): Promise<Ve
       ...(lastSignInAt && Number.isFinite(lastSignInAt.getTime())
         ? { lastSignInAt }
         : {}),
-    });
+    }) ?? existingUser;
 
     return dbUser ? { user: dbUser, authUser } : undefined;
   } catch (err) {

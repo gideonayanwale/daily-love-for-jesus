@@ -117,6 +117,24 @@ describe("authenticated profile provisioning", () => {
     );
   });
 
+  it("keeps the existing authenticated profile when unchanged upsert skips its UPDATE", async () => {
+    const profile = makeProfile();
+    getUserMock.mockResolvedValue({
+      id: profile.id,
+      email: profile.email,
+      last_sign_in_at: "2026-01-01T00:00:00.000Z",
+      user_metadata: { full_name: profile.name },
+    });
+    findUserByIdMock.mockResolvedValue(profile);
+    // ON CONFLICT DO UPDATE ... WHERE false returns no row when nothing changed.
+    upsertUserMock.mockResolvedValue(undefined);
+
+    const context = await makeContext("Bearer valid-access-token");
+
+    expect(context.user).toEqual(profile);
+    expect(context.authError).toBe(false);
+  });
+
   it("does not invent a sign-in timestamp when Supabase omits it", async () => {
     const profile = makeProfile();
     getUserMock.mockResolvedValue({
