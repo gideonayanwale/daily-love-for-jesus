@@ -11,10 +11,7 @@
     "sdkVersion": "52.0.0",
     "orientation": "portrait",
     "updates": {
-      "fallbackToCacheTimeout": 0,
-      "plugins": [
-        "expo-sqlite"
-      ]
+      "fallbackToCacheTimeout": 0
     },
     "plugins": [
       "expo-sqlite"
