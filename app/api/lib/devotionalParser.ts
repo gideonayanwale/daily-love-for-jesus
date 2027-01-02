@@ -2,14 +2,14 @@ import { eq } from "drizzle-orm";
 import { telegramMessages, devotionals } from "@db/schema";
 
 const SECTION_MARKERS: Array<{ pattern: RegExp; field: string }> = [
-  { pattern: /^declaration of faith\\s*:/i, field: "declarationOfFaith" },
-  { pattern: /^be your brother'?s keeper\\s*:/i, field: "brothersKeeper" },
-  { pattern: /^daily bible reading\\s*:/i, field: "dailyBibleReading" },
-  { pattern: /^daily capsule\\s*:/i, field: "dailyCapsule" },
-  { pattern: /^other info\\s*:/i, field: "otherInfo" },
-  { pattern: /^topic\\s*:/i, field: "topic" },
-  { pattern: /^prayer\\s*:/i, field: "prayer" },
-  { pattern: /^let us pray\\s*:/i, field: "prayer" },
+  { pattern: /^declaration of faith\s*:/i, field: "declarationOfFaith" },
+  { pattern: /^be your brother'?s keeper\s*:/i, field: "brothersKeeper" },
+  { pattern: /^daily bible reading\s*:/i, field: "dailyBibleReading" },
+  { pattern: /^daily capsule\s*:/i, field: "dailyCapsule" },
+  { pattern: /^other info\s*:/i, field: "otherInfo" },
+  { pattern: /^topic\s*:/i, field: "topic" },
+  { pattern: /^prayer\s*:/i, field: "prayer" },
+  { pattern: /^let us pray\s*:/i, field: "prayer" },
 ];
 
 export type ParsedTelegramDevotional = {
@@ -31,7 +31,7 @@ function markerField(line: string): string | null {
 }
 
 function stripMarkerLabel(line: string): string {
-  return line.replace(/^[^:]+:\\s*/, "").trim();
+  return line.replace(/^[^:]+:\s*/, "").trim();
 }
 
 /**
@@ -40,12 +40,12 @@ function stripMarkerLabel(line: string): string {
  * it contains only a title or does not use the optional section labels.
  */
 export function parseTelegramDevotionalText(text: string): ParsedTelegramDevotional | null {
-  const lines = text.replace(/\\r/g, "").split("\\n");
+  const lines = text.replace(/\r/g, "").split("\n");
   const firstIndex = lines.findIndex((line) => line.trim());
   if (firstIndex < 0) return null;
 
   const firstLine = lines[firstIndex].trim();
-  const titleMatch = firstLine.match(/^title\\s*[:：]\\s*(.*)$/i);
+  const titleMatch = firstLine.match(/^title\s*[:：]\s*(.*)$/i);
   const title = (titleMatch?.[1] || firstLine).trim().slice(0, 200);
   if (!title) return null;
 
@@ -69,11 +69,11 @@ export function parseTelegramDevotionalText(text: string): ParsedTelegramDevotio
   }
 
   const extract = (field: string, maxLength: number): string | null => {
-    const value = sectionLines[field]?.join("\\n").trim();
+    const value = sectionLines[field]?.join("\n").trim();
     return value ? value.slice(0, maxLength) : null;
   };
 
-  const scripturePattern = /(\\d?\\s?[A-Za-z]+\\s?\\d+[:\\d\\-]+)/;
+  const scripturePattern = /(\d?\s?[A-Za-z]+\s?\d+[:\d\-]+)/;
   let scripture: string | null = null;
   let scriptureText: string | null = null;
   for (let i = 0; i < lines.length; i++) {
@@ -89,8 +89,8 @@ export function parseTelegramDevotionalText(text: string): ParsedTelegramDevotio
     }
   }
 
-  const bodyText = bodyLines.join("\\n").trim();
-  const fallbackSection = Object.values(sectionLines).flat().join("\\n").trim();
+  const bodyText = bodyLines.join("\n").trim();
+  const fallbackSection = Object.values(sectionLines).flat().join("\n").trim();
   const body = (bodyText || fallbackSection || title).slice(0, 10000);
 
   return {
