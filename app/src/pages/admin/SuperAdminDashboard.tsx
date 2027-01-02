@@ -5,6 +5,7 @@ import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
 import DashboardNotifications from '@/components/DashboardNotifications';
 import AdminGroupCreator from '@/components/admin/AdminGroupCreator';
+import ChatArchiveMonitor from '@/components/admin/ChatArchiveMonitor';
 import { Button } from '@/components/ui/button';
 import {
   Activity,
@@ -165,6 +166,7 @@ export default function SuperAdminDashboard() {
       </header>
 
       <AdminGroupCreator />
+      <ChatArchiveMonitor />
       <DashboardNotifications />
 
       {query.isLoading ? (

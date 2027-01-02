@@ -2921,15 +2921,11 @@ export class CommunityService {
     }
 
     const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 100);
+    // Expired messages remain visible until Cloudinary and Supabase archive
+    // verification succeeds. The retention worker then removes them atomically.
     let condition = and(
       eq(schema.chatMessages.channelType, channelType),
       eq(schema.chatMessages.isDeleted, false),
-      or(
-        sql`${schema.chatMessages.expiresAt} IS NULL`,
-        sql`${schema.chatMessages.expiresAt} > NOW()`,
-        eq(schema.chatMessages.isPinned, true),
-        eq(schema.chatMessages.isKept, true),
-      ),
     );
 
     if (channelType === 'community') {
@@ -3072,19 +3068,422 @@ export class CommunityService {
     };
   }
 
-  // ─── 7-Day Auto-Deletion Sweeper ───────────────────────────────────────────
-  async cleanupExpiredChatMessages(requesterId: string) {
-    await this.assertPlatformRole(requesterId, ['admin', 'superadmin']);
+  private async syncArchiveMonitor(record: {
+    messageId: number;
+    channelType: string;
+    channelId: string;
+    storageProvider: string;
+    storagePublicId: string | null;
+    storageUrl: string | null;
+    checksum: string | null;
+    fileSizeBytes: number;
+    status: string;
+    attemptCount: number;
+    lastError: string | null;
+    archivedAt: Date | null;
+    nextRetryAt: Date | null;
+    metadata: unknown;
+  }): Promise<void> {
+    const supabaseUrl = (
+      this.configService.get<string>('supabase.url') ||
+      process.env.SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      ''
+    ).replace(/\/+$/, '');
+    const serviceRoleKey =
+      this.configService.get<string>('supabase.serviceRoleKey') ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      '';
+    if (!supabaseUrl || !serviceRoleKey) {
+      throw new ServiceUnavailableException(
+        'Supabase archive monitoring is not configured; the live message was retained.',
+      );
+    }
+
+    const response = await fetch(
+      `${supabaseUrl}/rest/v1/chat_message_archive_monitor?on_conflict=message_id`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify({
+          message_id: record.messageId,
+          channel_type: record.channelType,
+          channel_id: record.channelId,
+          storage_provider: record.storageProvider,
+          storage_public_id: record.storagePublicId,
+          storage_url: record.storageUrl,
+          checksum: record.checksum,
+          file_size_bytes: record.fileSizeBytes,
+          status: record.status,
+          attempt_count: record.attemptCount,
+          last_error: record.lastError,
+          archived_at: record.archivedAt?.toISOString() ?? null,
+          next_retry_at: record.nextRetryAt?.toISOString() ?? null,
+          metadata: record.metadata,
+          updated_at: new Date().toISOString(),
+        }),
+      },
+    );
+    if (!response.ok) {
+      throw new Error(
+        `Supabase archive monitor sync failed with HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`,
+      );
+    }
+  }
+
+  async getChatArchiveMonitor(requesterId: string, status?: 'pending' | 'uploaded' | 'failed') {
+    await this.assertPlatformRole(requesterId, ['superadmin']);
+    const supabaseUrl = (
+      this.configService.get<string>('supabase.url') ||
+      process.env.SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      ''
+    ).replace(/\/+$/, '');
+    const serviceRoleKey =
+      this.configService.get<string>('supabase.serviceRoleKey') ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      '';
+    if (!supabaseUrl || !serviceRoleKey) {
+      throw new ServiceUnavailableException('Supabase archive monitoring is not configured.');
+    }
+    const query = new URLSearchParams({
+      select: '*',
+      order: 'updated_at.desc',
+      limit: '100',
+    });
+    if (status) query.set('status', `eq.${status}`);
+    const response = await fetch(
+      `${supabaseUrl}/rest/v1/chat_message_archive_monitor?${query.toString()}`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      },
+    );
+    if (!response.ok) {
+      throw new ServiceUnavailableException(
+        `Unable to read Supabase archive monitoring records (HTTP ${response.status}).`,
+      );
+    }
+    return response.json();
+  }
+
+  /**
+   * Restores one previously archived message for Super Admin review.
+   * The encrypted object is checksum-verified and authenticated before parsing.
+   * A restored message receives a fresh seven-day retention window.
+   */
+  async restoreArchivedChatMessage(requesterId: string, messageId: number) {
+    await this.assertPlatformRole(requesterId, ['superadmin']);
+    if (!Number.isSafeInteger(messageId) || messageId <= 0) {
+      throw new BadRequestException('A valid archived message ID is required.');
+    }
+
     const db = this.dbService.getDb();
-    const purged = await db.delete(schema.chatMessages)
-      .where(and(
-        sql`${schema.chatMessages.expiresAt} IS NOT NULL`,
-        sql`${schema.chatMessages.expiresAt} <= NOW()`,
-        eq(schema.chatMessages.isPinned, false),
-        eq(schema.chatMessages.isKept, false),
-      ))
-      .returning({ id: schema.chatMessages.id });
-    return { success: true, purgedCount: purged.length };
+    const [manifest] = await db.select().from(schema.chatMessageArchives)
+      .where(eq(schema.chatMessageArchives.messageId, messageId)).limit(1);
+    if (!manifest || manifest.status !== 'uploaded' || !manifest.storageUrl || !manifest.checksum) {
+      throw new NotFoundException('A verified archive for this message could not be found.');
+    }
+
+    const [existing] = await db.select({ id: schema.chatMessages.id })
+      .from(schema.chatMessages).where(eq(schema.chatMessages.id, messageId)).limit(1);
+    if (existing) {
+      return { success: true, alreadyPresent: true, messageId: existing.id };
+    }
+
+    const encryptionSecret =
+      this.configService.get<string>('security.appSecret') || process.env.APP_SECRET || '';
+    if (!encryptionSecret) {
+      throw new ServiceUnavailableException('APP_SECRET is required to decrypt chat archives.');
+    }
+
+    const response = await fetch(manifest.storageUrl);
+    if (!response.ok) {
+      throw new ServiceUnavailableException(`Cloudinary archive download failed with HTTP ${response.status}.`);
+    }
+    const encryptedPayload = Buffer.from(await response.arrayBuffer());
+    const checksum = crypto.createHash('sha256').update(encryptedPayload).digest('hex');
+    if (checksum !== manifest.checksum) {
+      throw new BadRequestException('Archive checksum verification failed; no message was restored.');
+    }
+
+    const metadata = manifest.metadata && typeof manifest.metadata === 'object'
+      ? manifest.metadata as Record<string, unknown>
+      : {};
+    if (metadata.encryption !== 'aes-256-gcm' || metadata.encryptionVersion !== 1
+      || typeof metadata.iv !== 'string' || typeof metadata.authTag !== 'string') {
+      throw new BadRequestException('Archive encryption metadata is missing or unsupported.');
+    }
+
+    let payload: { message?: Record<string, unknown> };
+    try {
+      const key = crypto.createHash('sha256').update(encryptionSecret, 'utf8').digest();
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(metadata.iv, 'base64'));
+      decipher.setAuthTag(Buffer.from(metadata.authTag, 'base64'));
+      const plaintext = Buffer.concat([decipher.update(encryptedPayload), decipher.final()]);
+      payload = JSON.parse(plaintext.toString('utf8')) as { message?: Record<string, unknown> };
+    } catch {
+      throw new BadRequestException('Archive authentication or decryption failed; no message was restored.');
+    }
+
+    const message = payload.message;
+    if (!message || Number(message.id) !== messageId || typeof message.senderId !== 'string'
+      || typeof message.content !== 'string' || typeof message.channelType !== 'string') {
+      throw new BadRequestException('The archive payload does not match the requested message.');
+    }
+
+    const restored = await db.insert(schema.chatMessages).values({
+      // Preserve the original serial ID so repeated restore requests are idempotent.
+      id: messageId,
+      channelType: message.channelType,
+      communityId: typeof message.communityId === 'string' ? message.communityId : null,
+      groupId: typeof message.groupId === 'number' ? message.groupId : null,
+      senderId: message.senderId,
+      receiverId: typeof message.receiverId === 'string' ? message.receiverId : null,
+      content: message.content,
+      mediaUrl: typeof message.mediaUrl === 'string' ? message.mediaUrl : null,
+      isEncrypted: message.isEncrypted === true,
+      isPinned: false,
+      isKept: false,
+      isAnnouncement: message.isAnnouncement === true,
+      isDeleted: false,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      createdAt: message.createdAt ? new Date(String(message.createdAt)) : new Date(),
+      updatedAt: new Date(),
+    }).returning({ id: schema.chatMessages.id });
+
+    return { success: true, alreadyPresent: false, messageId: restored[0]?.id ?? null };
+  }
+
+  // ─── 7-Day Archive-Then-Purge Lifecycle ───────────────────────────────────
+  /**
+   * Expired community/group messages are removed from the live table only after
+   * Cloudinary confirms the raw archive exists and its metadata is readable.
+   * Pinned/kept messages are deliberately excluded from both archive and purge.
+   */
+  async cleanupExpiredChatMessages(requesterId: string, systemRun = false) {
+    if (!systemRun) await this.assertPlatformRole(requesterId, ['admin', 'superadmin']);
+    const db = this.dbService.getDb();
+    const credentials = this.parseCloudinaryUrl();
+    if (!credentials) {
+      throw new ServiceUnavailableException(
+        'Cloudinary archive is not configured. Expired messages were retained.',
+      );
+    }
+
+    const expired = await db.select({
+      id: schema.chatMessages.id,
+      channelType: schema.chatMessages.channelType,
+      communityId: schema.chatMessages.communityId,
+      groupId: schema.chatMessages.groupId,
+      senderId: schema.chatMessages.senderId,
+      receiverId: schema.chatMessages.receiverId,
+      content: schema.chatMessages.content,
+      mediaUrl: schema.chatMessages.mediaUrl,
+      isEncrypted: schema.chatMessages.isEncrypted,
+      isAnnouncement: schema.chatMessages.isAnnouncement,
+      createdAt: schema.chatMessages.createdAt,
+      expiresAt: schema.chatMessages.expiresAt,
+    }).from(schema.chatMessages).where(and(
+      sql`${schema.chatMessages.expiresAt} IS NOT NULL AND ${schema.chatMessages.expiresAt} <= NOW()`,
+      eq(schema.chatMessages.isDeleted, false),
+      eq(schema.chatMessages.isPinned, false),
+      eq(schema.chatMessages.isKept, false),
+      sql`${schema.chatMessages.channelType} IN ('community', 'group')`,
+    )).orderBy(asc(schema.chatMessages.expiresAt)).limit(100);
+
+    let archivedCount = 0;
+    let purgedCount = 0;
+    let failedCount = 0;
+    let deferredCount = 0;
+
+    for (const message of expired) {
+      // Create the durable manifest first; the unique message index makes retries idempotent.
+      await db.insert(schema.chatMessageArchives).values({
+        messageId: message.id,
+        channelType: message.channelType,
+        channelId: message.channelType === 'group' ? String(message.groupId ?? 'unknown') : (message.communityId || 'unknown'),
+        storageProvider: 'cloudinary',
+        status: 'pending',
+        metadata: { communityId: message.communityId, groupId: message.groupId },
+      }).onConflictDoNothing({ target: schema.chatMessageArchives.messageId });
+
+      const [manifest] = await db.select().from(schema.chatMessageArchives)
+        .where(eq(schema.chatMessageArchives.messageId, message.id)).limit(1);
+      if (!manifest) {
+        failedCount += 1;
+        continue;
+      }
+
+      if (manifest.status === 'uploaded') {
+        try {
+          await this.syncArchiveMonitor(manifest);
+        } catch (monitorError) {
+          failedCount += 1;
+          this.logger.error(`Supabase archive monitoring is not confirmed for message #${message.id}; original retained: ${monitorError instanceof Error ? monitorError.message : String(monitorError)}`);
+          continue;
+        }
+        const deleted = await db.delete(schema.chatMessages).where(and(
+          eq(schema.chatMessages.id, message.id),
+          eq(schema.chatMessages.isPinned, false),
+          eq(schema.chatMessages.isKept, false),
+          eq(schema.chatMessages.isDeleted, false),
+          sql`${schema.chatMessages.expiresAt} <= NOW()`,
+        )).returning({ id: schema.chatMessages.id });
+        purgedCount += deleted.length;
+        continue;
+      }
+
+      if (manifest.nextRetryAt && manifest.nextRetryAt.getTime() > Date.now()) {
+        deferredCount += 1;
+        continue;
+      }
+
+      try {
+        const folder = `daily-love-chat-archives/${message.channelType}`;
+        const assetName = `message-${message.id}.json.enc`;
+        const publicId = `${folder}/${assetName}`;
+        const payload = JSON.stringify({
+          archiveVersion: 1,
+          archivedAt: new Date().toISOString(),
+          message,
+        });
+        const encryptionSecret =
+          this.configService.get<string>('security.appSecret') || process.env.APP_SECRET || '';
+        if (!encryptionSecret) {
+          throw new Error('APP_SECRET is required to encrypt chat archives before Cloudinary upload.');
+        }
+        const encryptionKey = crypto.createHash('sha256').update(encryptionSecret, 'utf8').digest();
+        const iv = crypto.randomBytes(12);
+        const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey, iv);
+        const encryptedPayload = Buffer.concat([
+          cipher.update(payload, 'utf8'),
+          cipher.final(),
+        ]);
+        const authTag = cipher.getAuthTag();
+        const timestamp = Math.floor(Date.now() / 1000);
+        const stringToSign = `folder=${folder}&public_id=${assetName}&timestamp=${timestamp}${credentials.apiSecret}`;
+        const signature = crypto.createHash('sha1').update(stringToSign).digest('hex');
+        const formData = new FormData();
+        formData.append('file', `data:application/octet-stream;base64,${encryptedPayload.toString('base64')}`);
+        formData.append('api_key', credentials.apiKey);
+        formData.append('timestamp', String(timestamp));
+        formData.append('folder', folder);
+        formData.append('public_id', assetName);
+        formData.append('signature', signature);
+
+        const uploadResponse = await fetch(
+          `https://api.cloudinary.com/v1_1/${credentials.cloudName}/raw/upload`,
+          { method: 'POST', body: formData },
+        );
+        if (!uploadResponse.ok) {
+          throw new Error(`Cloudinary upload failed with HTTP ${uploadResponse.status}: ${(await uploadResponse.text()).slice(0, 500)}`);
+        }
+        const uploaded = await uploadResponse.json() as {
+          public_id?: string; secure_url?: string; bytes?: number;
+        };
+        if (uploaded.public_id !== publicId || !uploaded.secure_url) {
+          throw new Error('Cloudinary upload response did not confirm the expected archive resource.');
+        }
+
+        // Verify through Cloudinary's authenticated Admin API before recording success.
+        const verifyUrl = new URL(`https://api.cloudinary.com/v1_1/${credentials.cloudName}/resources/raw/upload`);
+        verifyUrl.searchParams.append('public_ids[]', publicId);
+        const verifyResponse = await fetch(verifyUrl, {
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${credentials.apiKey}:${credentials.apiSecret}`).toString('base64')}`,
+          },
+        });
+        if (!verifyResponse.ok) {
+          throw new Error(`Cloudinary archive verification failed with HTTP ${verifyResponse.status}.`);
+        }
+        const verified = await verifyResponse.json() as {
+          resources?: Array<{ public_id?: string; secure_url?: string; bytes?: number }>;
+        };
+        const resource = verified.resources?.find((item) => item.public_id === publicId);
+        if (!resource?.secure_url || resource.public_id !== publicId) {
+          throw new Error('Cloudinary Admin API could not verify the uploaded archive.');
+        }
+
+        const checksum = crypto.createHash('sha256').update(encryptedPayload).digest('hex');
+        await db.update(schema.chatMessageArchives).set({
+          storageProvider: 'cloudinary',
+          storagePublicId: publicId,
+          storageUrl: resource.secure_url,
+          checksum,
+          fileSizeBytes: resource.bytes ?? uploaded.bytes ?? encryptedPayload.length,
+          status: 'uploaded',
+          attemptCount: manifest.attemptCount + 1,
+          lastError: null,
+          archivedAt: new Date(),
+          nextRetryAt: null,
+          metadata: {
+            communityId: message.communityId,
+            groupId: message.groupId,
+            encryption: 'aes-256-gcm',
+            encryptionVersion: 1,
+            iv: iv.toString('base64'),
+            authTag: authTag.toString('base64'),
+          },
+          updatedAt: new Date(),
+        }).where(eq(schema.chatMessageArchives.id, manifest.id));
+        archivedCount += 1;
+        const [verifiedManifest] = await db.select().from(schema.chatMessageArchives)
+          .where(eq(schema.chatMessageArchives.id, manifest.id)).limit(1);
+        if (!verifiedManifest) {
+          failedCount += 1;
+          continue;
+        }
+        try {
+          await this.syncArchiveMonitor(verifiedManifest);
+        } catch (monitorError) {
+          failedCount += 1;
+          this.logger.error(`Supabase archive monitoring is not confirmed for message #${message.id}; original retained: ${monitorError instanceof Error ? monitorError.message : String(monitorError)}`);
+          continue;
+        }
+
+        // Re-check retention flags and expiry at delete time to avoid racing a moderator's keep/pin.
+        const deleted = await db.delete(schema.chatMessages).where(and(
+          eq(schema.chatMessages.id, message.id),
+          eq(schema.chatMessages.isPinned, false),
+          eq(schema.chatMessages.isKept, false),
+          eq(schema.chatMessages.isDeleted, false),
+          sql`${schema.chatMessages.expiresAt} <= NOW()`,
+        )).returning({ id: schema.chatMessages.id });
+        purgedCount += deleted.length;
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : String(error);
+        const attempts = manifest.attemptCount + 1;
+        const retryDelayMinutes = Math.min(24 * 60, 2 ** Math.min(attempts, 10));
+        await db.update(schema.chatMessageArchives).set({
+          status: 'failed',
+          attemptCount: attempts,
+          lastError: messageText.slice(0, 2000),
+          nextRetryAt: new Date(Date.now() + retryDelayMinutes * 60 * 1000),
+          updatedAt: new Date(),
+        }).where(eq(schema.chatMessageArchives.id, manifest.id));
+        failedCount += 1;
+        this.logger.error(`Message #${message.id} archive failed; original retained: ${messageText}`);
+      }
+    }
+
+    return {
+      success: failedCount === 0,
+      scannedCount: expired.length,
+      archivedCount,
+      purgedCount,
+      failedCount,
+      deferredCount,
+      retainedCount: expired.length - purgedCount,
+      message: 'Only Cloudinary-verified, unpinned and unkept messages are purged. Failed or deferred messages remain available.',
+    };
   }
 
     // ─── Superadmin Cloudinary Backup Sync ─────────────────────────────────────

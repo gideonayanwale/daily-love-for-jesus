@@ -9,6 +9,7 @@ import {
   Alert,
   Image,
   Linking,
+  useWindowDimensions,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NavBar } from '../components/NavBar';
@@ -37,6 +38,8 @@ function createClientMessageId(): string {
 
 export function CommunityScreen() {
   const navigation = useNavigation<any>();
+  const { height: windowHeight } = useWindowDimensions();
+  const chatPanelHeight = Math.max(280, Math.min(560, windowHeight * 0.48));
   const [inviteCode, setInviteCode] = useState('');
   const [userWhatsApp, setUserWhatsApp] = useState('');
   const [isJoining, setIsJoining] = useState(false);
@@ -454,7 +457,7 @@ export function CommunityScreen() {
     <View className="flex-1 bg-slate-900">
       <NavBar title="Sunday School & Fellowship" onBack={() => navigation.goBack()} />
 
-      <ScrollView className="flex-1 p-4" contentContainerStyle={{ paddingBottom: 60 }}>
+      <ScrollView className="flex-1 px-3 sm:px-4" nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 60 }}>
         {/* ── 1. Join Class Code Card with WhatsApp Number ── */}
         <GlassCard title="Join Sunday School Class" subtitle="Enter class code and your WhatsApp number">
           <View className="space-y-2 mt-2">
@@ -694,7 +697,7 @@ export function CommunityScreen() {
             {activeTab === 'chat' && (
               <View className="space-y-3">
                 {/* Channel Selector */}
-                <View className="flex-row gap-1.5">
+                <View className="flex-row flex-wrap gap-1.5">
                   <TouchableOpacity
                     onPress={() => setChatChannel('group')}
                     className={`px-3 py-1.5 rounded-xl border ${
@@ -750,10 +753,10 @@ export function CommunityScreen() {
                 </View>
 
                 {/* Secondary Cloud Archive & Notice Bar */}
-                <View className="flex-row items-center justify-between bg-white/5 border border-white/10 px-3 py-1.5 rounded-xl">
+                <View className="flex-row flex-wrap items-center justify-between gap-2 bg-white/5 border border-white/10 px-3 py-2 rounded-xl">
                   <View className="flex-1 mr-2">
                     <Text className="text-emerald-300 text-[10px]">
-                      🔒 E2EE • Messages auto-delete after 7d (unless kept/pinned)
+                      🔒 E2EE • 7-day archive policy (kept/pinned messages stay protected)
                     </Text>
                   </View>
 
@@ -780,7 +783,7 @@ export function CommunityScreen() {
                 </View>
 
                 {/* Chat Feed */}
-                <View className="bg-white/5 border border-white/10 rounded-2xl p-3 h-72">
+                <View style={{ height: chatPanelHeight, minHeight: 280, width: '100%' }} className="bg-white/5 border border-white/10 rounded-2xl p-3">
                   {chatMessages.length === 0 ? (
                     <View className="flex-1 items-center justify-center">
                       <Text className="text-white/40 text-xs italic">
@@ -790,7 +793,7 @@ export function CommunityScreen() {
                       </Text>
                     </View>
                   ) : (
-                    <ScrollView className="flex-1 space-y-2">
+                    <ScrollView className="flex-1 space-y-2" nestedScrollEnabled keyboardShouldPersistTaps="handled">
                       {chatMessages.map((m) => (
                         <View key={m.id} className="bg-white/5 rounded-xl p-2.5 mb-1.5">
                           <View className="flex-row items-center justify-between">
@@ -844,14 +847,14 @@ export function CommunityScreen() {
 
                           {/* Message Actions */}
                           <View className="flex-row items-center justify-end gap-2 mt-2 pt-1 border-t border-white/5">
-                            <TouchableOpacity
+                            {(isTeacher || m.isOwnMessage) && <TouchableOpacity
                               onPress={() => handleModerateChatMessage(m.id, m.isKept ? 'unkeep' : 'keep')}
                               className="px-2 py-0.5 rounded bg-white/5 active:bg-white/10"
                             >
                               <Text className={`text-[10px] font-medium ${m.isKept ? 'text-amber-400' : 'text-white/60'}`}>
                                 {m.isKept ? '⭐ Kept' : '☆ Keep'}
                               </Text>
-                            </TouchableOpacity>
+                            </TouchableOpacity>}
 
                             {isTeacher && (
                               <>
@@ -894,7 +897,7 @@ export function CommunityScreen() {
                     ))}
                   </View>
                 )}
-                <View className="flex-row items-center gap-2">
+                <View className="flex-row flex-wrap items-center gap-2">
                   {chatChannel === 'group' && (
                     <>
                       <TouchableOpacity onPress={handlePickChatAttachment} className="bg-white/10 px-3 py-2 rounded-xl">
@@ -914,7 +917,7 @@ export function CommunityScreen() {
                     placeholderTextColor="#94a3b8"
                     value={chatInputText}
                     onChangeText={setChatInputText}
-                    className="flex-1 bg-white/10 text-white rounded-xl px-3 py-2 text-xs border border-white/10"
+                    className="flex-1 min-w-[120px] bg-white/10 text-white rounded-xl px-3 py-2 text-xs border border-white/10"
                   />
                   <TouchableOpacity
                     onPress={handleSendChatMessage}

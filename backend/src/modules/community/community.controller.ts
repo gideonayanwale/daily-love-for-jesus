@@ -354,6 +354,24 @@ export class CommunityController {
     });
   }
 
+  @Get('chat/archives/monitor')
+  @ApiOperation({ summary: 'Super Admin: inspect encrypted chat archive status and retry records' })
+  async getChatArchiveMonitor(
+    @CurrentUser('id') userId: string,
+    @Query('status') status?: 'pending' | 'uploaded' | 'failed',
+  ) {
+    return this.communityService.getChatArchiveMonitor(userId, status);
+  }
+
+  @Post('chat/archives/messages/:id/restore')
+  @ApiOperation({ summary: 'Super Admin: verify and restore one encrypted archived chat message' })
+  async restoreArchivedChatMessage(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseIntPipe) messageId: number,
+  ) {
+    return this.communityService.restoreArchivedChatMessage(userId, messageId);
+  }
+
   @Get('chat/archives')
   @ApiOperation({ summary: 'List available cloud archive snapshots from Secondary Supabase storage' })
   async listChatArchives(

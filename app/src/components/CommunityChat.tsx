@@ -150,6 +150,7 @@ export function CommunityChat({
   const [isSending, setIsSending] = useState(false);
   const [onlyAdminsCanPost, setOnlyAdminsCanPost] = useState(false);
   const [isBackingUpCloudinary, setIsBackingUpCloudinary] = useState(false);
+  const [showMobileChannels, setShowMobileChannels] = useState(false);
 
   // Directory & Approvals Modals for Elevated Admin
   const [allUsers, setAllUsers] = useState<ChatDirectoryUser[]>([]);
@@ -188,6 +189,7 @@ export function CommunityChat({
     const nextKey = `${channel}_${communityId || ''}_${groupId || ''}_${dmUser?.id || ''}`;
     setActiveChannel(channel);
     setActiveDmUser(dmUser);
+    setShowMobileChannels(false);
     setMessages((getLocalChatMessages(nextKey) as ChatMessageItem[] | null) ?? []);
   };
 
@@ -587,9 +589,9 @@ export function CommunityChat({
   const pinnedMessages = messages.filter((m) => m.isPinned);
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col md:flex-row h-[660px]">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col md:flex-row h-[min(78dvh,760px)] min-h-[480px] md:h-[min(760px,calc(100dvh-9rem))]">
       {/* ── Channels Sidebar ── */}
-      <div className="w-full md:w-64 bg-gray-50 dark:bg-slate-950/60 border-r border-gray-200 dark:border-slate-800 flex flex-col">
+      <div className={`${showMobileChannels ? 'flex' : 'hidden'} md:flex w-full md:w-64 md:shrink-0 max-h-40 md:max-h-none bg-gray-50 dark:bg-slate-950/60 border-b md:border-b-0 md:border-r border-gray-200 dark:border-slate-800 flex-col`}>
         {/* Header */}
         <div className="p-3 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -745,7 +747,7 @@ export function CommunityChat({
         </div>
 
         {/* Custom Fellowship Creation Button */}
-        <div className="p-2 border-t border-gray-200 dark:border-slate-800">
+        {isElevatedAdmin && <div className="p-2 border-t border-gray-200 dark:border-slate-800">
           <button
             onClick={() => setShowCreateCommunityModal(true)}
             className="w-full py-1.5 px-2 rounded-xl bg-amber-50 dark:bg-slate-900 hover:bg-amber-100 text-amber-900 dark:text-amber-300 text-xs font-semibold flex items-center justify-center gap-1.5 border border-amber-200 dark:border-amber-900/40"
@@ -753,14 +755,17 @@ export function CommunityChat({
             <PlusCircle className="w-3.5 h-3.5" />
             <span>Create Fellowship</span>
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* ── Main Chat Area ── */}
-      <div className="flex-1 flex flex-col bg-white dark:bg-slate-900">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-white dark:bg-slate-900">
         {/* Channel Top Header */}
-        <div className="p-3 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="p-3 border-b border-gray-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <button type="button" onClick={() => setShowMobileChannels((open) => !open)} className="md:hidden shrink-0 rounded-lg border border-gray-200 dark:border-slate-700 p-2 text-gray-600 dark:text-gray-300" aria-label="Toggle channels and direct messages">
+              <MessageSquare className="w-4 h-4" />
+            </button>
             <span className="font-bold text-sm text-gray-900 dark:text-white">
               {activeChannel === 'general'
                 ? '# general-announcements'
@@ -792,7 +797,7 @@ export function CommunityChat({
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {/* Restore from Secondary Supabase Cloud Archive */}
-            <button
+            {isElevatedAdmin && <button
               onClick={() => {
                 loadAvailableArchives();
                 setShowRestoreModal(true);
@@ -802,7 +807,7 @@ export function CommunityChat({
             >
               <DownloadCloud className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Restore Cloud</span>
-            </button>
+            </button>}
 
             {/* Admin Snapshot to Secondary Cloud Storage */}
             {canModerateInGroup && (
@@ -884,7 +889,7 @@ export function CommunityChat({
         )}
 
         {/* Messages Feed */}
-        <div className="flex-1 p-4 overflow-y-auto space-y-3">
+        <div className="flex-1 min-h-0 min-w-0 p-3 sm:p-4 overflow-y-auto overscroll-contain space-y-3">
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 text-gray-400">
               <MessageSquare className="w-8 h-8 mb-2 opacity-50" />
@@ -979,7 +984,7 @@ export function CommunityChat({
                   </div>
 
                   {/* Message Action Toolbar on Hover */}
-                  <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+                  <div className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-center gap-1">
                     {/* Keep / Bookmark action for all members */}
                     {(canModerateInGroup || msg.isOwnMessage) && <button
                       onClick={() => handleModerateMessage(msg.id, msg.isKept ? 'unkeep' : 'keep')}
