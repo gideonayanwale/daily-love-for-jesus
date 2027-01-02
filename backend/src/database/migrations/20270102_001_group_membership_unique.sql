@@ -16,3 +16,6 @@ $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS group_members_group_id_user_id_key
   ON public.group_members (group_id, user_id);
+
+-- The unique index covers the same lookup path; remove the redundant non-unique index.
+DROP INDEX IF EXISTS public.idx_group_members_group_user;
