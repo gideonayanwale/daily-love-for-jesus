@@ -629,6 +629,7 @@ function ManageDevotionsTab() {
 // ── Telegram Messages Tab ──────────────────────────────────────────────────────
 function TelegramMessagesTab() {
   const { data } = trpc.telegram.messages.useQuery({ processed: false });
+  const telegramStatus = trpc.telegram.status.useQuery(undefined, { refetchInterval: 60_000 });
   const [pasteText, setPasteText] = useState('');
 
   const processMutation = trpc.telegram.processMessage.useMutation({
@@ -652,6 +653,29 @@ function TelegramMessagesTab() {
 
   return (
     <div className="space-y-4 max-w-2xl">
+      <section role="status" aria-live="polite" className="rounded-xl border border-zinc-200 bg-white p-4 text-sm dark:border-zinc-800 dark:bg-[#0c0c0f]">
+        <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">Telegram bot connection</h3>
+        {telegramStatus.isLoading ? (
+          <p className="mt-2 text-xs text-zinc-500">Checking Telegram configuration…</p>
+        ) : (
+          <>
+            <div className="mt-2 flex flex-wrap gap-2 text-xs">
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Bot token: {telegramStatus.data?.configured ? 'configured' : 'missing'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Channel: {telegramStatus.data?.channelConfigured ? 'configured' : 'missing'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Bot API: {telegramStatus.data?.reachable ? 'reachable' : 'unavailable'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Webhook: {telegramStatus.data?.webhookConfigured ? 'active' : 'not registered'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Pending updates: {telegramStatus.data?.pendingUpdateCount ?? 0}</span>
+            </div>
+            {telegramStatus.data?.lastErrorMessage && (
+              <p className="mt-2 break-words text-xs text-rose-600 dark:text-rose-300">{telegramStatus.data.lastErrorMessage}</p>
+            )}
+            <p className="mt-2 text-xs leading-5 text-zinc-500">
+              Webhook delivery imports each channel post immediately. Scheduled polling is only a fallback for a persistent server without webhook mode.
+            </p>
+          </>
+        )}
+        {telegramStatus.error && <p className="mt-2 text-xs text-rose-600">{telegramStatus.error.message}</p>}
+      </section>
       {/* Paste form */}
       <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 space-y-3 bg-white dark:bg-[#0c0c0f]">
         <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Import a devotional from Telegram</h3>
