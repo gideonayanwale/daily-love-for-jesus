@@ -3174,6 +3174,92 @@ export class CommunityService {
     return response.json();
   }
 
+  /**
+   * Restores one previously archived message for Super Admin review.
+   * The encrypted object is checksum-verified and authenticated before parsing.
+   * A restored message receives a fresh seven-day retention window.
+   */
+  async restoreArchivedChatMessage(requesterId: string, messageId: number) {
+    await this.assertPlatformRole(requesterId, ['superadmin']);
+    if (!Number.isSafeInteger(messageId) || messageId <= 0) {
+      throw new BadRequestException('A valid archived message ID is required.');
+    }
+
+    const db = this.dbService.getDb();
+    const [manifest] = await db.select().from(schema.chatMessageArchives)
+      .where(eq(schema.chatMessageArchives.messageId, messageId)).limit(1);
+    if (!manifest || manifest.status !== 'uploaded' || !manifest.storageUrl || !manifest.checksum) {
+      throw new NotFoundException('A verified archive for this message could not be found.');
+    }
+
+    const [existing] = await db.select({ id: schema.chatMessages.id })
+      .from(schema.chatMessages).where(eq(schema.chatMessages.id, messageId)).limit(1);
+    if (existing) {
+      return { success: true, alreadyPresent: true, messageId: existing.id };
+    }
+
+    const encryptionSecret =
+      this.configService.get<string>('security.appSecret') || process.env.APP_SECRET || '';
+    if (!encryptionSecret) {
+      throw new ServiceUnavailableException('APP_SECRET is required to decrypt chat archives.');
+    }
+
+    const response = await fetch(manifest.storageUrl);
+    if (!response.ok) {
+      throw new ServiceUnavailableException(`Cloudinary archive download failed with HTTP ${response.status}.`);
+    }
+    const encryptedPayload = Buffer.from(await response.arrayBuffer());
+    const checksum = crypto.createHash('sha256').update(encryptedPayload).digest('hex');
+    if (checksum !== manifest.checksum) {
+      throw new BadRequestException('Archive checksum verification failed; no message was restored.');
+    }
+
+    const metadata = manifest.metadata && typeof manifest.metadata === 'object'
+      ? manifest.metadata as Record<string, unknown>
+      : {};
+    if (metadata.encryption !== 'aes-256-gcm' || metadata.encryptionVersion !== 1
+      || typeof metadata.iv !== 'string' || typeof metadata.authTag !== 'string') {
+      throw new BadRequestException('Archive encryption metadata is missing or unsupported.');
+    }
+
+    let payload: { message?: Record<string, unknown> };
+    try {
+      const key = crypto.createHash('sha256').update(encryptionSecret, 'utf8').digest();
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(metadata.iv, 'base64'));
+      decipher.setAuthTag(Buffer.from(metadata.authTag, 'base64'));
+      const plaintext = Buffer.concat([decipher.update(encryptedPayload), decipher.final()]);
+      payload = JSON.parse(plaintext.toString('utf8')) as { message?: Record<string, unknown> };
+    } catch {
+      throw new BadRequestException('Archive authentication or decryption failed; no message was restored.');
+    }
+
+    const message = payload.message;
+    if (!message || Number(message.id) !== messageId || typeof message.senderId !== 'string'
+      || typeof message.content !== 'string' || typeof message.channelType !== 'string') {
+      throw new BadRequestException('The archive payload does not match the requested message.');
+    }
+
+    const restored = await db.insert(schema.chatMessages).values({
+      channelType: message.channelType,
+      communityId: typeof message.communityId === 'string' ? message.communityId : null,
+      groupId: typeof message.groupId === 'number' ? message.groupId : null,
+      senderId: message.senderId,
+      receiverId: typeof message.receiverId === 'string' ? message.receiverId : null,
+      content: message.content,
+      mediaUrl: typeof message.mediaUrl === 'string' ? message.mediaUrl : null,
+      isEncrypted: message.isEncrypted === true,
+      isPinned: false,
+      isKept: false,
+      isAnnouncement: message.isAnnouncement === true,
+      isDeleted: false,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      createdAt: message.createdAt ? new Date(String(message.createdAt)) : new Date(),
+      updatedAt: new Date(),
+    }).returning({ id: schema.chatMessages.id });
+
+    return { success: true, alreadyPresent: false, messageId: restored[0]?.id ?? null };
+  }
+
   // ─── 7-Day Archive-Then-Purge Lifecycle ───────────────────────────────────
   /**
    * Expired community/group messages are removed from the live table only after
