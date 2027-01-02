@@ -1374,10 +1374,12 @@ export class CommunityService {
   private async getCurrentSuperAdminUserId(): Promise<string | null> {
     const configuredId = this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
     const configuredEmail = this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL || '';
-    const accountDb = this.dbService.getAccountDb();
+    let accountDb: any = null;
+    try { accountDb = this.dbService.getAccountDb(); } catch { /* use Supabase REST below */ }
     let settings: Array<{ superAdminUserId: string }> | null = null;
 
     try {
+      if (!accountDb) throw new Error('Direct Supabase account database is unavailable.');
       settings = await accountDb
         .select({ superAdminUserId: schema.platformAdminSettings.superAdminUserId })
         .from(schema.platformAdminSettings)
@@ -1415,6 +1417,7 @@ export class CommunityService {
     if (!configuredId || !configuredEmail) return null;
     let bootstrapEmail: string | null | undefined;
     try {
+      if (!accountDb) throw new Error('Direct Supabase account database is unavailable.');
       const rows = await accountDb.select({ email: schema.users.email })
         .from(schema.users)
         .where(eq(schema.users.id, configuredId))
