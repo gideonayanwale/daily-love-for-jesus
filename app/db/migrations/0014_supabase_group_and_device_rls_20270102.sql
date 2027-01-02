@@ -77,7 +77,7 @@ CREATE POLICY dlfj_assignment_submissions_owner_insert ON public.assignment_subm
     AND app_private.dlfj_is_group_member(group_id, auth.uid())
     AND EXISTS (
       SELECT 1 FROM public.reading_assignments ra
-      WHERE ra.id = assignment_id AND ra.group_id = group_id AND ra.status = 'published'
+      WHERE ra.id = assignment_submissions.assignment_id AND ra.group_id = assignment_submissions.group_id AND ra.status = 'published'
     )
   );
 
@@ -111,7 +111,7 @@ CREATE POLICY dlfj_attendance_records_teacher_manage ON public.attendance_record
   USING (app_private.dlfj_is_group_teacher(group_id, auth.uid()) OR app_private.dlfj_is_admin(auth.uid()))
   WITH CHECK (
     (app_private.dlfj_is_group_teacher(group_id, auth.uid()) OR app_private.dlfj_is_admin(auth.uid()))
-    AND EXISTS (SELECT 1 FROM public.attendance_sessions s WHERE s.id = session_id AND s.group_id = group_id)
+    AND EXISTS (SELECT 1 FROM public.attendance_sessions s WHERE s.id = attendance_records.session_id AND s.group_id = attendance_records.group_id)
   );
 
 -- Push tokens are strictly user-owned.
