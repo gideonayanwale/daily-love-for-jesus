@@ -671,13 +671,13 @@ function TelegramMessagesTab() {
               <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Bot token: {telegramStatus.data?.configured ? 'configured' : 'missing'}</span>
               <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Channel: {telegramStatus.data?.channelConfigured ? 'configured' : 'missing'}</span>
               <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Bot API: {telegramStatus.data?.reachable ? 'reachable' : 'unavailable'}</span>
-              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Webhook: {telegramStatus.data?.webhookConfigured ? 'active' : 'not registered'}</span>
+              <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Webhook: {telegramStatus.data?.webhookMatchesCurrentApi ? 'active for this API' : telegramStatus.data?.webhookConfigured ? 'points to another URL' : 'not registered'}</span>
               <span className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-800">Pending updates: {telegramStatus.data?.pendingUpdateCount ?? 0}</span>
             </div>
             {telegramStatus.data?.lastErrorMessage && (
               <p className="mt-2 break-words text-xs text-rose-600 dark:text-rose-300">{telegramStatus.data.lastErrorMessage}</p>
             )}
-            {telegramStatus.data?.webhookConfigured ? (
+            {telegramStatus.data?.webhookMatchesCurrentApi ? (
               <p className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">Instant delivery is enabled. New channel posts are sent directly to this API.</p>
             ) : telegramStatus.data?.canRegisterWebhook ? (
               <Button size="sm" className="mt-3 min-h-10" onClick={() => registerWebhook.mutate()} disabled={registerWebhook.isPending}>
