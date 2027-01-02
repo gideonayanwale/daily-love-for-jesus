@@ -76,14 +76,14 @@ Neon provides ultra-fast cold starts and autoscaling serverless Postgres instanc
 
 ---
 
-## 4. Admin Access & Sync Control
+## 4. Platform Administration & Sync Control
 
-- `APP_SECRET`: A high-entropy secret string used to protect admin endpoints such as `/api/sync/run`. Generate one locally:
+- Platform roles are assigned through the authenticated Administration screens and stored in Supabase `public.users`.
+- Super Admin authority is resolved from the single `public.platform_admin_settings` row where `id = 'primary'`. Do not configure a static administrator UUID or email in deployment settings.
+- `APP_SECRET`: A high-entropy secret string used to protect signed server capabilities. Generate one locally:
   ```bash
   openssl rand -hex 32
   ```
-- `ADMIN_USER_ID`: Required server-only Supabase Auth user UUID for the sole Super Admin. The verified Supabase Auth subject must match this exact value; never expose it to client bundles.
-- `ADMIN_EMAIL`: Required server-only consistency pin. The verified Supabase Auth email must also match this address (case-insensitively). Email alone never grants a role.
 
 ---
 
@@ -124,15 +124,14 @@ Keep these values consistent across the deployments that serve the application:
 
 | Variable | Vercel | Netlify | Cloudflare Worker |
 | :--- | :--- | :--- | :--- |
-| `ADMIN_USER_ID` | Server environment variable | Server environment variable | Worker secret |
 | `CLOUDINARY_CLOUD_NAME` | Server environment variable | Server environment variable | Worker variable/secret |
 | `CLOUDINARY_API_KEY` | Server-only secret | Server-only secret | Worker secret |
 | `CLOUDINARY_API_SECRET` | Server-only secret | Server-only secret | Worker secret |
 | `CLOUDINARY_URL` | Optional server-only alternative | Optional server-only alternative | Optional Worker secret |
 
-Do not create `VITE_ADMIN_USER_ID`, `VITE_ADMIN_EMAIL`, `VITE_CLOUDINARY_API_KEY`, or `VITE_CLOUDINARY_API_SECRET`. Browser bundles must never receive the Super Admin identity settings or Cloudinary API secret.
+Do not add platform-role identity settings to client or deployment environment files. Browser bundles must never receive the Supabase service-role key or Cloudinary API secret.
 
-**Super Admin setup:** set `ADMIN_USER_ID` to the account's exact Supabase Auth **User UID** and `ADMIN_EMAIL` to the same account's Supabase Auth email in every server deployment. The verified Supabase Auth identity must match both values. A matching email alone never grants access. If either setting is missing or does not match, the account is treated as an ordinary user and cannot appoint Elevated Admins.
+**Super Admin setup:** use the in-app Administrator appointments screen to appoint an Elevated Admin, then select **Make Super Admin** on that person. Supabase validates the request against the current `platform_admin_settings` row, changes the single authority pointer and both profile roles in one transaction, and records the audit event. The previous holder becomes an Elevated Admin. No environment variable or email match grants Super Admin access.
 
 **Cloudinary setup:** copy the Cloud Name, API Key, and API Secret from Cloudinary Console → Settings → API Keys. The API Key and API Secret are required by the server to sign direct uploads. The ChatGPT Cloudinary connection can inspect/manage assets, but it does not automatically inject these credentials into Vercel, Netlify, or Cloudflare.
 
@@ -156,7 +155,6 @@ When deploying on Vercel:
    - `DATABASE_URL`
    - `NEON_DATABASE_URL`
    - `APP_SECRET`
-   - `ADMIN_USER_ID`
    - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `TELEGRAM_WEBHOOK_SECRET` when Telegram ingestion is enabled
    - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` (or `CLOUDINARY_URL`) when signed Cloudinary uploads are enabled
 4. Trigger a **Redeploy** (or push a commit to `main`).

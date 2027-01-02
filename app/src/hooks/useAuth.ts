@@ -101,7 +101,7 @@ export function useAuth(options?: UseAuthOptions) {
   // Keep verified database profile state separate from the session-backed
   // presentation fallback; the fallback is never an authorization profile.
   const hasProfile = !!dbUser;
-  // Server-computed from the verified Supabase JWT and ADMIN_USER_ID.
+  // Server-computed from verified Supabase identity and the platform_admin_settings authority pointer.
   const isSuperAdmin = dbUser?.isSuperAdmin === true;
 
   const user = useMemo(() => {

@@ -14,8 +14,10 @@ For quick reference:
 | `DATABASE_URL` | **Yes** | **SECRET** (Server) | Supabase Dashboard &rarr; Settings &rarr; Database (Pooler Port 6543) |
 | `NEON_DATABASE_URL` | **Yes** | **SECRET** (Server) | Neon Console &rarr; Dashboard &rarr; Connection Details |
 | `APP_SECRET` | Optional | **SECRET** (Server) | Random 32-char hex string for sync admin auth |
-| ADMIN_USER_ID | Required for Super Admin controls | Server-only secret | Exact Supabase Auth user UUID authorized as the sole Super Admin; never expose to client bundles |
-| ADMIN_EMAIL | Not used | Server | Email matching never grants a role |
 | `TELEGRAM_BOT_TOKEN` | Optional | **SECRET** (Server) | Telegram @BotFather |
 | `TELEGRAM_CHANNEL_ID` | Optional | Server | Telegram Channel ID |
 | `API_BIBLE_KEY` | Optional | **SECRET** (Server) | scripture.api.bible |
+
+## Platform administration
+
+Platform roles are assigned through the authenticated Administration screens and stored in Supabase. The sole Super Admin authority pointer is stored in `public.platform_admin_settings` (`id = 'primary'`). Use the in-app transfer action to appoint an existing Elevated Admin; do not configure a static administrator UUID or email in deployment settings.
