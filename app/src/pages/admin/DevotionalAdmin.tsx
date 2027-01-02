@@ -683,7 +683,7 @@ function TelegramMessagesTab() {
               <Button size="sm" className="mt-3 min-h-10" onClick={() => registerWebhook.mutate()} disabled={registerWebhook.isPending}>
                 {registerWebhook.isPending ? 'Registering webhook…' : 'Enable instant Telegram delivery'}
               </Button>
-            ) : telegramStatus.data?.configured && (
+            ) : telegramStatus.data?.configured && !telegramStatus.data?.webhookSecretConfigured && (
               <p className="mt-2 text-xs leading-5 text-amber-700 dark:text-amber-300">Add TELEGRAM_WEBHOOK_SECRET on the backend, along with the bot token and channel ID, before enabling instant delivery.</p>
             )}
             <p className="mt-2 text-xs leading-5 text-zinc-500">
