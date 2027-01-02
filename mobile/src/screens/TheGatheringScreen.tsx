@@ -296,21 +296,6 @@ function isNetworkFailure(error: unknown): boolean {
               ))}
             </View>
           )}
-          {localMediaIds.length > 0 && (
-            <View className="mt-2 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3">
-              <Text className="text-amber-200 text-xs font-semibold">
-                {localMediaIds.length} voice note(s) saved privately on this device
-              </Text>
-              {localMediaIds.map((mediaId, index) => (
-                <View key={mediaId} className="mt-2 flex-row items-center justify-between">
-                  <Text className="text-white/70 text-xs">Voice note {index + 1} · waiting to upload</Text>
-                  <TouchableOpacity onPress={() => void removeSavedVoiceNote(mediaId)} className="min-h-11 justify-center px-2">
-                    <Text className="text-rose-300 text-xs">Remove</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </View>
-          )}
           <View className="flex-row gap-2 mt-3">
             <TouchableOpacity disabled={!eligibility.identityProtectionConfigured} onPress={() => void recordVoiceNote()} className="flex-1 rounded-xl border border-white/20 p-3"><Text className="text-white text-center text-xs">{recording ? 'Stop & save voice note' : 'Record voice note'}</Text></TouchableOpacity>
             <TouchableOpacity disabled={saving || !eligibility.identityProtectionConfigured || !boxIsOpen} onPress={() => void submit()} className="flex-1 rounded-xl bg-amber-500 p-3 opacity-100"><Text className="text-slate-950 text-center text-xs font-bold">{saving ? 'Sending…' : 'Post anonymously'}</Text></TouchableOpacity>
