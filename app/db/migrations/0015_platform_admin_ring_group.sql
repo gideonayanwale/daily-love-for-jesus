@@ -1,4 +1,13 @@
 -- A real, private platform administration group. It is not demo data.
+-- Persist the verified bootstrap owner so later transfers do not depend on
+-- a deployment environment variable. A later transfer updates this singleton.
+INSERT INTO public.platform_admin_settings (id, super_admin_user_id, updated_by)
+SELECT 'primary', u.id, u.id
+FROM public.users u
+WHERE u.id = '52a2ed16-db2c-4257-afc7-820cd88e4404'
+  AND lower(coalesce(u.email, '')) = lower('ayanwalegideon@gmail.com')
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO public.communities (
   id, name, slug, description, timezone, status, created_at, updated_at
 )
