@@ -118,8 +118,9 @@ export class TelegramService {
     }
 
     const devotionalId = await this.tryCreateDevotionalFromText(db, message.id, message.text);
+    await this.broadcastTelegramMessageReceived(message.id, Boolean(devotionalId));
     if (devotionalId) await this.broadcastDevotionalChanged(devotionalId, 'import');
-    return { status: 'processed', devotionalId };
+    return { status: devotionalId ? 'draft_created' : 'stored_for_review', devotionalId };
   }
 
   private async broadcastDevotionalChanged(id: number, action: string): Promise<void> {
@@ -128,7 +129,7 @@ export class TelegramService {
     if (!supabaseUrl || !serviceRoleKey) return;
 
     try {
-      const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
+      const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast?private=true`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -188,9 +189,9 @@ export class TelegramService {
   ): Promise<number | null> {
     try {
       const lines = text.split('\n').filter((l: string) => l.trim());
-      if (lines.length < 2) return null;
+      if (lines.length === 0) return null;
 
-      const title = lines[0].substring(0, 200);
+      const title = lines[0].replace(/^title\s*[:：]\s*/i, '').substring(0, 200);
       const scripturePattern = /(\d?\s?[A-Za-z]+\s?\d+[:\d\-]+)/;
       let scripture = '';
       let scriptureText = '';
