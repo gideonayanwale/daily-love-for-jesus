@@ -90,6 +90,16 @@ export async function getOfflineChapter(
   }
 }
 
+/** Check whether one specific chapter is stored locally. */
+export async function isChapterDownloaded(
+  translation: string,
+  bookNumber: number,
+  chapter: number,
+): Promise<boolean> {
+  const verses = await getOfflineChapter(translation, bookNumber, chapter);
+  return Array.isArray(verses) && verses.length > 0;
+}
+
 /**
  * Mark a translation as downloaded
  */
