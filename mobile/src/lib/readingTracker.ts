@@ -10,6 +10,7 @@ import { AppState } from "react-native";
  */
 
 import { getMobileAuthToken } from './supabase';
+import { getOfflineStorageValue, setOfflineStorageValue } from './mobileDevotionalStorage';
 
 export interface ReadingLogPayload {
   contentId: string;       // e.g. "bible:40:5" (Matthew 5) or "devotional:12"
@@ -46,16 +47,29 @@ class StorageAdapter {
   }
 
   async getItem(key: string): Promise<string | null> {
+    // SQLite is the durable source of truth on native devices.
+    const durableValue = await getOfflineStorageValue(key);
+    if (durableValue !== null) return durableValue;
+
+    // Migrate an existing AsyncStorage queue on first read after this upgrade.
     const AsyncStorage = this.getAsyncStorage();
     if (AsyncStorage) {
       try {
-        return await AsyncStorage.getItem(key);
+        const legacyValue = await AsyncStorage.getItem(key);
+        if (legacyValue !== null) {
+          await setOfflineStorageValue(key, legacyValue);
+          return legacyValue;
+        }
       } catch {}
     }
 
     try {
       if (typeof window !== "undefined" && window.localStorage) {
-        return window.localStorage.getItem(key);
+        const legacyValue = window.localStorage.getItem(key);
+        if (legacyValue !== null) {
+          await setOfflineStorageValue(key, legacyValue);
+          return legacyValue;
+        }
       }
     } catch {}
 
@@ -63,6 +77,8 @@ class StorageAdapter {
   }
 
   async setItem(key: string, value: string): Promise<void> {
+    if (await setOfflineStorageValue(key, value)) return;
+
     const AsyncStorage = this.getAsyncStorage();
     if (AsyncStorage) {
       try {
@@ -78,6 +94,7 @@ class StorageAdapter {
       }
     } catch {}
 
+    // Last-resort fallback only; native queue writes should normally reach SQLite.
     this.memoryCache.set(key, value);
   }
 }
