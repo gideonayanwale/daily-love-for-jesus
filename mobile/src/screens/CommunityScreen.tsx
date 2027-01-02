@@ -38,7 +38,7 @@ function createClientMessageId(): string {
 
 export function CommunityScreen() {
   const navigation = useNavigation<any>();
-  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const { height: windowHeight } = useWindowDimensions();
   const chatPanelHeight = Math.max(280, Math.min(560, windowHeight * 0.48));
   const [inviteCode, setInviteCode] = useState('');
   const [userWhatsApp, setUserWhatsApp] = useState('');
