@@ -3240,6 +3240,8 @@ export class CommunityService {
     }
 
     const restored = await db.insert(schema.chatMessages).values({
+      // Preserve the original serial ID so repeated restore requests are idempotent.
+      id: messageId,
       channelType: message.channelType,
       communityId: typeof message.communityId === 'string' ? message.communityId : null,
       groupId: typeof message.groupId === 'number' ? message.groupId : null,
