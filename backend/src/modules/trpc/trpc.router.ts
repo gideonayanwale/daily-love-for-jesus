@@ -125,10 +125,11 @@ export function buildAppRouter(
     },
   ) => {
     const uniqueIds = [...new Set(recipientIds)].filter(Boolean);
-    if (!uniqueIds.length) return { recipientCount: 0, realtimeRecipients: 0 };
+    if (!uniqueIds.length) return { recipientCount: 0, realtimeRecipients: 0, notificationId: null as number | null };
     const accountDb = databaseService.getAccountDb();
     const contentDb = databaseService.getContentDb();
     const deliveredIds: string[] = [];
+    let notificationId: number | null = null;
 
     for (let offset = 0; offset < uniqueIds.length; offset += 500) {
       const batch = uniqueIds.slice(offset, offset + 500);
@@ -154,7 +155,7 @@ export function buildAppRouter(
         lastSignInAt: profile.lastSignInAt ?? now,
       }))).onConflictDoNothing({ target: schema.users.id });
 
-      await contentDb.insert(schema.notifications).values(profiles.map((profile: { id: string }) => ({
+      const inserted = await contentDb.insert(schema.notifications).values(profiles.map((profile: { id: string }) => ({
         userId: profile.id,
         title: notification.title.slice(0, 255),
         body: notification.body,
@@ -162,7 +163,8 @@ export function buildAppRouter(
         resourceType: notification.resourceType ?? null,
         resourceId: notification.resourceId ?? null,
         isRead: false,
-      })));
+      }))).returning({ id: schema.notifications.id });
+      if (notificationId === null && inserted[0]) notificationId = inserted[0].id;
       deliveredIds.push(...profiles.map((profile: { id: string }) => profile.id));
     }
 
@@ -194,7 +196,7 @@ export function buildAppRouter(
         }
       }
     }
-    return { recipientCount: deliveredIds.length, realtimeRecipients };
+    return { recipientCount: deliveredIds.length, realtimeRecipients, notificationId };
   };
 
   const recordAdminAuditEvent = async (
@@ -398,7 +400,7 @@ export function buildAppRouter(
         return { success: true, updated: updated.length };
       }),
       summary: protectedProcedure.query(async ({ ctx }) => {
-        const db = databaseService.getAccountDb();
+        const db = databaseService.getContentDb();
         const [items, unread] = await Promise.all([
           db.select({
             id: schema.notifications.id,
@@ -421,7 +423,7 @@ export function buildAppRouter(
         };
       }),
       markDashboardRead: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
-        const db = databaseService.getAccountDb();
+        const db = databaseService.getContentDb();
         const [updated] = await db.update(schema.notifications).set({ isRead: true })
           .where(and(eq(schema.notifications.id, input.id), eq(schema.notifications.userId, ctx.user.id)))
           .returning({ id: schema.notifications.id });
@@ -433,27 +435,33 @@ export function buildAppRouter(
         body: z.string().trim().min(3).max(3000),
         category: z.enum(['announcement', 'reminder', 'system']).default('announcement'),
       })).mutation(async ({ ctx, input }) => {
-        const db = databaseService.getAccountDb();
-        const recipients = await db.select({ id: schema.users.id }).from(schema.users);
-        if (recipients.length === 0) return { success: false, recipientCount: 0, realtimeDelivered: false };
+        const recipientIds = await getAllAccountUserIds();
         const createdAt = new Date();
-        const firstNotificationId = await db.transaction(async (tx: any) => {
-          let firstId: number | null = null;
-          for (let offset = 0; offset < recipients.length; offset += 500) {
-            const batch = recipients.slice(offset, offset + 500);
-            const inserted = await tx.insert(schema.notifications).values(batch.map((recipient: { id: string }) => ({
-              userId: recipient.id, title: input.title, body: input.body, category: input.category,
-              resourceType: 'broadcast', resourceId: ctx.user.id, isRead: false, createdAt,
-            }))).returning({ id: schema.notifications.id });
-            if (firstId === null && inserted[0]) firstId = inserted[0].id;
-          }
-          return firstId;
+        const result = await persistAndBroadcastNotifications(recipientIds, {
+          title: input.title,
+          body: input.body,
+          category: input.category,
+          resourceType: 'broadcast',
+          resourceId: ctx.user.id,
         });
-        const realtimeDelivered = firstNotificationId !== null && await publishNotificationBroadcast({
-          id: firstNotificationId, title: input.title, body: input.body,
-          category: input.category, createdAt: createdAt.toISOString(),
+        const realtimeDelivered = result.notificationId !== null && await publishNotificationBroadcast({
+          id: result.notificationId,
+          title: input.title,
+          body: input.body,
+          category: input.category,
+          createdAt: createdAt.toISOString(),
         });
-        return { success: true, recipientCount: recipients.length, realtimeDelivered };
+        await recordAdminAuditEvent(ctx.user.id, 'admin_notification_sent', 'notification', String(result.notificationId ?? ''), {
+          category: input.category,
+          recipientCount: result.recipientCount,
+          sendToAll: true,
+        });
+        return {
+          success: result.recipientCount > 0,
+          recipientCount: result.recipientCount,
+          realtimeRecipients: result.realtimeRecipients,
+          realtimeDelivered,
+        };
       }),
     }),
 
