@@ -170,6 +170,43 @@ export interface MobileHymn {
 }
 
 export const mobileHymnsApi = {
+  getCachedList: async (category?: string): Promise<MobileHymn[]> => {
+    const endpoint = category ? `/api/hymns?category=${encodeURIComponent(category)}` : '/api/hymns';
+    try {
+      const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}${endpoint}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as MobileHymn[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Fall back to the cached full catalogue below.
+    }
+
+    if (category) {
+      try {
+        const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}/api/hymns`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as MobileHymn[];
+          if (Array.isArray(parsed)) return parsed.filter((hymn) => hymn.category === category);
+        }
+      } catch {
+        // No usable offline catalogue is available.
+      }
+    }
+    return [];
+  },
+
+  getCachedCategories: async (): Promise<string[]> => {
+    try {
+      const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}/api/hymns/categories`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as string[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+
   getList: async (search?: string, category?: string): Promise<MobileHymn[]> => {
     const params = new URLSearchParams();
     if (search) params.append('search', search);
