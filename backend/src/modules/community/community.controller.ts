@@ -363,6 +363,15 @@ export class CommunityController {
     return this.communityService.getChatArchiveMonitor(userId, status);
   }
 
+  @Post('chat/archives/messages/:id/restore')
+  @ApiOperation({ summary: 'Super Admin: verify and restore one encrypted archived chat message' })
+  async restoreArchivedChatMessage(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseIntPipe) messageId: number,
+  ) {
+    return this.communityService.restoreArchivedChatMessage(userId, messageId);
+  }
+
   @Get('chat/archives')
   @ApiOperation({ summary: 'List available cloud archive snapshots from Secondary Supabase storage' })
   async listChatArchives(
