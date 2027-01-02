@@ -60,11 +60,11 @@ async function callPlatformAdminRpc<T = unknown>(
   if (!baseUrl || !serviceKey) {
     throw new AuthorizationError("Supabase administrator RPC is unavailable.", 503);
   }
-  const response = await fetch(\`\${baseUrl}/rest/v1/rpc/\${functionName}\`, {
+  const response = await fetch(`${baseUrl}/rest/v1/rpc/${functionName}`, {
     method: "POST",
     headers: {
       apikey: serviceKey,
-      Authorization: \`Bearer \${serviceKey}\`,
+      Authorization: `Bearer ${serviceKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(args),
