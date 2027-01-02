@@ -76,10 +76,15 @@ export function parseTelegramDevotionalText(text: string): ParsedTelegramDevotio
   const scripturePattern = /(\\d?\\s?[A-Za-z]+\\s?\\d+[:\\d\\-]+)/;
   let scripture: string | null = null;
   let scriptureText: string | null = null;
-  for (const line of lines) {
-    const match = line.match(scripturePattern);
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(scripturePattern);
     if (match) {
       scripture = match[0].trim();
+      const scriptureLines: string[] = [];
+      for (let j = i + 1; j < lines.length && !markerField(lines[j]); j++) {
+        scriptureLines.push(lines[j]);
+      }
+      scriptureText = scriptureLines.join("\n").trim().slice(0, 1000) || null;
       break;
     }
   }
