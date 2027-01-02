@@ -2488,6 +2488,50 @@ export class CommunityService {
         occurredAt: new Date(),
       });
     });
+
+    // Mirror the community owner assignment to Supabase for Realtime/RLS
+    // consumers, then reconcile the owner's automatic THE RING membership.
+    try {
+      await accountDb.update(schema.communityMembers)
+        .set({ role: 'MEMBER' })
+        .where(and(
+          eq(schema.communityMembers.communityId, communityId),
+          eq(schema.communityMembers.role, 'COMMUNITY_OWNER'),
+          notInArray(schema.communityMembers.userId, [targetUserId]),
+        ));
+      const accountMembership = await accountDb.select({ id: schema.communityMembers.id })
+        .from(schema.communityMembers)
+        .where(and(
+          eq(schema.communityMembers.communityId, communityId),
+          eq(schema.communityMembers.userId, targetUserId),
+        ))
+        .limit(1);
+      if (accountMembership.length) {
+        await accountDb.update(schema.communityMembers)
+          .set({ role: 'COMMUNITY_OWNER', status: 'active', approvedBy: requesterId })
+          .where(and(
+            eq(schema.communityMembers.communityId, communityId),
+            eq(schema.communityMembers.userId, targetUserId),
+          ));
+      } else {
+        await accountDb.insert(schema.communityMembers).values({
+          communityId,
+          userId: targetUserId,
+          role: 'COMMUNITY_OWNER',
+          status: 'active',
+          invitedBy: requesterId,
+          approvedBy: requesterId,
+        });
+      }
+    } catch (error) {
+      this.logger.error(`Supabase community-owner mirror failed for ${targetUserId}: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
+
+    try {
+      await this.syncRingMembershipForUsers([targetUserId]);
+    } catch (error) {
+      this.logger.warn(`THE RING membership was not synchronized for community owner ${targetUserId}: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
     return { success: true, communityId, userId: targetUserId, role: 'COMMUNITY_OWNER' };
   }
 
