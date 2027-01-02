@@ -11,6 +11,7 @@ function createService(options: {
   accountEmail?: string;
   adminUserId?: string;
   adminEmail?: string;
+  platformSuperAdminId?: string | null;
   accountDbUnavailable?: boolean;
   restProfile?: { role?: string; email?: string | null } | null;
   restUsers?: Array<{ id: string; name?: string | null; email?: string | null; role?: string }>;
@@ -19,18 +20,19 @@ function createService(options: {
   const accountRows = options.accountRole || options.accountEmail
     ? [{ role: options.accountRole ?? 'user', email: options.accountEmail ?? null }]
     : [];
-  const query = (rows: unknown[]) => ({
-    from: () => ({
-      innerJoin: () => ({
-        where: () => ({
-          limit: async () => rows,
-        }),
-      }),
-      where: () => ({
-        limit: async () => rows,
-      }),
-    }),
-  });
+  const query = (rows: unknown[]) => {
+    const builder: any = {
+      from: () => builder,
+      innerJoin: () => builder,
+      leftJoin: () => builder,
+      where: () => builder,
+      orderBy: () => builder,
+      limit: async () => rows,
+      then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) =>
+        Promise.resolve(rows).then(resolve, reject),
+    };
+    return builder;
+  };
   const db = {
     select: () => query(groupRows),
   };
@@ -45,13 +47,22 @@ function createService(options: {
     withReadingLogsDb: async (_userId: string, operation: (tx: any) => Promise<any>) => operation(db),
     getAccountDb: () => accountDb,
     getAccountRestClient: () => ({
-      from: () => ({
+      from: (table: string) => ({
         select: () => ({
-          eq: () => ({ maybeSingle: async () => ({ data: options.restProfile ?? null, error: null }) }),
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: table === 'platform_admin_settings'
+                ? { super_admin_user_id: options.platformSuperAdminId ?? options.adminUserId ?? null }
+                : options.restProfile ?? null,
+              error: null,
+            }),
+          }),
           order: async () => ({
             data: (options.restUsers ?? []).map((user) => ({
               ...user,
               avatar: null,
+              phone: null,
+              whatsapp_number: null,
               created_at: '2026-12-01T00:00:00.000Z',
               last_sign_in_at: '2026-12-02T00:00:00.000Z',
             })),
@@ -71,37 +82,40 @@ function createService(options: {
   return new CommunityService(databaseService, configService);
 }
 
-test('configured Super Admin identity is derived from the server configuration', async () => {
-  const service = createService({ adminUserId: 'verified-super-admin', adminEmail: 'owner@example.test', accountEmail: 'owner@example.test' });
+test('Super Admin authority is derived from the platform settings row', async () => {
+  const service = createService({
+    platformSuperAdminId: 'verified-super-admin',
+    accountRole: 'superadmin',
+    accountEmail: 'owner@example.test',
+  });
   assert.equal(await service.getUserRole('verified-super-admin'), 'superadmin');
   assert.equal(await service.getUserRole('another-user'), 'user');
 });
 
-test('a matching Super Admin UUID with a different profile email is denied', async () => {
+test('a stored superadmin profile without the platform settings pointer is not privileged', async () => {
   const service = createService({
-    adminUserId: 'verified-super-admin',
-    adminEmail: 'owner@example.test',
-    accountEmail: 'different@example.test',
+    platformSuperAdminId: 'different-super-admin',
+    accountRole: 'superadmin',
+    accountEmail: 'owner@example.test',
   });
   assert.equal(await service.getUserRole('verified-super-admin'), 'user');
 });
 
-test('legacy admin profile values never grant platform authority', async () => {
-  const service = createService({ accountRole: 'admin' });
-  assert.equal(await service.getUserRole('legacy-admin'), 'user');
+test('Admin remains a scoped platform role and cannot impersonate Super Admin', async () => {
+  const service = createService({ accountRole: 'admin', platformSuperAdminId: 'different-super-admin' });
+  assert.equal(await service.getUserRole('legacy-admin'), 'admin');
 });
 
-test('configured Super Admin identity survives a direct account database outage', async () => {
+test('platform Super Admin authority survives a direct account database outage', async () => {
   const service = createService({
     accountDbUnavailable: true,
-    restProfile: { role: 'user', email: 'owner@example.test' },
-    adminUserId: 'verified-super-admin',
-    adminEmail: 'owner@example.test',
+    restProfile: { role: 'superadmin', email: 'owner@example.test' },
+    platformSuperAdminId: 'verified-super-admin',
   });
   assert.equal(await service.getUserRole('verified-super-admin'), 'superadmin');
 });
 
-test('elevated administrator role is read from Supabase REST when PostgreSQL is unavailable', async () => {
+test('Elevated Admin role is read from Supabase REST when PostgreSQL is unavailable', async () => {
   const service = createService({
     accountDbUnavailable: true,
     restProfile: { role: 'elevated_admin', email: 'admin@example.test' },
@@ -112,10 +126,9 @@ test('elevated administrator role is read from Supabase REST when PostgreSQL is 
 test('Super Admin directory falls back to Supabase REST when direct PostgreSQL reads fail', async () => {
   const service = createService({
     accountDbUnavailable: true,
-    restProfile: { role: 'user', email: 'owner@example.test' },
+    restProfile: { role: 'superadmin', email: 'owner@example.test' },
     restUsers: [{ id: 'member-id', name: 'Member', email: 'member@example.test', role: 'user' }],
-    adminUserId: 'verified-super-admin',
-    adminEmail: 'owner@example.test',
+    platformSuperAdminId: 'verified-super-admin',
   });
   const users = await service.getAllUsersAndAdmins('verified-super-admin');
   assert.equal(users.length, 1);

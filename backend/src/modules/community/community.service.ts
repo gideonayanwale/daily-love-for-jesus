@@ -11,7 +11,6 @@ import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import * as schema from '@db/schema';
 import { eq, and, or, sql, desc, inArray, notInArray, asc } from 'drizzle-orm';
-import { isConfiguredSuperAdmin } from '../../common/guards/super-admin-identity';
 
 export interface SendPushOptions {
   userIds?: string[];
@@ -291,11 +290,8 @@ export class CommunityService {
 
   private generateInviteCode(): string {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let result = '';
-    for (let i = 0; i < 6; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return result;
+    const bytes = crypto.randomBytes(6);
+    return Array.from(bytes, (byte) => chars[byte % chars.length]).join('');
   }
 
   // ─── Invite Code Generation ────────────────────────────────────────────────
@@ -1163,6 +1159,14 @@ export class CommunityService {
   }
 
   async getMyGroups(userId: string) {
+    try {
+      await this.ensureAdminRingMembership(userId);
+    } catch (error) {
+      // Membership repair must not block a member from opening existing groups.
+      this.logger.warn(
+        `THE RING membership reconciliation skipped for ${userId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+    }
     const db = this.dbService.getDb();
     return db
       .select({
@@ -1181,12 +1185,319 @@ export class CommunityService {
       .from(schema.groupMembers)
       .innerJoin(schema.groups, eq(schema.groupMembers.groupId, schema.groups.id))
       .innerJoin(schema.communities, eq(schema.groups.communityId, schema.communities.id))
-      .where(
-        and(
+      .where(and(
+        eq(schema.groupMembers.userId, userId),
+        eq(schema.groupMembers.status, 'active'),
+        eq(schema.groups.status, 'active'),
+        eq(schema.communities.status, 'active'),
+      ))
+      .orderBy(desc(schema.groupMembers.joinedAt));
+  }
+
+  /**
+   * Keep THE RING membership derived from server-controlled platform roles and
+   * active Community Owner/Admin assignments. Supabase remains the account
+   * authority; Neon receives only the profile mirror required by its FK.
+   */
+  private async ensureAdminRingMembershipForUser(userId: string): Promise<void> {
+    const accountDb = this.dbService.getAccountDb();
+    const accountRows = await accountDb.select({
+      id: schema.users.id,
+      email: schema.users.email,
+      name: schema.users.name,
+      avatar: schema.users.avatar,
+      phone: schema.users.phone,
+      whatsappNumber: schema.users.whatsappNumber,
+      role: schema.users.role,
+      createdAt: schema.users.createdAt,
+      updatedAt: schema.users.updatedAt,
+      lastSignInAt: schema.users.lastSignInAt,
+    }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+    const profile = accountRows[0];
+    if (!profile) return;
+
+    const db = this.dbService.getDb();
+    const communityAdminRows = await db.select({ id: schema.communityMembers.id })
+      .from(schema.communityMembers)
+      .where(and(
+        eq(schema.communityMembers.userId, userId),
+        eq(schema.communityMembers.status, 'active'),
+        inArray(schema.communityMembers.role, ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN']),
+      ))
+      .limit(1);
+    const platformRole = await this.getUserRole(userId);
+    const isPlatformAdmin = ['superadmin', 'elevated_admin', 'admin'].includes(platformRole);
+    const isCommunityAdmin = communityAdminRows.length > 0;
+
+    const platformCommunity = await db.query.communities.findFirst({
+      where: and(
+        eq(schema.communities.slug, 'daily-love-for-jesus-platform'),
+        eq(schema.communities.status, 'active'),
+      ),
+    });
+    if (!platformCommunity) {
+      this.logger.warn('THE RING membership could not be reconciled: the active platform community is missing.');
+      return;
+    }
+
+    let ring = await db.query.groups.findFirst({
+      where: and(
+        eq(schema.groups.communityId, platformCommunity.id),
+        eq(schema.groups.name, 'THE RING'),
+      ),
+    });
+    if (!ring) {
+      const inserted = await db.insert(schema.groups).values({
+        communityId: platformCommunity.id,
+        name: 'THE RING',
+        slug: 'the-ring',
+        description: 'Private coordination space for Daily Love for Jesus administrators.',
+        category: 'Admin Operations',
+        joinMethod: 'invite_only',
+        privacySetting: 'private',
+        status: 'active',
+        createdBy: null,
+      }).returning();
+      ring = inserted[0];
+    }
+
+    if (!isPlatformAdmin && !isCommunityAdmin) {
+      await db.update(schema.groupMembers)
+        .set({ status: 'removed' })
+        .where(and(
+          eq(schema.groupMembers.groupId, ring.id),
           eq(schema.groupMembers.userId, userId),
-          eq(schema.groupMembers.status, 'active'),
-        ),
-      );
+        ));
+      return;
+    }
+
+    await db.insert(schema.users).values(profile).onConflictDoUpdate({
+      target: schema.users.id,
+      set: {
+        email: profile.email,
+        name: profile.name,
+        avatar: profile.avatar,
+        phone: profile.phone,
+        whatsappNumber: profile.whatsappNumber,
+        role: profile.role,
+        updatedAt: profile.updatedAt,
+        lastSignInAt: profile.lastSignInAt,
+      },
+    });
+
+    await db.insert(schema.groupMembers).values({
+      groupId: ring.id,
+      userId,
+      role: 'moderator',
+      status: 'active',
+    }).onConflictDoUpdate({
+      target: [schema.groupMembers.groupId, schema.groupMembers.userId],
+      set: { role: 'moderator', status: 'active' },
+    });
+  }
+
+  async ensureAdminRingMembership(userId: string): Promise<void> {
+    await this.ensureAdminRingMembershipForUser(userId);
+  }
+
+  /** Idempotently enroll every current platform/community administrator. */
+  async ensureAllAdminRingMemberships(): Promise<void> {
+    const accountDb = this.dbService.getAccountDb();
+    const db = this.dbService.getDb();
+    const accountUsers = await accountDb.select({
+      id: schema.users.id,
+      role: schema.users.role,
+    }).from(schema.users);
+    const communityAdmins = await db.select({ userId: schema.communityMembers.userId })
+      .from(schema.communityMembers)
+      .where(and(
+        eq(schema.communityMembers.status, 'active'),
+        inArray(schema.communityMembers.role, ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN']),
+      ));
+    const communityAdminIds = new Set(communityAdmins.map((row) => row.userId));
+    const administratorIds = accountUsers
+      .filter((row) => ['superadmin', 'elevated_admin', 'admin'].includes(row.role ?? '') || communityAdminIds.has(row.id))
+      .map((row) => row.id);
+    for (const id of administratorIds) {
+      await this.ensureAdminRingMembershipForUser(id);
+    }
+  }
+
+  async getGroupCreationCommunities(userId: string) {
+    const requesterRole = await this.getUserRole(userId);
+    const db = this.dbService.getDb();
+    if (requesterRole === 'superadmin' || requesterRole === 'elevated_admin') {
+      return db.select({
+        id: schema.communities.id,
+        name: schema.communities.name,
+        slug: schema.communities.slug,
+      }).from(schema.communities).where(eq(schema.communities.status, 'active')).orderBy(asc(schema.communities.name));
+    }
+
+    const managedCommunities = await db.select({
+      id: schema.communities.id,
+      name: schema.communities.name,
+      slug: schema.communities.slug,
+    }).from(schema.communityMembers)
+      .innerJoin(schema.communities, eq(schema.communityMembers.communityId, schema.communities.id))
+      .where(and(
+        eq(schema.communityMembers.userId, userId),
+        eq(schema.communityMembers.status, 'active'),
+        inArray(schema.communityMembers.role, ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN']),
+        eq(schema.communities.status, 'active'),
+      ));
+
+    if (requesterRole !== 'admin') return managedCommunities;
+
+    const platformCommunity = await db.query.communities.findFirst({
+      where: and(
+        eq(schema.communities.slug, 'daily-love-for-jesus-platform'),
+        eq(schema.communities.status, 'active'),
+      ),
+    });
+    const byId = new Map(managedCommunities.map((community) => [community.id, community]));
+    if (platformCommunity) {
+      byId.set(platformCommunity.id, {
+        id: platformCommunity.id,
+        name: platformCommunity.name,
+        slug: platformCommunity.slug,
+      });
+    }
+    return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name));
+  }
+
+  /**
+   * Create a code-joinable group. Platform admins can choose any active
+   * community; Community Owners/Admins are limited to communities they manage.
+   */
+  async createGroup(
+    userId: string,
+    input: {
+      name: string;
+      communityId?: string;
+      category?: string;
+      description?: string;
+      privacySetting?: 'public' | 'private';
+    },
+  ) {
+    const name = typeof input?.name === 'string' ? input.name.trim() : '';
+    if (name.length < 3 || name.length > 80) {
+      throw new BadRequestException('Group name must be between 3 and 80 characters.');
+    }
+    if (input.description !== undefined && (typeof input.description !== 'string' || input.description.length > 1500)) {
+      throw new BadRequestException('Group description cannot exceed 1,500 characters.');
+    }
+    if (input.category !== undefined && (typeof input.category !== 'string' || input.category.trim().length > 100)) {
+      throw new BadRequestException('Group category cannot exceed 100 characters.');
+    }
+    const privacySetting = input.privacySetting ?? 'private';
+    if (!['public', 'private'].includes(privacySetting)) {
+      throw new BadRequestException('Choose public or private group visibility.');
+    }
+    if (input.communityId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.communityId)) {
+      throw new BadRequestException('Community ID must be a valid UUID.');
+    }
+
+    await this.ensureAdminRingMembership(userId);
+    const db = this.dbService.getDb();
+    const requesterRole = await this.getUserRole(userId);
+    const isElevatedPlatformAdmin = ['superadmin', 'elevated_admin'].includes(requesterRole);
+    const isPlatformAdmin = isElevatedPlatformAdmin || requesterRole === 'admin';
+    const managedRows = isElevatedPlatformAdmin ? [] : await db.select({
+      communityId: schema.communityMembers.communityId,
+    }).from(schema.communityMembers).where(and(
+      eq(schema.communityMembers.userId, userId),
+      eq(schema.communityMembers.status, 'active'),
+      inArray(schema.communityMembers.role, ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN']),
+    ));
+
+    const platformCommunity = isPlatformAdmin
+      ? await db.query.communities.findFirst({
+          where: and(
+            eq(schema.communities.slug, 'daily-love-for-jesus-platform'),
+            eq(schema.communities.status, 'active'),
+          ),
+        })
+      : undefined;
+
+    let communityId = input.communityId;
+    if (!communityId) {
+      if (isPlatformAdmin) {
+        communityId = platformCommunity?.id;
+      } else if (managedRows.length === 1) {
+        communityId = managedRows[0].communityId;
+      } else if (managedRows.length > 1) {
+        throw new BadRequestException('Choose which community should own this group.');
+      }
+    }
+    if (!communityId) throw new BadRequestException('Choose an active community for this group.');
+
+    const community = await db.query.communities.findFirst({
+      where: and(eq(schema.communities.id, communityId), eq(schema.communities.status, 'active')),
+    });
+    if (!community) throw new NotFoundException('The selected community is not active.');
+    const isDefaultPlatformCommunityForAdmin =
+      requesterRole === 'admin' && platformCommunity?.id === communityId;
+    if (!isElevatedPlatformAdmin && !isDefaultPlatformCommunityForAdmin &&
+        !managedRows.some((row) => row.communityId === communityId)) {
+      throw new ForbiddenException('Admins can create groups only in the platform community or communities they manage.');
+    }
+
+    let inviteCode = this.generateInviteCode();
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const collision = await db.query.groups.findFirst({ where: eq(schema.groups.inviteCode, inviteCode) });
+      if (!collision) break;
+      inviteCode = this.generateInviteCode();
+    }
+    if (await db.query.groups.findFirst({ where: eq(schema.groups.inviteCode, inviteCode) })) {
+      throw new ServiceUnavailableException('A unique group invite code could not be generated. Try again.');
+    }
+
+    const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'group';
+    const slug = slugBase + '-' + crypto.randomBytes(3).toString('hex');
+    const [group] = await db.transaction(async (tx) => {
+      const created = await tx.insert(schema.groups).values({
+        communityId,
+        name,
+        slug,
+        description: input.description?.trim() || null,
+        category: input.category?.trim() || 'General',
+        joinMethod: 'code',
+        inviteCode,
+        privacySetting,
+        status: 'active',
+        createdBy: userId,
+      }).returning();
+
+      await tx.insert(schema.groupMembers).values({
+        groupId: created[0].id,
+        userId,
+        role: 'teacher',
+        status: 'active',
+      }).onConflictDoUpdate({
+        target: [schema.groupMembers.groupId, schema.groupMembers.userId],
+        set: { role: 'teacher', status: 'active' },
+      });
+
+      await tx.insert(schema.auditLogs).values({
+        actorId: userId,
+        communityId,
+        groupId: created[0].id,
+        action: 'create_group',
+        resourceType: 'group',
+        resourceId: String(created[0].id),
+        metadata: { name, category: input.category?.trim() || 'General', privacySetting },
+        occurredAt: new Date(),
+      });
+      return created;
+    });
+
+    return {
+      success: true,
+      group,
+      inviteCode,
+      joinUrl: '/community?group=' + group.id,
+    };
   }
 
   async getGroupDetails(userId: string, groupId: number) {
@@ -1370,16 +1681,16 @@ export class CommunityService {
   async getUserRole(userId: string): Promise<string> {
     let user: { role?: string | null; email?: string | null } | undefined;
     try {
-      const db = this.dbService.getAccountDb();
-      const rows = await db
-        .select({ role: schema.users.role, email: schema.users.email })
+      const accountDb = this.dbService.getAccountDb();
+      const rows = await accountDb.select({ role: schema.users.role, email: schema.users.email })
         .from(schema.users)
         .where(eq(schema.users.id, userId))
         .limit(1);
       user = rows[0];
     } catch (databaseError) {
       this.logger.warn(
-        `Direct Supabase account lookup failed; retrying role read through Supabase REST: ${databaseError instanceof Error ? databaseError.message : 'unknown database error'}`,
+        'Direct Supabase account lookup failed; retrying role read through Supabase REST: ' +
+          (databaseError instanceof Error ? databaseError.message : 'unknown database error'),
       );
       const { data, error } = await this.dbService.getAccountRestClient()
         .from('users')
@@ -1387,23 +1698,30 @@ export class CommunityService {
         .eq('id', userId)
         .maybeSingle();
       if (error) {
-        this.logger.error(`Supabase REST role lookup failed: ${error.message}`);
+        this.logger.error('Supabase REST role lookup failed: ' + error.message);
         throw new ServiceUnavailableException('The account role could not be verified.');
       }
       user = data ?? undefined;
     }
 
-    const configuredSuperAdmin = isConfiguredSuperAdmin(
-      { id: userId, email: user?.email },
-      {
-        userId: this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
-        email: this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL,
-      },
-    );
-    if (configuredSuperAdmin) return 'superadmin';
+    if (!user) return 'user';
 
-    const storedRole = user?.role || 'user';
-    return storedRole === 'admin' || storedRole === 'superadmin' ? 'user' : storedRole;
+    const storedRole = user.role || 'user';
+    // Only a profile marked superadmin needs the authority-pointer lookup.
+    // Other roles remain usable for scoped operations if the settings read is
+    // temporarily unavailable. A stale superadmin profile always fails closed.
+    if (storedRole !== 'superadmin') return storedRole;
+
+    const { data: settings, error: settingsError } = await this.dbService.getAccountRestClient()
+      .from('platform_admin_settings')
+      .select('super_admin_user_id')
+      .eq('id', 'primary')
+      .maybeSingle();
+    if (settingsError || !settings?.super_admin_user_id) {
+      this.logger.error('Platform administrator settings could not be verified: ' + (settingsError?.message ?? 'missing primary settings row'));
+      return 'user';
+    }
+    return settings.super_admin_user_id === userId ? 'superadmin' : 'user';
   }
 
   async assertPlatformRole(userId: string, allowedRoles: string[] = ['admin', 'superadmin']) {
@@ -1417,78 +1735,175 @@ export class CommunityService {
   async elevateUser(
     requesterId: string,
     targetUserId: string,
-    targetRole: 'elevated_admin' | 'user',
+    targetRole: 'admin' | 'elevated_admin' | 'user',
   ) {
-    if (!['user', 'elevated_admin'].includes(targetRole)) {
-      throw new BadRequestException('Only user and elevated_admin are assignable platform profile roles.');
+    if (!['user', 'admin', 'elevated_admin'].includes(targetRole)) {
+      throw new BadRequestException('Choose user, admin, or elevated_admin as the platform role.');
     }
-    const requesterRole = await this.getUserRole(requesterId);
-    if (requesterRole !== 'superadmin') {
-      throw new ForbiddenException('Only the configured Super Admin can appoint or remove Elevated Admins.');
-    }
-    if (requesterId === targetUserId || (process.env.ADMIN_USER_ID && targetUserId === process.env.ADMIN_USER_ID)) {
-      throw new ForbiddenException('The Super Admin account cannot be changed through this operation.');
-    }
-
-    const db = this.dbService.getAccountDb();
-    const targetRows = await db
-      .select({ role: schema.users.role })
-      .from(schema.users)
-      .where(eq(schema.users.id, targetUserId))
-      .limit(1);
-    if (!targetRows.length) {
-      throw new NotFoundException('Target user not found.');
-    }
-    if (targetUserId === requesterId) {
+    if (requesterId === targetUserId) {
       throw new ForbiddenException('You cannot change your own platform role.');
     }
-    if (targetRows[0].role === 'superadmin' ||
-        (process.env.ADMIN_USER_ID && targetUserId === process.env.ADMIN_USER_ID)) {
-      throw new ForbiddenException('The configured Super Admin account cannot be modified through this operation.');
+    if (await this.getUserRole(requesterId) !== 'superadmin') {
+      throw new ForbiddenException('Only the current Super Admin can appoint or remove Elevated Admins.');
     }
-    const updated = await db.transaction(async (tx) => {
-      const rows = await tx
-        .update(schema.users)
-        .set({ role: targetRole, updatedAt: new Date() })
-        .where(eq(schema.users.id, targetUserId))
-        .returning();
 
-      if (!rows.length) {
-        throw new NotFoundException('Target user not found.');
-      }
+    // The security-definer RPC locks platform_admin_settings, verifies the
+    // current Super Admin UUID, changes only the requested role and writes
+    // the audit event in the same Supabase transaction.
+    const { data: result, error } = await this.dbService.getAccountRestClient().rpc(
+      'set_platform_user_role',
+      {
+        p_requester_id: requesterId,
+        p_target_user_id: targetUserId,
+        p_target_role: targetRole,
+      },
+    );
+    if (error) {
+      if (error.code === '42501') throw new ForbiddenException(error.message);
+      if (error.code === 'P0002') throw new NotFoundException(error.message);
+      throw new BadRequestException(error.message || 'Platform role change failed.');
+    }
 
-      await tx.insert(schema.auditLogs).values({
-        actorId: requesterId,
-        action: 'elevate_user_role',
-        resourceType: 'user',
-        resourceId: targetUserId,
-        metadata: { targetRole, requesterRole },
-        occurredAt: new Date(),
-      });
-      return rows;
-    });
+    const accountDb = this.dbService.getAccountDb();
+    const refreshed = await accountDb.select({
+      id: schema.users.id,
+      email: schema.users.email,
+      name: schema.users.name,
+      avatar: schema.users.avatar,
+      phone: schema.users.phone,
+      whatsappNumber: schema.users.whatsappNumber,
+      role: schema.users.role,
+      createdAt: schema.users.createdAt,
+      updatedAt: schema.users.updatedAt,
+      lastSignInAt: schema.users.lastSignInAt,
+    }).from(schema.users).where(eq(schema.users.id, targetUserId)).limit(1);
+    if (!refreshed.length) throw new ServiceUnavailableException('The role change succeeded but the updated profile could not be reloaded.');
 
     const neonDb = this.dbService.getNeonDb();
-    const supabaseDb = this.dbService.getSupabaseDb();
-    const secondaryDb = db === neonDb ? supabaseDb : neonDb;
-    if (secondaryDb && secondaryDb !== db) {
+    if (neonDb) {
       try {
-        await secondaryDb
-          .update(schema.users)
-          .set({ role: targetRole, updatedAt: new Date() })
-          .where(eq(schema.users.id, targetUserId));
-      } catch (error) {
-        this.logger.error(
-          `Role mirror failed for user ${targetUserId}; primary role change is audited but Realtime authorization may lag.`,
-          error instanceof Error ? error.stack : String(error),
-        );
+        const profile = refreshed[0];
+        await neonDb.insert(schema.users).values(profile).onConflictDoUpdate({
+          target: schema.users.id,
+          set: {
+            email: profile.email,
+            name: profile.name,
+            avatar: profile.avatar,
+            phone: profile.phone,
+            whatsappNumber: profile.whatsappNumber,
+            role: profile.role,
+            updatedAt: profile.updatedAt,
+            lastSignInAt: profile.lastSignInAt,
+          },
+        });
+      } catch (mirrorError) {
+        this.logger.error('Role mirror update failed; Supabase remains authoritative.', mirrorError instanceof Error ? mirrorError.stack : String(mirrorError));
       }
     }
 
+    await this.ensureAdminRingMembership(targetUserId);
     return {
       success: true,
-      message: `User ${targetUserId} has been updated to role ${targetRole}.`,
-      user: updated[0],
+      message: targetRole === 'elevated_admin' ? 'Elevated Admin appointed.' : 'Elevated Admin access revoked.',
+      user: refreshed[0],
+      audit: result,
+    };
+  }
+
+  async transferSuperAdmin(requesterId: string, targetUserId: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId)) {
+      throw new BadRequestException('Target user ID must be a valid UUID.');
+    }
+    if (requesterId === targetUserId) {
+      throw new BadRequestException('The current Super Admin is already the selected account.');
+    }
+    if (await this.getUserRole(requesterId) !== 'superadmin') {
+      throw new ForbiddenException('Only the current Super Admin can transfer platform authority.');
+    }
+
+    // This existing Supabase RPC atomically updates both profile roles and the
+    // primary platform_admin_settings pointer under a row lock.
+    const { data: transfer, error } = await this.dbService.getAccountRestClient().rpc(
+      'transfer_platform_super_admin',
+      {
+        p_requester_id: requesterId,
+        p_target_user_id: targetUserId,
+      },
+    );
+    if (error) {
+      if (error.code === '42501') throw new ForbiddenException(error.message);
+      if (error.code === 'P0002') throw new NotFoundException(error.message);
+      throw new BadRequestException(error.message || 'Super Admin transfer failed.');
+    }
+
+    const accountDb = this.dbService.getAccountDb();
+    const profiles = await accountDb.select({
+      id: schema.users.id,
+      email: schema.users.email,
+      name: schema.users.name,
+      avatar: schema.users.avatar,
+      phone: schema.users.phone,
+      whatsappNumber: schema.users.whatsappNumber,
+      role: schema.users.role,
+      createdAt: schema.users.createdAt,
+      updatedAt: schema.users.updatedAt,
+      lastSignInAt: schema.users.lastSignInAt,
+    }).from(schema.users).where(inArray(schema.users.id, [requesterId, targetUserId]));
+    if (profiles.length !== 2) {
+      throw new ServiceUnavailableException('The authority transfer succeeded, but one or both updated profiles could not be reloaded.');
+    }
+
+    const neonDb = this.dbService.getNeonDb();
+    if (neonDb) {
+      for (const profile of profiles) {
+        try {
+          await neonDb.insert(schema.users).values(profile).onConflictDoUpdate({
+            target: schema.users.id,
+            set: {
+              email: profile.email,
+              name: profile.name,
+              avatar: profile.avatar,
+              phone: profile.phone,
+              whatsappNumber: profile.whatsappNumber,
+              role: profile.role,
+              updatedAt: profile.updatedAt,
+              lastSignInAt: profile.lastSignInAt,
+            },
+          });
+        } catch (mirrorError) {
+          this.logger.error('Super Admin profile mirror update failed; Supabase remains authoritative.', mirrorError instanceof Error ? mirrorError.stack : String(mirrorError));
+        }
+      }
+    }
+
+    try {
+      await this.dbService.getDb().insert(schema.auditLogs).values({
+        actorId: requesterId,
+        action: 'transfer_super_admin',
+        resourceType: 'user',
+        resourceId: targetUserId,
+        metadata: { previousSuperAdminId: requesterId, newSuperAdminId: targetUserId },
+        occurredAt: new Date(),
+      });
+    } catch (auditError) {
+      this.logger.error('Neon Super Admin transfer audit mirror could not be recorded.', auditError instanceof Error ? auditError.stack : String(auditError));
+    }
+
+    await Promise.all([
+      this.ensureAdminRingMembership(requesterId),
+      this.ensureAdminRingMembership(targetUserId),
+    ]);
+    await this.ensureAllAdminRingMemberships();
+    return {
+      success: true,
+      previousSuperAdmin: { id: requesterId, role: 'elevated_admin' },
+      newSuperAdmin: {
+        id: targetUserId,
+        name: profiles.find((profile) => profile.id === targetUserId)?.name ?? null,
+        email: profiles.find((profile) => profile.id === targetUserId)?.email ?? null,
+        role: 'superadmin',
+      },
+      message: transfer?.message ?? 'Super Admin authority transferred. The previous holder remains an Elevated Admin.',
     };
   }
 
@@ -1498,43 +1913,102 @@ export class CommunityService {
       throw new ForbiddenException('Only superadmin and elevated_admin can view the full directory.');
     }
 
-    // The account directory and platform roles are authoritative in Supabase.
     try {
-      const db = this.dbService.getAccountDb();
-      return await db
-        .select({
-          id: schema.users.id,
-          name: schema.users.name,
-          email: schema.users.email,
-          avatar: schema.users.avatar,
-          role: schema.users.role,
-          createdAt: schema.users.createdAt,
-          lastSignInAt: schema.users.lastSignInAt,
-        })
-        .from(schema.users)
-        .orderBy(asc(schema.users.name));
+      await this.ensureAllAdminRingMemberships();
+    } catch (error) {
+      this.logger.warn(
+        `THE RING administrator reconciliation incomplete: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+    }
+
+    let directoryUsers: Array<{
+      id: string;
+      name: string | null;
+      email: string | null;
+      avatar: string | null;
+      phone: string | null;
+      whatsappNumber: string | null;
+      role: string;
+      createdAt: Date | string | null;
+      lastSignInAt: Date | string | null;
+    }>;
+
+    try {
+      const accountDb = this.dbService.getAccountDb();
+      directoryUsers = await accountDb.select({
+        id: schema.users.id,
+        name: schema.users.name,
+        email: schema.users.email,
+        avatar: schema.users.avatar,
+        phone: schema.users.phone,
+        whatsappNumber: schema.users.whatsappNumber,
+        role: schema.users.role,
+        createdAt: schema.users.createdAt,
+        lastSignInAt: schema.users.lastSignInAt,
+      }).from(schema.users).orderBy(asc(schema.users.name));
     } catch (databaseError) {
       this.logger.warn(
-        `Direct Supabase directory query failed; retrying through Supabase REST: ${databaseError instanceof Error ? databaseError.message : 'unknown database error'}`,
+        'Direct Supabase directory query failed; retrying through Supabase REST: ' +
+          (databaseError instanceof Error ? databaseError.message : 'unknown database error'),
       );
       const { data, error } = await this.dbService.getAccountRestClient()
         .from('users')
-        .select('id,name,email,avatar,role,created_at,last_sign_in_at')
+        .select('id,name,email,avatar,phone,whatsapp_number,role,created_at,last_sign_in_at')
         .order('name', { ascending: true });
       if (error) {
-        this.logger.error(`Supabase REST directory query failed: ${error.message}`);
+        this.logger.error('Supabase REST directory query failed: ' + error.message);
         throw new ServiceUnavailableException('The account directory is temporarily unavailable.');
       }
-      return (data ?? []).map((user: any) => ({
+      directoryUsers = (data ?? []).map((user: any) => ({
         id: user.id,
         name: user.name ?? null,
         email: user.email ?? null,
         avatar: user.avatar ?? null,
+        phone: user.phone ?? null,
+        whatsappNumber: user.whatsapp_number ?? null,
         role: user.role ?? 'user',
-        createdAt: user.created_at,
-        lastSignInAt: user.last_sign_in_at,
+        createdAt: user.created_at ?? null,
+        lastSignInAt: user.last_sign_in_at ?? null,
       }));
     }
+
+    if (directoryUsers.length === 0) return [];
+    const contentDb = this.dbService.getDb();
+    const userIds = directoryUsers.map((person) => person.id);
+    const [communityMemberships, groupMemberships] = await Promise.all([
+      contentDb.select({
+        userId: schema.communityMembers.userId,
+        communityId: schema.communities.id,
+        communityName: schema.communities.name,
+        role: schema.communityMembers.role,
+        status: schema.communityMembers.status,
+        joinedAt: schema.communityMembers.joinedAt,
+      }).from(schema.communityMembers)
+        .innerJoin(schema.communities, eq(schema.communityMembers.communityId, schema.communities.id))
+        .where(and(inArray(schema.communityMembers.userId, userIds), eq(schema.communityMembers.status, 'active'))),
+      contentDb.select({
+        userId: schema.groupMembers.userId,
+        groupId: schema.groups.id,
+        groupName: schema.groups.name,
+        communityName: schema.communities.name,
+        role: schema.groupMembers.role,
+        status: schema.groupMembers.status,
+        joinedAt: schema.groupMembers.joinedAt,
+      }).from(schema.groupMembers)
+        .innerJoin(schema.groups, eq(schema.groupMembers.groupId, schema.groups.id))
+        .innerJoin(schema.communities, eq(schema.groups.communityId, schema.communities.id))
+        .where(and(inArray(schema.groupMembers.userId, userIds), eq(schema.groupMembers.status, 'active'))),
+    ]);
+
+    return directoryUsers.map((person) => ({
+      ...person,
+      communityMemberships: communityMemberships
+        .filter((membership) => membership.userId === person.id)
+        .map(({ userId: _userId, ...membership }) => membership),
+      groupMemberships: groupMemberships
+        .filter((membership) => membership.userId === person.id)
+        .map(({ userId: _userId, ...membership }) => membership),
+    }));
   }
 
   // ─── Custom Fellowships / Communities ──────────────────────────────────────
@@ -1762,6 +2236,7 @@ export class CommunityService {
       return rows[0];
     });
 
+    await this.ensureAdminRingMembership(selectedOwnerId);
     return {
       success: true,
       message: 'Community approved and owner assigned.',

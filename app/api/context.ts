@@ -1,9 +1,33 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
 import type { User } from "@db/schema";
 import { supabaseAdmin, type SupabaseAuthUser } from "./lib/supabase";
-import { isConfiguredSuperAdmin } from "./lib/super-admin-identity";
+import { env } from "./lib/env";
 import { findUserById, upsertUser } from "./queries/users";
 import * as cookie from "cookie";
+
+async function isCurrentSuperAdmin(userId: string): Promise<boolean> {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || env.supabaseUrl;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || env.supabaseServiceRoleKey;
+  if (!supabaseUrl || !serviceRoleKey) return false;
+
+  try {
+    const response = await fetch(
+      `${supabaseUrl.replace(/\/+$/, "")}/rest/v1/platform_admin_settings?id=eq.primary&select=super_admin_user_id`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      },
+    );
+    if (!response.ok) return false;
+    const rows = await response.json() as Array<{ super_admin_user_id?: string }>;
+    return rows[0]?.super_admin_user_id === userId;
+  } catch (error) {
+    console.warn("[auth] Could not verify the platform Super Admin pointer:", error);
+    return false;
+  }
+}
 
 export type TrpcContext = {
   req: Request;
@@ -97,10 +121,7 @@ export async function createContext(
     const identity = await authenticateSupabaseIdentity(opts.req.headers);
     ctx.user = identity?.user;
     ctx.isSuperAdmin = Boolean(
-      suppliedCredential && identity && isConfiguredSuperAdmin({
-        id: identity.authUser.id,
-        email: identity.authUser.email,
-      }),
+      suppliedCredential && identity && await isCurrentSuperAdmin(identity.authUser.id),
     );
     ctx.authError = suppliedCredential && !ctx.user;
     if (ctx.authError) ctx.isSuperAdmin = false;

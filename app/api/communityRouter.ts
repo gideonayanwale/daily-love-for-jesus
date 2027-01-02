@@ -15,7 +15,7 @@ import {
   users,
   auditLogs,
 } from "@db/schema";
-import { eq, and, sql, desc, notInArray } from "drizzle-orm";
+import { eq, and, sql, desc, notInArray, inArray, asc } from "drizzle-orm";
 import { assertGroupRole } from "./lib/rbac";
 import { TRPCError } from "@trpc/server";
 
@@ -41,6 +41,46 @@ export const communityRouter = createRouter({
       .where(and(eq(communityMembers.userId, ctx.user.id), eq(communityMembers.status, "active"), eq(communities.status, "active")));
 
     return rows;
+  }),
+
+  // ─── Communities this user may create groups inside ───────────────────────
+  listForGroupCreation: authedQuery.query(async ({ ctx }) => {
+    const db = await getDb();
+    const platformRole = ctx.isSuperAdmin === true ? "superadmin" : (ctx.user.role || "user");
+    if (platformRole === "superadmin" || platformRole === "elevated_admin") {
+      return db.select({
+        id: communities.id,
+        name: communities.name,
+        slug: communities.slug,
+      }).from(communities)
+        .where(eq(communities.status, "active"))
+        .orderBy(asc(communities.name));
+    }
+
+    const managed = await db.select({
+      id: communities.id,
+      name: communities.name,
+      slug: communities.slug,
+    }).from(communityMembers)
+      .innerJoin(communities, eq(communityMembers.communityId, communities.id))
+      .where(and(
+        eq(communityMembers.userId, ctx.user.id),
+        eq(communityMembers.status, "active"),
+        inArray(communityMembers.role, ["COMMUNITY_OWNER", "COMMUNITY_ADMIN"]),
+        eq(communities.status, "active"),
+      ));
+
+    if (platformRole !== "admin") return managed;
+
+    const platform = await db.query.communities.findFirst({
+      where: and(
+        eq(communities.slug, "daily-love-for-jesus-platform"),
+        eq(communities.status, "active"),
+      ),
+    });
+    const byId = new Map(managed.map((item) => [item.id, item]));
+    if (platform) byId.set(platform.id, { id: platform.id, name: platform.name, slug: platform.slug });
+    return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name));
   }),
 
   // ─── List Groups current user belongs to (Sunday School classes, etc.) ──────

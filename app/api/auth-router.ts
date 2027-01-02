@@ -5,6 +5,7 @@ import { createRouter, authedQuery, superAdminQuery } from "./middleware";
 import { getNeonDb, getSupabaseDb } from "./queries/connection";
 import * as schema from "@db/schema";
 import { TRPCError } from "@trpc/server";
+import { env } from "./lib/env";
 
 export const authRouter = createRouter({
   me: authedQuery.query((opts) => ({ ...opts.ctx.user, isSuperAdmin: opts.ctx.isSuperAdmin === true })),
@@ -49,46 +50,64 @@ export const authRouter = createRouter({
   }),
 
   promoteToElevatedAdmin: superAdminQuery
-    .input(z.object({ userId: z.string().uuid() }))
+    .input(z.object({
+      userId: z.string().uuid(),
+      targetRole: z.enum(["admin", "elevated_admin", "user"]).optional().default("elevated_admin"),
+    }))
     .mutation(async ({ ctx, input }) => {
-      if (input.userId === ctx.user.id || input.userId === process.env.ADMIN_USER_ID) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "The Super Admin account cannot be changed through this operation." });
+      if (input.userId === ctx.user.id) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "You cannot change your own platform role." });
       }
-      const db = await getSupabaseDb();
-      if (!db) {
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account database is unavailable." });
+      const baseUrl = env.supabaseUrl.replace(/\/+$/, "");
+      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || env.supabaseServiceRoleKey;
+      if (!baseUrl || !serviceKey) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase role-management RPC is unavailable." });
       }
-      const secondaryDb = await getNeonDb();
-      const existing = await db
-        .select({ role: schema.users.role })
-        .from(schema.users)
-        .where(eq(schema.users.id, input.userId))
-        .limit(1);
-      if (!existing.length) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Target user not found." });
-      }
-      if (!["user", "elevated_admin"].includes(existing[0].role)) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "This account's platform role cannot be changed through this operation." });
-      }
-      const updated = await db
-        .update(schema.users)
-        .set({ role: "elevated_admin", updatedAt: new Date() })
-        .where(eq(schema.users.id, input.userId))
-        .returning({ id: schema.users.id, role: schema.users.role });
-      await db.insert(schema.auditLogs).values({
-        actorId: ctx.user.id,
-        action: "promote_elevated_admin",
-        resourceType: "user",
-        resourceId: input.userId,
-        metadata: { previousRole: existing[0].role, targetRole: "elevated_admin" },
-        occurredAt: new Date(),
+      const response = await fetch(`${baseUrl}/rest/v1/rpc/set_platform_user_role`, {
+        method: "POST",
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          p_requester_id: ctx.user.id,
+          p_target_user_id: input.userId,
+          p_target_role: input.targetRole,
+        }),
       });
-      if (secondaryDb && secondaryDb !== db) {
-        await secondaryDb
-          .update(schema.users)
-          .set({ role: "elevated_admin", updatedAt: new Date() })
-          .where(eq(schema.users.id, input.userId));
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new TRPCError({
+          code: response.status === 403 ? "FORBIDDEN" : response.status === 404 ? "NOT_FOUND" : "BAD_REQUEST",
+          message: payload?.message || "Platform role change failed.",
+        });
       }
-      return { success: true, user: updated[0] };
+
+      const accountDb = await getSupabaseDb();
+      if (!accountDb) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Supabase account profile is unavailable." });
+      }
+      const profile = await accountDb.query.users.findFirst({ where: eq(schema.users.id, input.userId) });
+      if (!profile) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Updated account profile could not be loaded." });
+      }
+      const mirrorDb = await getNeonDb();
+      if (mirrorDb) {
+        await mirrorDb.insert(schema.users).values(profile).onConflictDoUpdate({
+          target: schema.users.id,
+          set: {
+            email: profile.email,
+            name: profile.name,
+            avatar: profile.avatar,
+            phone: profile.phone,
+            whatsappNumber: profile.whatsappNumber,
+            role: profile.role,
+            updatedAt: profile.updatedAt,
+            lastSignInAt: profile.lastSignInAt,
+          },
+        });
+      }
+      return { success: true, user: { id: profile.id, role: profile.role }, audit: payload };
     }),
 });

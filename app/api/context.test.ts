@@ -43,6 +43,7 @@ describe("authenticated profile provisioning", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it("creates a least-privileged profile for a valid first-time signup", async () => {
@@ -187,14 +188,18 @@ describe("authenticated profile provisioning", () => {
     );
   });
 
-  it("derives Super Admin status only from the verified Supabase UUID and email pair", async () => {
-    const profile = makeProfile("user");
-    vi.stubEnv("ADMIN_USER_ID", profile.id);
-    vi.stubEnv("ADMIN_EMAIL", profile.email);
+  it("derives Super Admin status from the verified Supabase ID and primary authority pointer", async () => {
+    const profile = makeProfile("superadmin");
+    vi.stubEnv("SUPABASE_URL", "https://supabase.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+      JSON.stringify([{ super_admin_user_id: profile.id }]),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    )));
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,
-      user_metadata: { full_name: profile.name, role: "superadmin", isSuperAdmin: true },
+      user_metadata: { role: "user", isSuperAdmin: false },
     });
     findUserByIdMock.mockResolvedValue(profile);
     upsertUserMock.mockResolvedValue(profile);
@@ -202,13 +207,17 @@ describe("authenticated profile provisioning", () => {
     const context = await makeContext("Bearer valid-access-token");
 
     expect(context.isSuperAdmin).toBe(true);
-    expect(context.user?.role).toBe("user");
+    expect(context.user?.role).toBe("superadmin");
   });
 
-  it("rejects Super Admin when the verified email does not match the configured account", async () => {
-    const profile = makeProfile("user");
-    vi.stubEnv("ADMIN_USER_ID", profile.id);
-    vi.stubEnv("ADMIN_EMAIL", "different@example.test");
+  it("revokes Super Admin status immediately when the primary authority pointer is transferred", async () => {
+    const profile = makeProfile("superadmin");
+    vi.stubEnv("SUPABASE_URL", "https://supabase.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+      JSON.stringify([{ super_admin_user_id: "22222222-2222-4222-8222-222222222222" }]),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    )));
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,
@@ -220,10 +229,17 @@ describe("authenticated profile provisioning", () => {
     const context = await makeContext("Bearer valid-access-token");
 
     expect(context.isSuperAdmin).toBe(false);
+    expect(context.authError).toBe(false);
   });
 
-  it("does not grant Super Admin from profile or user metadata without ADMIN_USER_ID", async () => {
+  it("fails closed when the primary authority pointer cannot be read", async () => {
     const profile = makeProfile("superadmin");
+    vi.stubEnv("SUPABASE_URL", "https://supabase.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ message: "database unavailable" }),
+      { status: 503, headers: { "Content-Type": "application/json" } },
+    )));
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,

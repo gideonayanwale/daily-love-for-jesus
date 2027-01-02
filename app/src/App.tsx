@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router'
 import { lazy, Suspense } from 'react'
 import AppLayout from './components/AppLayout'
 import AdminRoute from './components/AdminRoute'
+import AdminGroupRoute from './components/AdminGroupRoute'
 import PrivateRoute from './components/PrivateRoute'
 import AppErrorBoundary from './components/AppErrorBoundary'
 
@@ -25,6 +26,7 @@ const DevotionalAdmin = lazy(() => import('./pages/admin/DevotionalAdmin'))
 const CommunityOwnerAdmin = lazy(() => import('./pages/admin/CommunityOwnerAdmin'))
 const SuperAdminDashboard = lazy(() => import('./pages/admin/SuperAdminDashboard'))
 const TeacherAssignmentAdmin = lazy(() => import('./pages/admin/TeacherAssignmentAdmin'))
+const AdminGroupManagement = lazy(() => import('./pages/admin/AdminGroupManagement'))
 
 function App() {
   return (
@@ -91,6 +93,16 @@ function App() {
                   <CommunityOwnerAdmin />
                 </Suspense>
               </AdminRoute>
+            }
+          />
+          <Route
+            path="admin/groups"
+            element={
+              <AdminGroupRoute>
+                <Suspense fallback={<Loading />}>
+                  <AdminGroupManagement />
+                </Suspense>
+              </AdminGroupRoute>
             }
           />
           <Route

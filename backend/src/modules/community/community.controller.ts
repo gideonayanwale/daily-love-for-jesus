@@ -194,11 +194,35 @@ export class CommunityController {
     return this.communityService.getAllUsersAndAdmins(userId);
   }
 
+  @Post('admin/super-admin/transfer')
+  @ApiOperation({ summary: 'Transfer the single Super Admin authority to an existing Elevated Admin' })
+  async transferSuperAdmin(
+    @CurrentUser('id') userId: string,
+    @Body() body: { targetUserId: string },
+  ) {
+    return this.communityService.transferSuperAdmin(userId, body.targetUserId);
+  }
+
+  @Post('groups/create')
+  @ApiOperation({ summary: 'Create a code-joinable group within an authorized community' })
+  async createGroup(
+    @CurrentUser('id') userId: string,
+    @Body() body: {
+      name: string;
+      communityId?: string;
+      category?: string;
+      description?: string;
+      privacySetting?: 'public' | 'private';
+    },
+  ) {
+    return this.communityService.createGroup(userId, body);
+  }
+
   @Post('admin/elevate')
   @ApiOperation({ summary: 'Elevate or modify user admin status' })
   async elevateUser(
     @CurrentUser('id') userId: string,
-    @Body() body: { targetUserId: string; targetRole: 'elevated_admin' | 'user' },
+    @Body() body: { targetUserId: string; targetRole: 'admin' | 'elevated_admin' | 'user' },
   ) {
     return this.communityService.elevateUser(userId, body.targetUserId, body.targetRole);
   }

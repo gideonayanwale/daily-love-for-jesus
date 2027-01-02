@@ -103,6 +103,8 @@ export class TrpcService {
     }
 
     let user: any = undefined;
+    let userLoadedFromSupabase = false;
+    let verifiedAuthUser: any = undefined;
     let authError = false;
     const credentialSupplied = Boolean(token);
 
@@ -117,6 +119,7 @@ export class TrpcService {
           authError = true;
         }
         if (authUser?.id && !error) {
+          verifiedAuthUser = authUser;
           const profileData = {
             id: authUser.id,
             email: authUser.email ?? null,
@@ -139,6 +142,7 @@ export class TrpcService {
               .where(eq(schema.users.id, authUser.id))
               .limit(1);
             user = rows[0];
+            userLoadedFromSupabase = Boolean(user);
 
             if (!user) {
               const inserted = await accountDb
@@ -153,6 +157,7 @@ export class TrpcService {
                   .where(eq(schema.users.id, authUser.id))
                   .limit(1)
               )[0];
+              userLoadedFromSupabase = Boolean(user);
             }
           } catch (accountDbError) {
             this.logger.warn(
@@ -179,6 +184,7 @@ export class TrpcService {
               this.logger.warn(`Supabase profile REST lookup failed: ${profileError.message}`);
             } else {
               user = profile ?? undefined;
+              userLoadedFromSupabase = Boolean(user);
             }
           }
 
@@ -213,8 +219,19 @@ export class TrpcService {
       this.trackAnonymousVisit(req);
     }
 
-    const configuredSuperAdminId = this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
-    const isSuperAdmin = Boolean(configuredSuperAdminId && user?.id === configuredSuperAdminId && !authError);
+    let isSuperAdmin = false;
+    if (user && userLoadedFromSupabase && verifiedAuthUser?.id && !authError && this.supabaseAdmin) {
+      const { data: settings, error: settingsError } = await this.supabaseAdmin
+        .from('platform_admin_settings')
+        .select('super_admin_user_id')
+        .eq('id', 'primary')
+        .maybeSingle();
+      if (settingsError) {
+        this.logger.warn(`Platform admin settings lookup failed: ${settingsError.message}`);
+      } else {
+        isSuperAdmin = settings?.super_admin_user_id === verifiedAuthUser.id;
+      }
+    }
     return { req, res, user, isSuperAdmin, authError };
   }
 
