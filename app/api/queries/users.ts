@@ -42,8 +42,8 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
   const updateSet: Partial<InsertUser> = {
     updatedAt: new Date(),
     email: data.email,
-    name: data.name,
-    avatar: data.avatar,
+    // Profile fields are deliberately insert-only here. Authentication can
+    // race an explicit profile edit; request-time snapshots must never win.
     ...(data.lastSignInAt ? { lastSignInAt: data.lastSignInAt } : {}),
   };
 

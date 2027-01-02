@@ -138,6 +138,14 @@ describe("upsertUser dual-database consistency", () => {
     });
     expect(mocks.supabaseConflict).toHaveBeenCalledWith({
       target: "users.id",
+      set: expect.not.objectContaining({ name: expect.anything(), avatar: expect.anything() }),
+    });
+    expect(mocks.neonConflict).toHaveBeenCalledWith({
+      target: "users.id",
+      set: expect.not.objectContaining({ name: expect.anything(), avatar: expect.anything() }),
+    });
+    expect(mocks.supabaseConflict).toHaveBeenCalledWith({
+      target: "users.id",
       set: expect.not.objectContaining({ lastSignInAt: expect.anything() }),
     });
     expect(mocks.neonConflict).toHaveBeenCalledWith({
