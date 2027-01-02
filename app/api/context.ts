@@ -78,24 +78,20 @@ export async function createContext(
     ctx.user = identity?.user;
     if (suppliedCredential && identity) {
       const accountDb = await getSupabaseDb();
-      if (accountDb) {
-        const settings = await accountDb
-          .select({ superAdminUserId: platformAdminSettings.superAdminUserId })
-          .from(platformAdminSettings)
-          .where(eq(platformAdminSettings.id, "primary"))
-          .limit(1);
-        ctx.isSuperAdmin = settings.length > 0
-          ? settings[0].superAdminUserId === identity.authUser.id
-          : isConfiguredSuperAdmin({
-              id: identity.authUser.id,
-              email: identity.authUser.email,
-            });
-      } else {
-        ctx.isSuperAdmin = isConfiguredSuperAdmin({
-          id: identity.authUser.id,
-          email: identity.authUser.email,
-        });
+      if (!accountDb) {
+        throw new Error("The account database is unavailable; platform authority cannot be verified.");
       }
+      const settings = await accountDb
+        .select({ superAdminUserId: platformAdminSettings.superAdminUserId })
+        .from(platformAdminSettings)
+        .where(eq(platformAdminSettings.id, "primary"))
+        .limit(1);
+      ctx.isSuperAdmin = settings[0]?.superAdminUserId
+        ? settings[0].superAdminUserId === identity.authUser.id
+        : isConfiguredSuperAdmin({
+            id: identity.authUser.id,
+            email: identity.authUser.email,
+          });
     } else {
       ctx.isSuperAdmin = false;
     }
