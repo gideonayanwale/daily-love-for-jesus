@@ -5,6 +5,7 @@ import * as relations from '@db/relations';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { createClient } from '@supabase/supabase-js';
+import { runNeonMigrations } from './migrations/migration-runner';
 
 const fullSchema = { ...schema, ...relations };
 
@@ -21,7 +22,26 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   constructor(private readonly configService: ConfigService) {}
 
-  onModuleInit() {
+  async onModuleInit() {
+    const neonUrl = this.configService.get<string>('database.neonDatabaseUrl');
+    const vercelEnvironment = process.env.VERCEL_ENV?.trim().toLowerCase();
+    const isProductionRuntime = vercelEnvironment
+      ? vercelEnvironment === 'production'
+      : this.configService.get<string>('nodeEnv') === 'production';
+
+    if (neonUrl && isProductionRuntime) {
+      const result = await runNeonMigrations(neonUrl, {
+        onLog: (message) => this.logger.log(message),
+      });
+      this.logger.log(
+        `Neon backend migrations ready. Applied: ${result.applied.length}; already applied: ${result.skipped.length}.`,
+      );
+    } else if (neonUrl) {
+      this.logger.log(
+        `Automatic Neon migrations skipped for ${vercelEnvironment || 'non-production'} environment.`,
+      );
+    }
+
     this.initNeon();
     this.initSupabase();
     this.activeContentDb = this.neonDb ?? this.supabaseDb;
