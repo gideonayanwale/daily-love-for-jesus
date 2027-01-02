@@ -36,7 +36,7 @@ describe("Telegram instant webhook registration", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, options] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.telegram.org/bottest-bot-token/setWebhook");
     expect(JSON.parse(String(options.body))).toMatchObject({
       url: "https://api.example.test/api/telegram/webhook",
