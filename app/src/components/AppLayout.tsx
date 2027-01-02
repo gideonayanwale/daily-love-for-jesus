@@ -71,7 +71,10 @@ export default function AppLayout() {
     ...(canCreateGroups ? [{ path: '/admin/groups', label: 'Group management', icon: Users }] : []),
     ...(canManageTeachers ? [{ path: '/admin/teachers', label: 'Sunday School', icon: GraduationCap }] : []),
     ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
-      ? [{ path: '/admin', label: 'Administration', icon: ShieldCheck }]
+      ? [{ path: isSuperAdmin ? '/admin/overview' : '/admin/roles', label: 'Administration', icon: ShieldCheck }]
+      : []),
+    ...(canSeeAdminNavigation(isSuperAdmin, user?.role)
+      ? [{ path: '/admin/devotionals', label: 'Devotional administration', icon: CalendarHeart }]
       : []),
     ...(!user ? [{ path: '/login', label: 'Sign in', icon: ShieldCheck }] : []),
   ];
@@ -227,9 +230,9 @@ export default function AppLayout() {
             )}
             {canSeeAdminNavigation(isSuperAdmin, user?.role) && (
               <button
-                onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/devotionals')}
-                aria-label={isSuperAdmin ? 'Admin' : 'Admin Tools'}
-                title={isSuperAdmin ? 'Admin' : 'Admin Tools'}
+                onClick={() => navigate(isSuperAdmin ? '/admin/overview' : '/admin/roles')}
+                aria-label="Administration"
+                title="Administration"
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
                   location.pathname.startsWith('/admin')
                     ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold'
