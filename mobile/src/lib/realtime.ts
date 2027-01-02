@@ -1,10 +1,12 @@
-import { DeviceEventEmitter } from "react-native";
+import { AppState, DeviceEventEmitter } from "react-native";
 import { createRealtimeClient } from "@neon/realtime/client";
 import type { SealedLiveQuery } from "@neon/realtime/client";
 import { getApiBaseUrl } from "./api-client";
 import { getMobileAuthToken, isMobileSupabaseConfigured, supabase } from "./supabase";
 
 const CHANGE_EVENT = "dlfj:database-changed";
+const RETRY_BASE_DELAY_MS = 5_000;
+const RETRY_MAX_DELAY_MS = 60_000;
 
 interface ChangeClockRow {
   id: string;
@@ -25,7 +27,10 @@ export class MobileRealtimeService {
   private static client: ReturnType<typeof createRealtimeClient> | null = null;
   private static subscription: ReturnType<NonNullable<typeof MobileRealtimeService.client>["subscribe"]> | null = null;
   private static authSubscription: { unsubscribe: () => void } | null = null;
+  private static appStateSubscription: { remove: () => void } | null = null;
   private static connecting: Promise<void> | null = null;
+  private static retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private static retryAttempt = 0;
   private static previousVersion: string | null = null;
   private static realtimeUrl: string | null = null;
   private static lifecycle = 0;
@@ -38,27 +43,67 @@ export class MobileRealtimeService {
       void this.connectSupabaseBroadcast(session?.access_token).catch((error) => {
         console.warn("[mobile-realtime] Could not connect Supabase broadcast:", error);
       });
-      void this.connect(session?.access_token).catch((error) => {
-        console.warn("[mobile-realtime] Could not connect Neon Realtime:", error);
-      });
+      this.connectNeonWithRetry(session?.access_token);
     });
     this.authSubscription = data.subscription;
+
+    this.appStateSubscription = AppState.addEventListener("change", (state) => {
+      // A foreground transition is a useful retry signal after offline or
+      // suspended periods; connect() is guarded against duplicate attempts.
+      if (state === "active") this.connectNeonWithRetry();
+    });
 
     // Auth state may already be restored before App mounts.
     void getMobileAuthToken().then(async (token) => {
       await this.connectSupabaseBroadcast(token ?? undefined);
-      await this.connect(token ?? undefined);
+      this.connectNeonWithRetry(token ?? undefined);
     }).catch((error) => {
       console.warn("[mobile-realtime] Could not initialize auth:", error);
+      this.scheduleNeonRetry();
     });
   }
 
   static stop(): void {
     this.authSubscription?.unsubscribe();
     this.authSubscription = null;
+    this.appStateSubscription?.remove();
+    this.appStateSubscription = null;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.retryAttempt = 0;
     this.disconnectNeon();
     if (this.supabaseChannel) void supabase.removeChannel(this.supabaseChannel);
     this.supabaseChannel = null;
+  }
+
+  private static connectNeonWithRetry(accessToken?: string): void {
+    if (!this.authSubscription) return;
+    void this.connect(accessToken).then(() => {
+      this.retryAttempt = 0;
+      if (this.retryTimer) clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }).catch((error) => {
+      console.warn("[mobile-realtime] Could not connect Neon Realtime:", error);
+      this.scheduleNeonRetry();
+    });
+  }
+
+  private static scheduleNeonRetry(): void {
+    if (!this.authSubscription || this.retryTimer) return;
+    const delay = Math.min(
+      RETRY_BASE_DELAY_MS * 2 ** this.retryAttempt,
+      RETRY_MAX_DELAY_MS,
+    );
+    this.retryAttempt += 1;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void getMobileAuthToken().then((token) => {
+        this.connectNeonWithRetry(token ?? undefined);
+      }).catch((error) => {
+        console.warn("[mobile-realtime] Could not restore auth for retry:", error);
+        this.scheduleNeonRetry();
+      });
+    }, delay);
   }
 
   private static disconnectNeon(): void {
@@ -149,6 +194,8 @@ export class MobileRealtimeService {
       subscription.onChange((snapshot) => {
         if (snapshot.status === "error") {
           console.warn("[mobile-realtime] Live query failed:", snapshot.error?.message);
+          this.disconnectNeon();
+          this.scheduleNeonRetry();
           return;
         }
         const rawVersion = snapshot.data?.[0]?.version;
