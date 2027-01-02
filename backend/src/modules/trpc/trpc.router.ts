@@ -1156,6 +1156,21 @@ export function buildAppRouter(
     }),
 
     telegram: createRouter({
+      status: adminProcedure.query(async () => {
+        const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+        const channelConfigured = Boolean(process.env.TELEGRAM_CHANNEL_ID?.trim());
+        if (!token) return { configured: false, channelConfigured, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: null };
+        try {
+          const response = await fetch("https://api.telegram.org/bot" + token + "/getWebhookInfo", { signal: AbortSignal.timeout(8000) });
+          const result = await response.json() as { ok?: boolean; description?: string; result?: { url?: string; pending_update_count?: number; last_error_message?: string } };
+          if (!response.ok || result.ok !== true || !result.result) {
+            return { configured: true, channelConfigured, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: result.description ?? "Telegram Bot API returned an unsuccessful response." };
+          }
+          return { configured: true, channelConfigured, reachable: true, webhookConfigured: Boolean(result.result.url), pendingUpdateCount: result.result.pending_update_count ?? 0, lastErrorMessage: result.result.last_error_message ?? null };
+        } catch {
+          return { configured: true, channelConfigured, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: "Could not reach the Telegram Bot API." };
+        }
+      }),
       webhook: adminProcedure
         .input(
           z.object({
