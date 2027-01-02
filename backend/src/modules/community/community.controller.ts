@@ -195,12 +195,37 @@ export class CommunityController {
   }
 
   @Post('admin/elevate')
-  @ApiOperation({ summary: 'Elevate or modify user admin status' })
+  @ApiOperation({ summary: 'Assign or revoke a platform Admin or Elevated Admin role' })
   async elevateUser(
     @CurrentUser('id') userId: string,
-    @Body() body: { targetUserId: string; targetRole: 'elevated_admin' | 'user' },
+    @Body() body: { targetUserId: string; targetRole: 'admin' | 'elevated_admin' | 'user' },
   ) {
     return this.communityService.elevateUser(userId, body.targetUserId, body.targetRole);
+  }
+
+  @Post('admin/super-admin/transfer')
+  @ApiOperation({ summary: 'Transfer Super Admin authority to an existing Elevated Admin' })
+  async transferSuperAdmin(
+    @CurrentUser('id') userId: string,
+    @Body() body: { targetUserId: string },
+  ) {
+    return this.communityService.transferSuperAdmin(userId, body.targetUserId);
+  }
+
+  @Post('groups/create')
+  @ApiOperation({ summary: 'Create a group inside an authorized community' })
+  async createGroup(
+    @CurrentUser('id') userId: string,
+    @Body() body: {
+      communityId?: string;
+      name: string;
+      description?: string;
+      category?: string;
+      privacySetting?: 'public' | 'private' | 'hidden';
+      onlyAdminsCanPost?: boolean;
+    },
+  ) {
+    return this.communityService.createGroup(userId, body);
   }
 
   // ─── 11. Custom Fellowships & Approval ─────────────────────────────────────
