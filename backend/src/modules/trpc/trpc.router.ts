@@ -70,7 +70,7 @@ const requireAuth = t.middleware(async (opts) => {
 export const protectedProcedure = t.procedure.use(requireAuth);
 
 const requireAdminRole = t.middleware(async ({ ctx, next }) => {
-  if (!ctx.user || (!ctx.isSuperAdmin && !['admin', 'elevated_admin'].includes(ctx.user.role))) {
+  if (!canUseElevatedAdminProcedures(ctx.user?.role, ctx.isSuperAdmin === true)) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Administrator access required' });
   }
   return next({ ctx: { ...ctx, user: ctx.user } });
