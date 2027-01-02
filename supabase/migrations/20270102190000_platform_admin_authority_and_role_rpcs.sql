@@ -28,7 +28,7 @@ GRANT SELECT, INSERT, UPDATE ON TABLE public.platform_admin_settings TO service_
 GRANT SELECT, INSERT ON TABLE public.platform_admin_audit TO service_role;
 GRANT USAGE, SELECT ON SEQUENCE public.platform_admin_audit_id_seq TO service_role;
 
-DO $$
+DO $bootstrap$
 DECLARE
   bootstrap_user_id uuid;
 BEGIN
@@ -62,7 +62,7 @@ BEGIN
       AND role IS DISTINCT FROM 'superadmin';
   END IF;
 END
-$;
+$bootstrap$;
 
 CREATE OR REPLACE FUNCTION public.set_platform_user_role(
   p_requester_id uuid,
