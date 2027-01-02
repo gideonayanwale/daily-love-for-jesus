@@ -101,6 +101,9 @@ export default function Community() {
   // tRPC queries
   const { data: myGroupsData, refetch: refetchGroups, isLoading: groupsLoading } =
     trpc.community.myGroups.useQuery(undefined, { enabled: isAuthenticated })
+  const { data: groupCreationCommunities } =
+    trpc.community.listForGroupCreation.useQuery(undefined, { enabled: isAuthenticated })
+  const canCreateGroups = Boolean(groupCreationCommunities?.length)
   const myGroups = myGroupsData as Array<{
     id: number
     name: string
@@ -109,7 +112,8 @@ export default function Community() {
     inviteCode?: string | null
   }> | undefined
 
-  // Restore a member's previously selected group from its shareable URL.
+  // Every active membership is a saved destination. The URL keeps the selected
+  // group linkable and restores it when the user returns to the Community page.
   const requestedGroupId = Number(searchParams.get('group'))
   const activeGroupId = myGroups?.some((group) => group.id === requestedGroupId)
     ? requestedGroupId
@@ -245,7 +249,7 @@ export default function Community() {
 
       toast.success(data.message || `Joined ${data.groupName}!`)
       setInviteCode('')
-      await refetchGroups()
+      refetchGroups()
       setSearchParams({ group: String(data.groupId) })
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, 'Could not join class. Check the invite code.'))
@@ -456,7 +460,7 @@ export default function Community() {
         </div>
       </div>
 
-      <AdminGroupCreator />
+      {canCreateGroups && <AdminGroupCreator />}
 
       {/* Join Group with 6-Digit Code */}
       <section className="bg-gradient-to-r from-amber-500 to-orange-500 rounded-2xl p-4 text-white shadow-md">
@@ -500,37 +504,37 @@ export default function Community() {
         </form>
       </section>
 
-      {/* Previously joined groups remain available as direct links. */}
+      {/* Saved group links */}
       {myGroups && myGroups.length > 0 && (
         <section className="space-y-2">
-          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
             My joined groups
-          </label>
+          </h2>
           <nav aria-label="Previously joined groups" className="flex flex-wrap gap-2 pb-1">
-            {myGroups.map((g) => {
-              const isActive = g.id === activeGroupId
+            {myGroups.map((group) => {
+              const isActive = group.id === activeGroupId
               return (
                 <Link
-                  key={g.id}
-                  to={`/community?group=${g.id}`}
+                  key={group.id}
+                  to={`/community?group=${group.id}`}
                   onClick={() => setTeacherTab('overview')}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`max-w-full break-words px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                  className={`max-w-full break-words rounded-xl px-3 py-2 text-xs font-semibold transition-all flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-amber-600 text-white shadow-sm'
                       : 'bg-white text-gray-700 border border-gray-200 hover:border-amber-400'
                   }`}
                 >
-                  {g.role === 'teacher' || g.role === 'assistant_teacher' ? (
+                  {group.role === 'teacher' || group.role === 'assistant_teacher' ? (
                     <GraduationCap className="w-3.5 h-3.5 text-amber-200" />
                   ) : (
                     <Users className="w-3.5 h-3.5 opacity-60" />
                   )}
-                  <span className="break-words">{g.name}</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full uppercase ${
+                  <span className="break-words">{group.name}</span>
+                  <span className={`text-[10px] rounded-full px-1.5 py-0.5 uppercase ${
                     isActive ? 'bg-amber-700/60 text-white' : 'bg-gray-100 text-gray-500'
                   }`}>
-                    {g.role}
+                    {group.role}
                   </span>
                 </Link>
               )

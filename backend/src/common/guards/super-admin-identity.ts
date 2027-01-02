@@ -8,30 +8,13 @@ export interface SuperAdminConfiguration {
   email?: string | null;
 }
 
-function normalizeEmail(email: string | null | undefined): string {
-  return (email ?? "").trim().toLowerCase();
-}
-
 /**
- * Super Admin authority requires the configured Supabase Auth UUID AND its
- * configured email to match the user returned by verified Supabase Auth.
- * The email is a consistency pin only; it never grants access by itself.
+ * @deprecated Super Admin authority is held in Supabase platform_admin_settings.
+ * This compatibility helper intentionally never grants access.
  */
 export function isConfiguredSuperAdmin(
-  identity: SuperAdminIdentity,
-  configuration: SuperAdminConfiguration = {
-    userId: process.env.ADMIN_USER_ID,
-    email: process.env.ADMIN_EMAIL,
-  },
+  _identity: SuperAdminIdentity,
+  _configuration?: SuperAdminConfiguration,
 ): boolean {
-  const configuredUserId = configuration.userId?.trim();
-  const configuredEmail = normalizeEmail(configuration.email);
-
-  return Boolean(
-    configuredUserId &&
-    configuredEmail &&
-    identity.id &&
-    identity.id === configuredUserId &&
-    normalizeEmail(identity.email) === configuredEmail,
-  );
+  return false;
 }

@@ -64,7 +64,7 @@ export default function CommunityOwnerAdmin() {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [roleSelections, setRoleSelections] = useState<Record<string, 'user' | 'admin' | 'elevated_admin'>>({});
 
-  const { data: communityRows, isLoading: communitiesLoading } =
+  const { data: communityRows, isLoading: communitiesLoading, error: communitiesError } =
     trpc.community.listForRoleManagement.useQuery();
 
   const groupedCommunities = useMemo(() => {
@@ -232,6 +232,13 @@ export default function CommunityOwnerAdmin() {
 
         {communitiesLoading ? (
           <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>
+        ) : communitiesError ? (
+          <div className="rounded-xl border border-red-200 dark:border-red-900/60 p-4 text-sm text-red-700 dark:text-red-300">
+            <p>Could not load approved communities: {communitiesError.message}</p>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => void utils.community.listForRoleManagement.invalidate()}>
+              Retry loading communities
+            </Button>
+          </div>
         ) : groupedCommunities.length === 0 ? (
           <p className="text-sm text-zinc-500 py-4">No approved communities are available for owner assignment.</p>
         ) : (

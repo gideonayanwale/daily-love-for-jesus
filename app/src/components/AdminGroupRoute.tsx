@@ -1,8 +1,9 @@
+import type { ReactNode } from 'react';
 import { Navigate } from 'react-router';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 
-export default function AdminGroupRoute({ children }: { children: React.ReactNode }) {
+export default function AdminGroupRoute({ children }: { children: ReactNode }) {
   const { user, isAuthenticated, hasProfile, isSuperAdmin, isLoading, error } = useAuth();
 
   if (isLoading) {

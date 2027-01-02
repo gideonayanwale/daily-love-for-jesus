@@ -1,14 +1,13 @@
 import { getDb, getSupabaseDb } from "../queries/connection";
 import { groupMembers, communityMembers, groups, users, type User } from "@db/schema";
 import { eq, and } from "drizzle-orm";
-import { authenticateSupabaseRequest } from "../context";
+import { authenticateSupabaseRequest, isCurrentSuperAdmin } from "../context";
 import { canManageCommunity } from "./community-role-authorization";
-import { getPlatformRole } from "./admin-ring";
 
 async function hasElevatedPlatformRole(user: Pick<User, "id" | "email" | "role"> | undefined): Promise<boolean> {
   if (!user) return false;
-  const role = await getPlatformRole(user.id, user.role);
-  return role === "superadmin" || role === "elevated_admin";
+  if (user.role === "elevated_admin") return true;
+  return isCurrentSuperAdmin(user.id);
 }
 
 export type GroupRole = "teacher" | "assistant_teacher" | "student" | "moderator";
@@ -156,7 +155,7 @@ export async function assertCanManageGroup(requestingUserId: string, groupId: nu
   const userRecord = await accountDb.query.users.findFirst({
     where: eq(users.id, requestingUserId),
   });
-  if (hasElevatedPlatformRole(userRecord)) {
+  if (await hasElevatedPlatformRole(userRecord)) {
     return;
   }
 

@@ -1159,7 +1159,14 @@ export class CommunityService {
   }
 
   async getMyGroups(userId: string) {
-    await this.ensureAdminRingMembership(userId);
+    try {
+      await this.ensureAdminRingMembership(userId);
+    } catch (error) {
+      // Membership repair must not block a member from opening existing groups.
+      this.logger.warn(
+        `THE RING membership reconciliation skipped for ${userId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+    }
     const db = this.dbService.getDb();
     return db
       .select({
@@ -1183,7 +1190,8 @@ export class CommunityService {
         eq(schema.groupMembers.status, 'active'),
         eq(schema.groups.status, 'active'),
         eq(schema.communities.status, 'active'),
-      ));
+      ))
+      .orderBy(desc(schema.groupMembers.joinedAt));
   }
 
   /**
@@ -1192,46 +1200,20 @@ export class CommunityService {
    * authority; Neon receives only the profile mirror required by its FK.
    */
   private async ensureAdminRingMembershipForUser(userId: string): Promise<void> {
-    let profile: typeof schema.users.$inferSelect | undefined;
-    try {
-      const accountDb = this.dbService.getAccountDb();
-      const accountRows = await accountDb.select({
-        id: schema.users.id,
-        email: schema.users.email,
-        name: schema.users.name,
-        avatar: schema.users.avatar,
-        phone: schema.users.phone,
-        whatsappNumber: schema.users.whatsappNumber,
-        role: schema.users.role,
-        createdAt: schema.users.createdAt,
-        updatedAt: schema.users.updatedAt,
-        lastSignInAt: schema.users.lastSignInAt,
-      }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
-      profile = accountRows[0];
-    } catch (databaseError) {
-      this.logger.warn(
-        'Direct Supabase profile lookup failed during THE RING reconciliation; retrying REST: ' +
-          (databaseError instanceof Error ? databaseError.message : 'unknown error'),
-      );
-      const { data, error } = await this.dbService.getAccountRestClient()
-        .from('users')
-        .select('id,email,name,avatar,phone,whatsapp_number,role,created_at,updated_at,last_sign_in_at')
-        .eq('id', userId)
-        .maybeSingle();
-      if (error) throw new ServiceUnavailableException('THE RING account profile could not be verified.');
-      profile = data ? {
-        id: data.id,
-        email: data.email ?? null,
-        name: data.name ?? null,
-        avatar: data.avatar ?? null,
-        phone: data.phone ?? null,
-        whatsappNumber: data.whatsapp_number ?? null,
-        role: data.role ?? 'user',
-        createdAt: data.created_at ? new Date(data.created_at) : new Date(),
-        updatedAt: data.updated_at ? new Date(data.updated_at) : new Date(),
-        lastSignInAt: data.last_sign_in_at ? new Date(data.last_sign_in_at) : null,
-      } as typeof schema.users.$inferSelect : undefined;
-    }
+    const accountDb = this.dbService.getAccountDb();
+    const accountRows = await accountDb.select({
+      id: schema.users.id,
+      email: schema.users.email,
+      name: schema.users.name,
+      avatar: schema.users.avatar,
+      phone: schema.users.phone,
+      whatsappNumber: schema.users.whatsappNumber,
+      role: schema.users.role,
+      createdAt: schema.users.createdAt,
+      updatedAt: schema.users.updatedAt,
+      lastSignInAt: schema.users.lastSignInAt,
+    }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+    const profile = accountRows[0];
     if (!profile) return;
 
     const db = this.dbService.getDb();
@@ -1310,7 +1292,7 @@ export class CommunityService {
       status: 'active',
     }).onConflictDoUpdate({
       target: [schema.groupMembers.groupId, schema.groupMembers.userId],
-      set: { status: 'active' },
+      set: { role: 'moderator', status: 'active' },
     });
   }
 
@@ -1320,73 +1302,24 @@ export class CommunityService {
 
   /** Idempotently enroll every current platform/community administrator. */
   async ensureAllAdminRingMemberships(): Promise<void> {
+    const accountDb = this.dbService.getAccountDb();
     const db = this.dbService.getDb();
-    let accountUsers: Array<{ id: string; role: string | null }> = [];
-    try {
-      const accountDb = this.dbService.getAccountDb();
-      accountUsers = await accountDb.select({
-        id: schema.users.id,
-        role: schema.users.role,
-      }).from(schema.users);
-    } catch (databaseError) {
-      this.logger.warn(
-        'Direct Supabase user listing failed during THE RING sweep; retrying REST: ' +
-          (databaseError instanceof Error ? databaseError.message : 'unknown error'),
-      );
-      const { data, error } = await this.dbService.getAccountRestClient()
-        .from('users')
-        .select('id,role')
-        .order('id', { ascending: true });
-      if (error) throw new ServiceUnavailableException('THE RING administrator list could not be loaded.');
-      accountUsers = (data ?? []).map((row: any) => ({ id: row.id, role: row.role ?? 'user' }));
-    }
+    const accountUsers = await accountDb.select({
+      id: schema.users.id,
+      role: schema.users.role,
+    }).from(schema.users);
     const communityAdmins = await db.select({ userId: schema.communityMembers.userId })
       .from(schema.communityMembers)
       .where(and(
         eq(schema.communityMembers.status, 'active'),
         inArray(schema.communityMembers.role, ['COMMUNITY_OWNER', 'COMMUNITY_ADMIN']),
       ));
-    const { data: platformSettings, error: settingsError } = await this.dbService.getAccountRestClient()
-      .from('platform_admin_settings')
-      .select('super_admin_user_id')
-      .eq('id', 'primary')
-      .maybeSingle();
-    if (settingsError || !platformSettings?.super_admin_user_id) {
-      throw new ServiceUnavailableException('THE RING administrator list could not be verified from platform settings.');
-    }
     const communityAdminIds = new Set(communityAdmins.map((row) => row.userId));
-    const administratorIds = [...new Set([
-      ...accountUsers
-        .filter((row) => ['elevated_admin', 'admin'].includes(row.role ?? '') || communityAdminIds.has(row.id))
-        .map((row) => row.id),
-      platformSettings.super_admin_user_id,
-    ])];
+    const administratorIds = accountUsers
+      .filter((row) => ['superadmin', 'elevated_admin', 'admin'].includes(row.role ?? '') || communityAdminIds.has(row.id))
+      .map((row) => row.id);
     for (const id of administratorIds) {
       await this.ensureAdminRingMembershipForUser(id);
-    }
-
-    // Remove stale Ring memberships as part of the same reconciliation pass.
-    const platformCommunity = await db.query.communities.findFirst({
-      where: and(
-        eq(schema.communities.slug, 'daily-love-for-jesus-platform'),
-        eq(schema.communities.status, 'active'),
-      ),
-    });
-    if (platformCommunity) {
-      const ring = await db.query.groups.findFirst({
-        where: and(
-          eq(schema.groups.communityId, platformCommunity.id),
-          eq(schema.groups.name, 'THE RING'),
-        ),
-      });
-      if (ring) {
-        await db.update(schema.groupMembers)
-          .set({ status: 'removed' })
-          .where(and(
-            eq(schema.groupMembers.groupId, ring.id),
-            notInArray(schema.groupMembers.userId, administratorIds),
-          ));
-      }
     }
   }
 
@@ -1422,15 +1355,18 @@ export class CommunityService {
         eq(schema.communities.status, 'active'),
       ),
     });
-    const byId: Array<typeof managedCommunities[number]> = [...managedCommunities];
-    if (platformCommunity && !byId.some((community) => community.id === platformCommunity.id)) {
-      byId.push({
+    const byId = new Map<string, { id: string; name: string; slug: string }>();
+    for (const community of managedCommunities) {
+      byId.set(community.id, community);
+    }
+    if (platformCommunity) {
+      byId.set(platformCommunity.id, {
         id: platformCommunity.id,
         name: platformCommunity.name,
         slug: platformCommunity.slug,
       });
     }
-    return byId.sort((left, right) => left.name.localeCompare(right.name));
+    return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name));
   }
 
   /**
@@ -1635,13 +1571,9 @@ export class CommunityService {
       .orderBy(desc(schema.readingAssignments.dueDate))
       .limit(10);
 
-    const canViewGroupInviteCode = ['teacher', 'assistant_teacher'].includes(membership[0]?.role ?? '');
     return {
-      group: {
-        ...group,
-        inviteCode: canViewGroupInviteCode ? group.inviteCode : null,
-      },
-      myRole: membership[0]?.role ?? communityMembership[0]?.role ?? (isPlatformAdmin ? requesterRole : null),
+      group,
+      myRole: membership[0]?.role ?? null,
       announcements: recentAnnouncements,
       assignments: activeAssignments,
     };
@@ -1777,8 +1709,12 @@ export class CommunityService {
 
     if (!user) return 'user';
 
-    // platform_admin_settings is the single source of truth. Profile role
-    // values alone never grant Super Admin authority.
+    const storedRole = user.role || 'user';
+    // Only a profile marked superadmin needs the authority-pointer lookup.
+    // Other roles remain usable for scoped operations if the settings read is
+    // temporarily unavailable. A stale superadmin profile always fails closed.
+    if (storedRole !== 'superadmin') return storedRole;
+
     const { data: settings, error: settingsError } = await this.dbService.getAccountRestClient()
       .from('platform_admin_settings')
       .select('super_admin_user_id')
@@ -1786,12 +1722,9 @@ export class CommunityService {
       .maybeSingle();
     if (settingsError || !settings?.super_admin_user_id) {
       this.logger.error('Platform administrator settings could not be verified: ' + (settingsError?.message ?? 'missing primary settings row'));
-      throw new ServiceUnavailableException('Platform administrator authority could not be verified.');
+      return 'user';
     }
-    if (settings.super_admin_user_id === userId) return 'superadmin';
-
-    const storedRole = user.role || 'user';
-    return storedRole === 'superadmin' ? 'user' : storedRole;
+    return settings.super_admin_user_id === userId ? 'superadmin' : 'user';
   }
 
   async assertPlatformRole(userId: string, allowedRoles: string[] = ['admin', 'superadmin']) {
@@ -1985,10 +1918,9 @@ export class CommunityService {
 
     try {
       await this.ensureAllAdminRingMemberships();
-    } catch (ringError) {
+    } catch (error) {
       this.logger.warn(
-        'THE RING membership reconciliation did not complete during directory load: ' +
-          (ringError instanceof Error ? ringError.message : 'unknown error'),
+        `THE RING administrator reconciliation incomplete: ${error instanceof Error ? error.message : 'unknown error'}`,
       );
     }
 
@@ -2695,7 +2627,6 @@ export class CommunityService {
       mediaUrl?: string;
       isAnnouncement?: boolean;
       isEncrypted?: boolean;
-      clientMessageId?: string;
     },
   ) {
     const db = this.dbService.getDb();
@@ -2796,41 +2727,23 @@ export class CommunityService {
       if (!receiver.length) throw new NotFoundException('Message recipient not found.');
     }
 
-    if (data.clientMessageId !== undefined &&
-      (typeof data.clientMessageId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(data.clientMessageId))) {
-      throw new BadRequestException('clientMessageId must be 8 to 100 safe characters.');
-    }
-
     const expiresAt =
       data.channelType === 'community' || data.channelType === 'group'
         ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
         : null;
 
-    const messageValues = {
+    const inserted = await db.insert(schema.chatMessages).values({
       channelType: data.channelType,
       communityId: data.communityId || null,
       groupId: data.groupId || null,
       senderId,
       receiverId: data.receiverId || null,
-      clientMessageId: data.clientMessageId || null,
       content: data.content.trim(),
       mediaUrl: data.mediaUrl || null,
       isEncrypted: Boolean(data.isEncrypted),
       isAnnouncement: data.isAnnouncement || data.channelType === 'general',
       expiresAt,
-    };
-    const inserted = data.clientMessageId
-      ? await db.insert(schema.chatMessages).values(messageValues).onConflictDoNothing({
-          target: [schema.chatMessages.senderId, schema.chatMessages.clientMessageId],
-        }).returning()
-      : await db.insert(schema.chatMessages).values(messageValues).returning();
-    const finalMessage = inserted[0] ?? (data.clientMessageId
-      ? (await db.select().from(schema.chatMessages).where(and(
-          eq(schema.chatMessages.senderId, senderId),
-          eq(schema.chatMessages.clientMessageId, data.clientMessageId),
-        )).limit(1))[0]
-      : undefined);
-    if (!finalMessage) throw new Error('The message could not be confirmed after insertion.');
+    }).returning();
 
     const senderRows = await db.select({
       id: schema.users.id,
@@ -2839,7 +2752,7 @@ export class CommunityService {
       role: schema.users.role,
     }).from(schema.users).where(eq(schema.users.id, senderId)).limit(1);
 
-    return { success: true, message: finalMessage, sender: senderRows[0] || null, deduplicated: inserted.length === 0 };
+    return { success: true, message: inserted[0], sender: senderRows[0] || null };
   }
 
     async listChatMessages(

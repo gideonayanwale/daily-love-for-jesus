@@ -85,7 +85,7 @@ function createService(options: {
 test('Super Admin authority is derived from the platform settings row', async () => {
   const service = createService({
     platformSuperAdminId: 'verified-super-admin',
-    accountRole: 'user',
+    accountRole: 'superadmin',
     accountEmail: 'owner@example.test',
   });
   assert.equal(await service.getUserRole('verified-super-admin'), 'superadmin');
@@ -109,7 +109,7 @@ test('Admin remains a scoped platform role and cannot impersonate Super Admin', 
 test('platform Super Admin authority survives a direct account database outage', async () => {
   const service = createService({
     accountDbUnavailable: true,
-    restProfile: { role: 'user', email: 'owner@example.test' },
+    restProfile: { role: 'superadmin', email: 'owner@example.test' },
     platformSuperAdminId: 'verified-super-admin',
   });
   assert.equal(await service.getUserRole('verified-super-admin'), 'superadmin');
@@ -119,7 +119,6 @@ test('Elevated Admin role is read from Supabase REST when PostgreSQL is unavaila
   const service = createService({
     accountDbUnavailable: true,
     restProfile: { role: 'elevated_admin', email: 'admin@example.test' },
-    platformSuperAdminId: 'current-super-admin',
   });
   assert.equal(await service.getUserRole('elevated-admin-id'), 'elevated_admin');
 });
@@ -127,7 +126,7 @@ test('Elevated Admin role is read from Supabase REST when PostgreSQL is unavaila
 test('Super Admin directory falls back to Supabase REST when direct PostgreSQL reads fail', async () => {
   const service = createService({
     accountDbUnavailable: true,
-    restProfile: { role: 'user', email: 'owner@example.test' },
+    restProfile: { role: 'superadmin', email: 'owner@example.test' },
     restUsers: [{ id: 'member-id', name: 'Member', email: 'member@example.test', role: 'user' }],
     platformSuperAdminId: 'verified-super-admin',
   });

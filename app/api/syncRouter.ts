@@ -5,7 +5,7 @@
 
 import { Hono, type MiddlewareHandler } from "hono";
 import { runFullSync, checkDbHealth, type SyncResult } from "./lib/dbSync";
-import { getPlatformRole } from "./lib/admin-ring";
+import { isCurrentSuperAdmin } from "./context";
 
 export const syncRouter = new Hono();
 
@@ -23,9 +23,8 @@ const adminAuth: MiddlewareHandler = async (c, next) => {
     const authUser = await supabaseAdmin.getUser(token);
     if (!authUser?.id) return c.json({ error: "Invalid or expired authentication token." }, 401);
 
-    const platformRole = await getPlatformRole(authUser.id);
-    if (platformRole !== "superadmin") {
-      return c.json({ error: "Super Admin access is required." }, 403);
+    if (!(await isCurrentSuperAdmin(authUser.id))) {
+      return c.json({ error: "Current Super Admin access is required." }, 403);
     }
     return next();
   } catch {

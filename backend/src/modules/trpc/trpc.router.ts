@@ -70,7 +70,7 @@ const requireAuth = t.middleware(async (opts) => {
 export const protectedProcedure = t.procedure.use(requireAuth);
 
 const requireAdminRole = t.middleware(async ({ ctx, next }) => {
-  if (!ctx.user || (!ctx.isSuperAdmin && !['admin', 'elevated_admin'].includes(ctx.user.role))) {
+  if (!ctx.user || (!ctx.isSuperAdmin && ctx.user.role !== 'elevated_admin')) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Administrator access required' });
   }
   return next({ ctx: { ...ctx, user: ctx.user } });
@@ -133,11 +133,10 @@ export function buildAppRouter(
     },
   ) => {
     const uniqueIds = [...new Set(recipientIds)].filter(Boolean);
-    if (!uniqueIds.length) return { recipientCount: 0, realtimeRecipients: 0, notificationId: null as number | null };
+    if (!uniqueIds.length) return { recipientCount: 0, realtimeRecipients: 0 };
     const accountDb = databaseService.getAccountDb();
     const contentDb = databaseService.getContentDb();
     const deliveredIds: string[] = [];
-    let notificationId: number | null = null;
 
     for (let offset = 0; offset < uniqueIds.length; offset += 500) {
       const batch = uniqueIds.slice(offset, offset + 500);
@@ -163,7 +162,7 @@ export function buildAppRouter(
         lastSignInAt: profile.lastSignInAt ?? now,
       }))).onConflictDoNothing({ target: schema.users.id });
 
-      const inserted = await contentDb.insert(schema.notifications).values(profiles.map((profile: { id: string }) => ({
+      await contentDb.insert(schema.notifications).values(profiles.map((profile: { id: string }) => ({
         userId: profile.id,
         title: notification.title.slice(0, 255),
         body: notification.body,
@@ -171,8 +170,7 @@ export function buildAppRouter(
         resourceType: notification.resourceType ?? null,
         resourceId: notification.resourceId ?? null,
         isRead: false,
-      }))).returning({ id: schema.notifications.id });
-      if (notificationId === null && inserted[0]) notificationId = inserted[0].id;
+      })));
       deliveredIds.push(...profiles.map((profile: { id: string }) => profile.id));
     }
 
@@ -204,7 +202,7 @@ export function buildAppRouter(
         }
       }
     }
-    return { recipientCount: deliveredIds.length, realtimeRecipients, notificationId };
+    return { recipientCount: deliveredIds.length, realtimeRecipients };
   };
 
   const recordAdminAuditEvent = async (
@@ -443,33 +441,27 @@ export function buildAppRouter(
         body: z.string().trim().min(3).max(3000),
         category: z.enum(['announcement', 'reminder', 'system']).default('announcement'),
       })).mutation(async ({ ctx, input }) => {
-        const recipientIds = await getAllAccountUserIds();
+        const db = databaseService.getAccountDb();
+        const recipients = await db.select({ id: schema.users.id }).from(schema.users);
+        if (recipients.length === 0) return { success: false, recipientCount: 0, realtimeDelivered: false };
         const createdAt = new Date();
-        const result = await persistAndBroadcastNotifications(recipientIds, {
-          title: input.title,
-          body: input.body,
-          category: input.category,
-          resourceType: 'broadcast',
-          resourceId: ctx.user.id,
+        const firstNotificationId = await db.transaction(async (tx: any) => {
+          let firstId: number | null = null;
+          for (let offset = 0; offset < recipients.length; offset += 500) {
+            const batch = recipients.slice(offset, offset + 500);
+            const inserted = await tx.insert(schema.notifications).values(batch.map((recipient: { id: string }) => ({
+              userId: recipient.id, title: input.title, body: input.body, category: input.category,
+              resourceType: 'broadcast', resourceId: ctx.user.id, isRead: false, createdAt,
+            }))).returning({ id: schema.notifications.id });
+            if (firstId === null && inserted[0]) firstId = inserted[0].id;
+          }
+          return firstId;
         });
-        const realtimeDelivered = result.notificationId !== null && await publishNotificationBroadcast({
-          id: result.notificationId,
-          title: input.title,
-          body: input.body,
-          category: input.category,
-          createdAt: createdAt.toISOString(),
+        const realtimeDelivered = firstNotificationId !== null && await publishNotificationBroadcast({
+          id: firstNotificationId, title: input.title, body: input.body,
+          category: input.category, createdAt: createdAt.toISOString(),
         });
-        await recordAdminAuditEvent(ctx.user.id, 'admin_notification_sent', 'notification', String(result.notificationId ?? ''), {
-          category: input.category,
-          recipientCount: result.recipientCount,
-          sendToAll: true,
-        });
-        return {
-          success: result.recipientCount > 0,
-          recipientCount: result.recipientCount,
-          realtimeRecipients: result.realtimeRecipients,
-          realtimeDelivered,
-        };
+        return { success: true, recipientCount: recipients.length, realtimeDelivered };
       }),
     }),
 
@@ -947,6 +939,8 @@ export function buildAppRouter(
 
     auth: createRouter({
       me: protectedProcedure.query(async ({ ctx }) => {
+        // THE RING membership is reconciled from Supabase-owned roles on the
+        // first authenticated profile load. Errors are logged and do not block sign-in.
         try {
           await communityService.ensureAdminRingMembership(ctx.user.id);
         } catch (error) {
@@ -1171,50 +1165,6 @@ export function buildAppRouter(
     }),
 
     telegram: createRouter({
-      status: adminProcedure.query(async ({ ctx }) => {
-        const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-        const channelConfigured = Boolean(process.env.TELEGRAM_CHANNEL_ID?.trim());
-        const webhookSecretConfigured = Boolean(process.env.TELEGRAM_WEBHOOK_SECRET?.trim());
-        const forwardedProto = String(ctx.req.headers['x-forwarded-proto'] ?? ctx.req.protocol ?? 'https').split(',')[0].trim();
-        const host = String(ctx.req.headers['x-forwarded-host'] ?? ctx.req.headers.host ?? '').split(',')[0].trim();
-        const expectedWebhookUrl = host ? new URL('/api/telegram/webhook', forwardedProto + '://' + host).toString() : null;
-        if (!token) return { configured: false, channelConfigured, webhookSecretConfigured, canRegisterWebhook: false, reachable: false, webhookConfigured: false, webhookMatchesCurrentApi: false, pendingUpdateCount: 0, lastErrorMessage: null };
-        try {
-          const response = await fetch("https://api.telegram.org/bot" + token + "/getWebhookInfo", { signal: AbortSignal.timeout(8000) });
-          const result = await response.json() as { ok?: boolean; description?: string; result?: { url?: string; pending_update_count?: number; last_error_message?: string } };
-          if (!response.ok || result.ok !== true || !result.result) {
-            return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: false, reachable: false, webhookConfigured: false, webhookMatchesCurrentApi: false, pendingUpdateCount: 0, lastErrorMessage: result.description ?? "Telegram Bot API returned an unsuccessful response." };
-          }
-          return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: Boolean(expectedWebhookUrl && channelConfigured && webhookSecretConfigured && result.result.url !== expectedWebhookUrl), reachable: true, webhookConfigured: Boolean(result.result.url), webhookMatchesCurrentApi: Boolean(expectedWebhookUrl && result.result.url === expectedWebhookUrl), pendingUpdateCount: result.result.pending_update_count ?? 0, lastErrorMessage: result.result.last_error_message ?? null };
-        } catch {
-          return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: false, reachable: false, webhookConfigured: false, webhookMatchesCurrentApi: false, pendingUpdateCount: 0, lastErrorMessage: "Could not reach the Telegram Bot API." };
-        }
-      }),
-      registerWebhook: adminProcedure.mutation(async ({ ctx }) => {
-        const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-        const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
-        const channelId = process.env.TELEGRAM_CHANNEL_ID?.trim();
-        if (!token || !secret || !channelId) {
-          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Configure the Telegram bot token, channel ID, and webhook secret on the server first.' });
-        }
-        const forwardedProto = String(ctx.req.headers['x-forwarded-proto'] ?? ctx.req.protocol ?? 'https').split(',')[0].trim();
-        const host = String(ctx.req.headers['x-forwarded-host'] ?? ctx.req.headers.host ?? '').split(',')[0].trim();
-        if (!host || forwardedProto !== 'https') {
-          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Telegram webhook registration requires a public HTTPS API URL.' });
-        }
-        const webhookUrl = new URL('/api/telegram/webhook', forwardedProto + '://' + host).toString();
-        const response = await fetch('https://api.telegram.org/bot' + token + '/setWebhook', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: webhookUrl, secret_token: secret, allowed_updates: ['channel_post', 'message'], drop_pending_updates: false }),
-          signal: AbortSignal.timeout(10000),
-        });
-        const result = await response.json() as { ok?: boolean; description?: string };
-        if (!response.ok || result.ok !== true) {
-          throw new TRPCError({ code: 'BAD_GATEWAY', message: result.description ?? 'Telegram rejected webhook registration.' });
-        }
-        return { success: true, webhookUrl };
-      }),
       webhook: adminProcedure
         .input(
           z.object({

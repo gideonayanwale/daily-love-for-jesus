@@ -30,8 +30,6 @@ services:
         value: daily-love-app
       - key: APP_SECRET
         generateValue: true
-      - key: ADMIN_EMAIL
-        sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_CHANNEL_ID

@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getUserMock, findUserByIdMock, upsertUserMock, getPlatformRoleMock } = vi.hoisted(() => ({
+const { getUserMock, findUserByIdMock, upsertUserMock } = vi.hoisted(() => ({
   getUserMock: vi.fn(),
   findUserByIdMock: vi.fn(),
   upsertUserMock: vi.fn(),
-  getPlatformRoleMock: vi.fn(),
 }));
 
 vi.mock("./lib/supabase", () => ({
@@ -14,10 +13,6 @@ vi.mock("./lib/supabase", () => ({
 vi.mock("./queries/users", () => ({
   findUserById: findUserByIdMock,
   upsertUser: upsertUserMock,
-}));
-
-vi.mock("./lib/admin-ring", () => ({
-  getPlatformRole: getPlatformRoleMock,
 }));
 
 import { createContext } from "./context";
@@ -48,7 +43,7 @@ describe("authenticated profile provisioning", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
-    getPlatformRoleMock.mockResolvedValue("user");
+    vi.unstubAllGlobals();
   });
 
   it("creates a least-privileged profile for a valid first-time signup", async () => {
@@ -193,29 +188,36 @@ describe("authenticated profile provisioning", () => {
     );
   });
 
-  it("derives Super Admin status from the active platform settings authority pointer", async () => {
-    const profile = makeProfile("user");
-    vi.stubEnv("ADMIN_USER_ID", "99999999-9999-4999-8999-999999999999");
-    vi.stubEnv("ADMIN_EMAIL", "stale-admin@example.test");
-    getPlatformRoleMock.mockResolvedValue("superadmin");
+  it("derives Super Admin status from the verified Supabase ID and primary authority pointer", async () => {
+    const profile = makeProfile("superadmin");
+    vi.stubEnv("SUPABASE_URL", "https://supabase.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+      JSON.stringify([{ super_admin_user_id: profile.id }]),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    )));
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,
-      user_metadata: { full_name: profile.name, role: "superadmin", isSuperAdmin: true },
+      user_metadata: { role: "user", isSuperAdmin: false },
     });
     findUserByIdMock.mockResolvedValue(profile);
     upsertUserMock.mockResolvedValue(profile);
 
     const context = await makeContext("Bearer valid-access-token");
 
-    expect(getPlatformRoleMock).toHaveBeenCalledWith(profile.id, "user");
     expect(context.isSuperAdmin).toBe(true);
-    expect(context.user?.role).toBe("user");
+    expect(context.user?.role).toBe("superadmin");
   });
 
-  it("denies Super Admin when the active platform settings pointer names another account", async () => {
-    const profile = makeProfile("user");
-    getPlatformRoleMock.mockResolvedValue("user");
+  it("revokes Super Admin status immediately when the primary authority pointer is transferred", async () => {
+    const profile = makeProfile("superadmin");
+    vi.stubEnv("SUPABASE_URL", "https://supabase.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+      JSON.stringify([{ super_admin_user_id: "22222222-2222-4222-8222-222222222222" }]),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    )));
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,
@@ -227,10 +229,17 @@ describe("authenticated profile provisioning", () => {
     const context = await makeContext("Bearer valid-access-token");
 
     expect(context.isSuperAdmin).toBe(false);
+    expect(context.authError).toBe(false);
   });
 
-  it("does not grant Super Admin from profile or user metadata without the authority pointer", async () => {
+  it("fails closed when the primary authority pointer cannot be read", async () => {
     const profile = makeProfile("superadmin");
+    vi.stubEnv("SUPABASE_URL", "https://supabase.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ message: "database unavailable" }),
+      { status: 503, headers: { "Content-Type": "application/json" } },
+    )));
     getUserMock.mockResolvedValue({
       id: profile.id,
       email: profile.email,

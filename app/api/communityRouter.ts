@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { createRouter, authedQuery, elevatedAdminQuery } from "./middleware";
 import { getDb, getSupabaseDb } from "./queries/connection";
-import { ensureAdminRingMembership, getPlatformRole } from "./lib/admin-ring";
 import { withReadingLogsDb } from "./lib/db";
 import {
   communities,
@@ -44,11 +43,11 @@ export const communityRouter = createRouter({
     return rows;
   }),
 
-  // ─── Active communities where the current user may create groups ──────────
+  // ─── Communities this user may create groups inside ───────────────────────
   listForGroupCreation: authedQuery.query(async ({ ctx }) => {
     const db = await getDb();
-    const role = await getPlatformRole(ctx.user.id, ctx.user.role);
-    if (role === "superadmin" || role === "elevated_admin") {
+    const platformRole = ctx.isSuperAdmin === true ? "superadmin" : (ctx.user.role || "user");
+    if (platformRole === "superadmin" || platformRole === "elevated_admin") {
       return db.select({
         id: communities.id,
         name: communities.name,
@@ -71,7 +70,7 @@ export const communityRouter = createRouter({
         eq(communities.status, "active"),
       ));
 
-    if (role !== "admin") return managed;
+    if (platformRole !== "admin") return managed;
 
     const platform = await db.query.communities.findFirst({
       where: and(
@@ -86,11 +85,6 @@ export const communityRouter = createRouter({
 
   // ─── List Groups current user belongs to (Sunday School classes, etc.) ──────
   myGroups: authedQuery.query(async ({ ctx }) => {
-    try {
-      await ensureAdminRingMembership(ctx.user.id);
-    } catch (error) {
-      console.warn("[community] THE RING membership reconciliation failed:", error);
-    }
     const db = await getDb();
     const rows = await db
       .select({
@@ -384,7 +378,6 @@ export const communityRouter = createRouter({
           occurredAt: new Date(),
         });
       });
-      await ensureAdminRingMembership(input.userId);
       return { success: true, communityId: input.communityId, userId: input.userId, role: "COMMUNITY_OWNER" as const };
     }),
 

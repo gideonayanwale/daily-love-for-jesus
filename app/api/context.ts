@@ -1,9 +1,33 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
 import type { User } from "@db/schema";
 import { supabaseAdmin, type SupabaseAuthUser } from "./lib/supabase";
+import { env } from "./lib/env";
 import { findUserById, upsertUser } from "./queries/users";
-import { getPlatformRole } from "./lib/admin-ring";
 import * as cookie from "cookie";
+
+export async function isCurrentSuperAdmin(userId: string): Promise<boolean> {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || env.supabaseUrl;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || env.supabaseServiceRoleKey;
+  if (!supabaseUrl || !serviceRoleKey) return false;
+
+  try {
+    const response = await fetch(
+      `${supabaseUrl.replace(/\/+$/, "")}/rest/v1/platform_admin_settings?id=eq.primary&select=super_admin_user_id`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      },
+    );
+    if (!response.ok) return false;
+    const rows = await response.json() as Array<{ super_admin_user_id?: string }>;
+    return rows[0]?.super_admin_user_id === userId;
+  } catch (error) {
+    console.warn("[auth] Could not verify the platform Super Admin pointer:", error);
+    return false;
+  }
+}
 
 export type TrpcContext = {
   req: Request;
@@ -96,17 +120,9 @@ export async function createContext(
   try {
     const identity = await authenticateSupabaseIdentity(opts.req.headers);
     ctx.user = identity?.user;
-    ctx.isSuperAdmin = false;
-    if (suppliedCredential && identity) {
-      try {
-        ctx.isSuperAdmin = (await getPlatformRole(identity.user.id, identity.user.role)) === "superadmin";
-      } catch (authorityError) {
-        // The current Super Admin pointer must be verified; a settings outage
-        // removes Super Admin access but does not make a valid member session invalid.
-        console.warn("[auth] Platform authority could not be verified:", authorityError);
-        ctx.isSuperAdmin = false;
-      }
-    }
+    ctx.isSuperAdmin = Boolean(
+      suppliedCredential && identity && await isCurrentSuperAdmin(identity.authUser.id),
+    );
     ctx.authError = suppliedCredential && !ctx.user;
     if (ctx.authError) ctx.isSuperAdmin = false;
   } catch {

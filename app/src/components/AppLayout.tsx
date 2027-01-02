@@ -52,7 +52,6 @@ export default function AppLayout() {
   const canManageTeachers = (myCommunities ?? []).some(
     (community) => community.role === 'COMMUNITY_OWNER' || community.role === 'COMMUNITY_ADMIN',
   );
-  const canCreatePlatformGroups = isSuperAdmin || ['admin', 'elevated_admin'].includes(user?.role ?? '');
   const visibleNavItems = navItems.filter((item) => {
     if (['/community', '/settings', '/study-space', '/notifications', '/gathering', '/reading-journey'].includes(item.path)) return isAuthenticated;
     return true;
@@ -60,6 +59,7 @@ export default function AppLayout() {
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const primaryMobilePaths = ['/', '/bible', '/devotionals', '/hymns', '/community'];
   const primaryMobileNavItems = visibleNavItems.filter((item) => primaryMobilePaths.includes(item.path));
+  const canCreatePlatformGroups = isSuperAdmin || ['admin', 'elevated_admin'].includes(user?.role ?? '');
   const mobileMoreItems = [
     ...(user ? [{ path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
     ...visibleNavItems.filter((item) => !primaryMobilePaths.includes(item.path)),
