@@ -159,6 +159,12 @@ export class CommunityController {
     return this.communityService.getMyGroups(userId);
   }
 
+  @Get('community/my-permissions')
+  @ApiOperation({ summary: 'Return the current user community and group creation permissions' })
+  async getMyCommunityPermissions(@CurrentUser('id') userId: string) {
+    return this.communityService.getMyCommunityPermissions(userId);
+  }
+
   @Get('community/groups/:id')
   @ApiOperation({ summary: 'Get group details with announcements and active assignments' })
   async getGroupDetails(
