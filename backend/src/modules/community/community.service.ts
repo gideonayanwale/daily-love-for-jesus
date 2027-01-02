@@ -3180,8 +3180,8 @@ export class CommunityService {
    * Cloudinary confirms the raw archive exists and its metadata is readable.
    * Pinned/kept messages are deliberately excluded from both archive and purge.
    */
-  async cleanupExpiredChatMessages(requesterId: string) {
-    await this.assertPlatformRole(requesterId, ['admin', 'superadmin']);
+  async cleanupExpiredChatMessages(requesterId: string, systemRun = false) {
+    if (!systemRun) await this.assertPlatformRole(requesterId, ['admin', 'superadmin']);
     const db = this.dbService.getDb();
     const credentials = this.parseCloudinaryUrl();
     if (!credentials) {
