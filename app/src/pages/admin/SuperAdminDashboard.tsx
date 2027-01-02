@@ -146,6 +146,12 @@ export default function SuperAdminDashboard() {
           </div>
           <div className="flex flex-col gap-2 sm:items-end">
             <Link
+              to="/admin/roles"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/15"
+            >
+              <ShieldCheck className="mr-2 h-4 w-4" /> Manage users & roles
+            </Link>
+            <Link
               to="/community?createGroup=1"
               className="inline-flex min-h-11 items-center justify-center rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-amber-400"
             >
