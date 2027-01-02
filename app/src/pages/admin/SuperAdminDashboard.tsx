@@ -3,6 +3,7 @@ import { useDeferredValue, useState } from 'react';
 import type { ComponentType } from 'react';
 import { trpc } from '@/providers/trpc';
 import { useAuth } from '@/hooks/useAuth';
+import DashboardNotifications from '@/components/DashboardNotifications';
 import { Button } from '@/components/ui/button';
 import {
   Activity,
@@ -161,6 +162,8 @@ export default function SuperAdminDashboard() {
           </div>
         </div>
       </header>
+
+      <DashboardNotifications />
 
       {query.isLoading ? (
         <section aria-label="Loading platform overview" aria-busy="true" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
