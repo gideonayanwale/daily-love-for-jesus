@@ -2921,15 +2921,11 @@ export class CommunityService {
     }
 
     const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 100);
+    // Expired messages remain visible until Cloudinary and Supabase archive
+    // verification succeeds. The retention worker then removes them atomically.
     let condition = and(
       eq(schema.chatMessages.channelType, channelType),
       eq(schema.chatMessages.isDeleted, false),
-      or(
-        sql`${schema.chatMessages.expiresAt} IS NULL`,
-        sql`${schema.chatMessages.expiresAt} > NOW()`,
-        eq(schema.chatMessages.isPinned, true),
-        eq(schema.chatMessages.isKept, true),
-      ),
     );
 
     if (channelType === 'community') {
@@ -3225,7 +3221,7 @@ export class CommunityService {
       await db.insert(schema.chatMessageArchives).values({
         messageId: message.id,
         channelType: message.channelType,
-        channelId: message.communityId || (message.groupId ? String(message.groupId) : 'unknown'),
+        channelId: message.channelType === 'group' ? String(message.groupId ?? 'unknown') : (message.communityId || 'unknown'),
         storageProvider: 'cloudinary',
         status: 'pending',
         metadata: { communityId: message.communityId, groupId: message.groupId },
