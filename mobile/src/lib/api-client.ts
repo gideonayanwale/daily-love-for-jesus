@@ -110,7 +110,7 @@ export const mobileDevotionalsApi = {
       if (item) await cacheDevotionals([item]);
       return item;
     } catch (err) {
-      console.warn('[mobile-api] Serving today's devotional from the offline archive:', err);
+      console.warn("[mobile-api] Serving today's devotional from the offline archive:", err);
       const cached = await getCachedDevotionals<MobileDevotional>();
       const today = new Date().toISOString().slice(0, 10);
       return cached.find((item) => item.devotionalDate?.slice(0, 10) === today) ?? cached[0] ?? null;
