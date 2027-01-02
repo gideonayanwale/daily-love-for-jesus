@@ -76,6 +76,12 @@ export function useReadingTracker({
     const capturedScrollDepth = Math.min(100, scrollDepthRef.current);
 
     try {
+      // A completion can happen before chapter verses finish loading. Never
+      // persist a zero/invalid verse endpoint: one bad queued item can block
+      // the entire offline sync batch.
+      const hasValidVerseRange =
+        Number.isInteger(startVerse) && (startVerse ?? 0) > 0 &&
+        Number.isInteger(endVerse) && (endVerse ?? 0) > 0;
       await ReadingTrackerService.recordReading({
         contentId,
         contentType: "bible_chapter",
@@ -83,10 +89,9 @@ export function useReadingTracker({
         chapter,
         translationCode: translationCode ?? translation,
         translation: translation ?? translationCode,
-        startVerse,
-        endVerse,
+        ...(hasValidVerseRange ? { startVerse, endVerse } : {}),
         timeSpentSeconds,
-        versesRead,
+        versesRead: hasValidVerseRange ? versesRead : 0,
         scrollDepth: capturedScrollDepth,
         groupId,
       });

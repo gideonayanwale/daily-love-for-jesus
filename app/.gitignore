@@ -33,8 +33,8 @@ node_modules/**/**/*
 *.sqlite
 *.sqlite3
 db/migrations/*.sql
-!db/migrations/0009_mobile_activity_events.sql
-!db/migrations/0010_chat_message_idempotency.sql
+!db/migrations/0016_mobile_activity_events.sql
+!db/migrations/0017_chat_message_idempotency.sql
 # TypeScript cache
 *.tsbuildinfo
 # Build outputs

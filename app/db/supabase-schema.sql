@@ -125,7 +125,7 @@ create table if not exists public.hymns (
   category varchar(100)
 );
 
-create index if not exists idx_hymns_number on public.hymns(hymn_number);
+create unique index if not exists uq_hymns_hymn_number on public.hymns(hymn_number);
 create index if not exists idx_hymns_category on public.hymns(category);
 
 alter table public.hymns enable row level security;

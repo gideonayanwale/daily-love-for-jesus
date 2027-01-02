@@ -38,18 +38,40 @@ export async function authenticateSupabaseIdentity(headers: Headers): Promise<Ve
     const authUser = await supabaseAdmin.getUser(token);
     if (!authUser?.id) return undefined;
 
-    let dbUser = await findUserById(authUser.id);
-    if (!dbUser) {
-      dbUser = await upsertUser({
-        id: authUser.id,
-        email: authUser.email ?? null,
-        name: authUser.user_metadata?.full_name ?? authUser.user_metadata?.name ?? null,
-        avatar: authUser.user_metadata?.avatar_url ?? null,
-        role: "user",
-      });
-    }
+    const existingUser = await findUserById(authUser.id);
+    const signInTimestamp = authUser.last_sign_in_at
+      ? new Date(authUser.last_sign_in_at)
+      : undefined;
+    const lastSignInAt =
+      signInTimestamp &&
+      Number.isFinite(signInTimestamp.getTime()) &&
+      signInTimestamp.getTime() !== existingUser?.lastSignInAt?.getTime()
+        ? signInTimestamp
+        : undefined;
+    // Reconcile on every verified request, not only first signup. This repairs
+    // a previously missed Neon mirror and awaits it before protected routes run.
+    // Only pass Supabase's verified sign-in time; never use the request time.
+    const dbUser = await upsertUser({
+      id: authUser.id,
+      email: authUser.email ?? existingUser?.email ?? null,
+      // The Supabase public.users profile is canonical after provisioning.
+      // Auth user_metadata can be stale after an in-app profile edit.
+      name: existingUser
+        ? existingUser.name
+        : authUser.user_metadata?.full_name ?? authUser.user_metadata?.name ?? null,
+      avatar: existingUser
+        ? existingUser.avatar
+        : authUser.user_metadata?.avatar_url ?? null,
+      role: existingUser?.role ?? "user",
+      createdAt: existingUser?.createdAt,
+      ...(lastSignInAt && Number.isFinite(lastSignInAt.getTime())
+        ? { lastSignInAt }
+        : {}),
+    });
 
-    return dbUser ? { user: dbUser, authUser } : undefined;
+    // A concurrent first request may have inserted the same profile after our initial lookup.
+    const resolvedUser = dbUser ?? existingUser ?? await findUserById(authUser.id);
+    return resolvedUser ? { user: resolvedUser, authUser } : undefined;
   } catch (err) {
     console.error("[auth] Supabase request authentication error:", err);
     return undefined;

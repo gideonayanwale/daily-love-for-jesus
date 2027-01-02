@@ -7,6 +7,7 @@ import { env } from "./env";
 export interface SupabaseAuthUser {
   id: string;
   email?: string;
+  last_sign_in_at?: string | null;
   user_metadata?: {
     name?: string;
     full_name?: string;
