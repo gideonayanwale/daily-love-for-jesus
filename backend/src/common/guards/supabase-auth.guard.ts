@@ -177,7 +177,7 @@ export class SupabaseAuthGuard implements CanActivate {
       // The DB-backed owner is authoritative after the first handover. The
       // environment identity remains only as a verified bootstrap fallback.
       let databaseSuperAdminId: string | null = null;
-      let hasDatabaseAuthority = false;
+      let authorityRead = false;
       try {
         const accountDb = this.dbService?.getAccountDb();
         if (!accountDb) throw new Error('Supabase account database is unavailable.');
@@ -186,14 +186,28 @@ export class SupabaseAuthGuard implements CanActivate {
           .from(schema.platformAdminSettings)
           .where(eq(schema.platformAdminSettings.id, 'primary'))
           .limit(1);
-        hasDatabaseAuthority = settings.length > 0;
+        authorityRead = true;
         databaseSuperAdminId = settings[0]?.superAdminUserId ?? null;
       } catch (settingError) {
-        this.logger.warn(`Database Super Admin setting lookup failed: ${settingError instanceof Error ? settingError.message : 'unknown error'}`);
+        try {
+          const supabase = this.getSupabaseAdmin();
+          if (!supabase) throw new Error('Supabase service client is unavailable.');
+          const { data, error } = await supabase
+            .from('platform_admin_settings')
+            .select('super_admin_user_id')
+            .eq('id', 'primary')
+            .maybeSingle();
+          if (error && error.code !== '42P01' && error.code !== 'PGRST205') throw error;
+          authorityRead = true;
+          databaseSuperAdminId = data?.super_admin_user_id ?? null;
+        } catch (restError) {
+          this.logger.error(`Database Super Admin authority could not be verified: ${restError instanceof Error ? restError.message : 'unknown error'}`);
+          throw new UnauthorizedException('Platform authority could not be verified.');
+        }
       }
-      request.isSuperAdmin = hasDatabaseAuthority
+      request.isSuperAdmin = authorityRead && databaseSuperAdminId
         ? authUser.id === databaseSuperAdminId
-        : isConfiguredSuperAdmin(
+        : authorityRead && isConfiguredSuperAdmin(
             { id: authUser.id, email: appUser.email ?? authUser.email },
             {
               userId: this.configService?.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID,
