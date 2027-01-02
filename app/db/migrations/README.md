@@ -15,10 +15,12 @@ SQL explicitly guards for the absence of Supabase-only objects. In particular,
 
 Historical baseline snapshots `0000_snapshot.json` and `0001_snapshot.json`
 represent the pre-existing schema. The existing database migration history is
-baselined separately; these snapshots are not standalone bootstrap SQL. For a
-new database, provision the approved base schema first; snapshot JSON files
-are metadata, not executable bootstrap SQL. Then run the journaled migrations
-for that target.
+baselined separately by `0012_drizzle_history_baseline.sql`; this records the
+already-provisioned `0000`–`0005` baseline so the runner does not replay those
+historical migrations. Snapshot JSON files are metadata, not executable
+bootstrap SQL. For a new database, provision the approved base schema and
+establish the migration-history baseline before running the journaled
+migrations for that target.
 
 For each new Neon migration:
 
