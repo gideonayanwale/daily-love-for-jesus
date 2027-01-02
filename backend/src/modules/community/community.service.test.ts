@@ -119,6 +119,7 @@ test('Elevated Admin role is read from Supabase REST when PostgreSQL is unavaila
   const service = createService({
     accountDbUnavailable: true,
     restProfile: { role: 'elevated_admin', email: 'admin@example.test' },
+    platformSuperAdminId: 'current-super-admin',
   });
   assert.equal(await service.getUserRole('elevated-admin-id'), 'elevated_admin');
 });
