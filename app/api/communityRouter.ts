@@ -242,6 +242,7 @@ export const communityRouter = createRouter({
           description: true,
           groupImage: true,
           category: true,
+          privacySetting: true,
           status: true,
           createdAt: true,
           updatedAt: true,
@@ -251,6 +252,11 @@ export const communityRouter = createRouter({
 
       if (!group || group.status !== "active") {
         throw new TRPCError({ code: "NOT_FOUND", message: "Active group not found" });
+      }
+
+      const isPlatformGroupManager = ctx.isSuperAdmin === true || ['superadmin', 'elevated_admin'].includes(ctx.user.role);
+      if (group.privacySetting === 'hidden' && !isPlatformGroupManager) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "This hidden group is reserved for Super Admins and Elevated Admins." });
       }
 
       const communityMembership = await db.query.communityMembers.findFirst({
