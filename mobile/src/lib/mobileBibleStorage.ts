@@ -210,6 +210,8 @@ export async function downloadWholeVersion(
               verses = persisted;
               break;
             } catch (error) {
+              // A response is not a completed chapter until its local write is verified.
+              verses = null;
               lastError = error instanceof Error ? error : new Error('Chapter download failed');
               if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
             }
