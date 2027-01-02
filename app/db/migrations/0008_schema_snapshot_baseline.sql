@@ -1,4 +1,0 @@
--- Drizzle metadata checkpoint for the current schema.ts snapshot.
--- The modeled schema is provisioned by the preceding SQL migrations.
--- Intentionally no DDL: this records the current schema baseline without
--- replaying CREATE/ALTER statements against existing databases.

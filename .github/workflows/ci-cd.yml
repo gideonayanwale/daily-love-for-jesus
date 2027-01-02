@@ -5,7 +5,7 @@ on:
     branches: [ main, 'fix/**' ]
   pull_request:
     branches: [ main ]
-    types: [ opened, synchronize, reopened, edited ]
+    types: [ opened, synchronize, reopened, edited, ready_for_review ]
   workflow_dispatch:
 
 concurrency:
@@ -92,7 +92,7 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       - name: Install App Dependencies
-        run: npm --prefix app install --legacy-peer-deps
+        run: npm --prefix app ci --legacy-peer-deps
 
       - name: Install Backend Dependencies
         run: npm --prefix backend ci --legacy-peer-deps

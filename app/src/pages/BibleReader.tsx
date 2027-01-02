@@ -231,7 +231,7 @@ export default function BibleReader() {
 
   const verses = translation === "DABIBLE_YO" ? daBibleVerses ?? offlineVerses : fetchedVerses ?? offlineVerses;
   const isLoading = translation === "DABIBLE_YO" ? !daBibleVerses && !daBibleError : isQueryLoading && !offlineVerses;
-  useContentActivityTracker({ contentId: `bible:${bookNum}:${chNum}`, contentType: "bible_chapter", bookNumber: bookNum, chapter: chNum, translationCode: translation, startVerse: verses?.[0]?.verse, endVerse: verses?.[verses.length - 1]?.verse, versesRead: verses?.length ?? 0, enabled: Boolean(verses?.length && !isLoading) });
+  useContentActivityTracker({ contentId: `bible:${bookNum}:${chNum}`, contentType: "bible_chapter", bookNumber: bookNum, chapter: chNum, translation, translationCode: translation, startVerse: verses?.[0]?.verse, endVerse: verses?.[verses.length - 1]?.verse, versesRead: verses?.length ?? 0, enabled: Boolean(verses?.length && !isLoading) });
 
   // Cleanup audio on unmount or navigation
   useEffect(() => {

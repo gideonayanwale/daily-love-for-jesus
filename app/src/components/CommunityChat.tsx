@@ -24,6 +24,7 @@ import {
   Mic,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh';
 import { getSupabaseAccessToken } from '@/lib/supabase';
 import { format } from 'date-fns';
 import { decryptMessage as decryptLegacyMessage, isEncryptedMessage } from '@/lib/e2ee';
@@ -263,11 +264,11 @@ export function CommunityChat({
   }, [syncOfflineQueue]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Async polling hydrates message state after network I/O.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Async initial load hydrates message state after network I/O.
     void loadMessages();
-    const interval = window.setInterval(() => { void loadMessages(); }, 5000);
-    return () => window.clearInterval(interval);
   }, [loadMessages]);
+
+  useDatabaseRealtimeRefresh(loadMessages);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -299,6 +300,8 @@ export function CommunityChat({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Async role data is loaded from authenticated admin endpoints.
     void loadElevatedAdminData();
   }, [loadElevatedAdminData]);
+
+  useDatabaseRealtimeRefresh(loadElevatedAdminData);
 
   // Files stay in memory until encrypted; plaintext is never sent to the API.
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -10,6 +10,7 @@ export interface AppConfig {
   database: {
     databaseUrl: string;
     neonDatabaseUrl: string;
+    neonReadingLogsDatabaseUrl: string;
   };
   security: {
     adminUserId: string;
@@ -28,6 +29,8 @@ export interface AppConfig {
     cloudinaryApiKey: string;
     cloudinaryApiSecret: string;
     cloudinaryUrl: string;
+    neonRealtimeSecret: string;
+    neonRealtimeUrl: string;
   };
   archive: {
     supabaseUrl: string;
@@ -48,6 +51,7 @@ export default (): AppConfig => ({
   database: {
     databaseUrl: process.env.DATABASE_URL || '',
     neonDatabaseUrl: process.env.NEON_DATABASE_URL || '',
+    neonReadingLogsDatabaseUrl: process.env.NEON_READING_LOGS_DATABASE_URL || '',
   },
   security: {
     adminUserId: process.env.ADMIN_USER_ID || '',
@@ -66,6 +70,8 @@ export default (): AppConfig => ({
     cloudinaryApiKey: process.env.CLOUDINARY_API_KEY || '',
     cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET || '',
     cloudinaryUrl: process.env.CLOUDINARY_URL || '',
+    neonRealtimeSecret: process.env.NEON_REALTIME_SECRET || '',
+    neonRealtimeUrl: process.env.NEON_REALTIME_URL || '',
   },
   archive: {
     supabaseUrl: process.env.ARCHIVE_SUPABASE_URL || '',

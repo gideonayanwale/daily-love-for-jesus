@@ -1,5 +1,6 @@
 import {
   pgTable,
+  pgSchema,
   serial,
   varchar,
   text,
@@ -362,6 +363,7 @@ export const readingLogs = pgTable(
     bookNumber: integer("book_number"),
     chapter: integer("chapter"),
     translationCode: varchar("translation_code", { length: 20 }),
+    translation: varchar("translation", { length: 20 }), // legacy code used by earlier app clients and existing Neon migration
     startVerse: integer("start_verse"),
     endVerse: integer("end_verse"),
     timeSpent: integer("time_spent").default(0).notNull(), // seconds
@@ -823,3 +825,13 @@ export const userReadingCompletions = pgTable("user_reading_completions", {
   uniqueIndex("uq_user_reading_completion_chapter").on(table.userId, table.bookNumber, table.chapter),
   index("idx_user_reading_completions_user_date").on(table.userId, table.completedAt),
 ]);
+
+
+// ─── Metadata-only Neon Realtime invalidation clock ─────────────────────────
+// Lives in the private app_private schema; only id/version are exposed through
+// the sealed Realtime capability, never user or content rows.
+const appPrivateSchema = pgSchema("app_private");
+export const realtimeChangeClock = appPrivateSchema.table("realtime_change_clock", {
+  id: text("id").primaryKey(),
+  version: bigint("version", { mode: "number" }).notNull(),
+});

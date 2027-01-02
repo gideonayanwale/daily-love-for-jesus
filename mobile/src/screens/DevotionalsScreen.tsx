@@ -11,6 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import { NavBar } from '../components/NavBar';
 import GlassCard from '../components/GlassCard';
 import { mobileDevotionalsApi, MobileDevotional } from '../lib/api-client';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 
 export function DevotionalsScreen() {
   const navigation = useNavigation<any>();
@@ -37,6 +38,8 @@ export function DevotionalsScreen() {
       setLoading(false);
     }
   }
+
+  useDatabaseRealtimeRefresh(fetchDevotionals);
 
   const filtered = devotionals.filter((d) =>
     search ? d.title.toLowerCase().includes(search.toLowerCase()) || d.scripture?.toLowerCase().includes(search.toLowerCase()) : true

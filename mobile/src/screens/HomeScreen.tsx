@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useDatabaseRealtimeRefresh } from '../hooks/useDatabaseRealtimeRefresh';
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, TextInput } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import GlassCard from '../components/GlassCard';
@@ -61,6 +62,8 @@ export function HomeScreen() {
       setLoadingData(false);
     }
   }
+
+  useDatabaseRealtimeRefresh(loadHomeData);
 
 
   async function loadNotifications() {

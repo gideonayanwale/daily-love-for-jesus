@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import superjson from 'superjson';
 import { z } from 'zod';
 import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+// @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
+import { createRealtime } from '@neon/realtime/server';
+// @ts-ignore - the ESM package is synchronously loadable on the project's Node 24 runtime.
+import { drizzleAdapter } from '@neon/realtime-drizzle';
 import * as schema from '@db/schema';
 import { DatabaseService } from '../../database/database.service';
 import { AuthService } from '../auth/auth.service';
@@ -15,6 +19,21 @@ import { CommunityService } from '../community/community.service';
 import * as cookie from 'cookie';
 import { buildGatheringRouter } from './gathering.router';
 import { buildReadingJourneyRouter } from './reading-journey.router';
+
+let realtimeServer: any = null;
+
+function getRealtimeServer() {
+  const secret = process.env.NEON_REALTIME_SECRET?.trim();
+  if (!secret) return null;
+  if (!realtimeServer) {
+    realtimeServer = createRealtime({
+      secret,
+      db: process.env.NEON_DATABASE_NAME || 'neondb',
+      adapter: drizzleAdapter(),
+    });
+  }
+  return realtimeServer;
+}
 
 export interface TrpcContext {
   req: any;
@@ -203,6 +222,23 @@ export function buildAppRouter(
   };
 
   return createRouter({
+    realtime: createRouter({
+      // This capability exposes only the metadata change clock, never app rows.
+      changeClock: publicProcedure.query(async () => {
+        const db = databaseService.getNeonDb();
+        const realtime = getRealtimeServer();
+        if (!db || !realtime) {
+          throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Database realtime is not configured.' });
+        }
+        const query = db.select({
+          id: schema.realtimeChangeClock.id,
+          version: schema.realtimeChangeClock.version,
+        }).from(schema.realtimeChangeClock)
+          .where(eq(schema.realtimeChangeClock.id, 'all'));
+        const sealedQuery = await realtime.query(query).seal();
+        return { query: sealedQuery };
+      }),
+    }),
     anonymousLog: createRouter({
       list: strictAdminProcedure
         .input(z.object({
@@ -429,15 +465,18 @@ export function buildAppRouter(
           contentType: z.enum(['bible_chapter', 'devotional', 'hymn', 'reading_assignment']),
           bookNumber: z.number().int().positive().optional(),
           chapter: z.number().int().positive().optional(),
+          translation: z.string().trim().min(1).max(20).optional(),
           translationCode: z.string().trim().min(1).max(20).optional(),
-          startVerse: z.number().int().positive().optional(),
-          endVerse: z.number().int().positive().optional(),
+          startVerse: z.number().int().positive().max(1000).optional(),
+          endVerse: z.number().int().positive().max(1000).optional(),
           timeSpent: z.number().int().min(1).max(86400),
           versesRead: z.number().int().min(0).max(1000).optional(),
           scrollDepth: z.number().int().min(0).max(100),
           completedAt: z.string().datetime(),
           clientLogId: z.string().trim().min(8).max(100),
           sessionId: z.string().uuid().optional(),
+        }).refine((input) => input.startVerse === undefined || input.endVerse === undefined || input.endVerse >= input.startVerse, {
+          message: 'The ending verse must not be before the starting verse.',
         }))
         .mutation(async ({ ctx, input }) => {
           const db = databaseService.getContentDb();
@@ -446,6 +485,7 @@ export function buildAppRouter(
           if (!Number.isFinite(completedAt.getTime()) || completedAt.getTime() > now + 5 * 60_000) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid activity timestamp.' });
           }
+
           const profileNow = new Date();
           await db.insert(schema.users).values({
             id: ctx.user.id,
@@ -457,74 +497,90 @@ export function buildAppRouter(
             updatedAt: profileNow,
             lastSignInAt: ctx.user.lastSignInAt ? new Date(ctx.user.lastSignInAt) : profileNow,
           }).onConflictDoNothing({ target: schema.users.id });
-          const inserted = await db.insert(schema.readingLogs).values({
-            userId: ctx.user.id,
-            sessionId: input.sessionId ?? randomUUID(),
-            contentId: input.contentId,
-            contentType: input.contentType,
-            bookNumber: input.bookNumber ?? null,
-            chapter: input.chapter ?? null,
-            translationCode: input.translationCode ?? null,
-            startVerse: input.startVerse ?? null,
-            endVerse: input.endVerse ?? null,
-            timeSpent: input.timeSpent,
-            versesRead: input.versesRead ?? 0,
-            scrollDepth: input.scrollDepth,
-            completedAt: completedAt.getTime() > now ? new Date(now) : completedAt,
-            clientLogId: input.clientLogId,
-          }).onConflictDoNothing({ target: schema.readingLogs.clientLogId }).returning({ id: schema.readingLogs.id });
+
+          const translationCode = input.translationCode ?? input.translation ?? null;
+          const translation = input.translation ?? input.translationCode ?? null;
+          const inserted: Array<{ id: number }> = await databaseService.withReadingLogsDb(ctx.user.id, (readingDb: any) =>
+            readingDb.insert(schema.readingLogs).values({
+              userId: ctx.user.id,
+              sessionId: input.sessionId ?? randomUUID(),
+              contentId: input.contentId,
+              contentType: input.contentType,
+              bookNumber: input.bookNumber ?? null,
+              chapter: input.chapter ?? null,
+              translation,
+              translationCode,
+              startVerse: input.startVerse ?? null,
+              endVerse: input.endVerse ?? null,
+              timeSpent: input.timeSpent,
+              versesRead: input.versesRead ?? 0,
+              scrollDepth: input.scrollDepth,
+              completedAt: completedAt.getTime() > now ? new Date(now) : completedAt,
+              clientLogId: input.clientLogId,
+            }).onConflictDoNothing({ target: schema.readingLogs.clientLogId }).returning({ id: schema.readingLogs.id }),
+          );
           return { recorded: inserted.length > 0 };
         }),
       summary: protectedProcedure.query(async ({ ctx }) => {
-        const db = databaseService.getContentDb();
         const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-        const [aggregateRows, dailyRows] = await Promise.all([
-          db.select({
-            totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
-            totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
-            totalVersesRead: sql<number>`coalesce(sum(${schema.readingLogs.versesRead}), 0)::int`,
-            bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
-            devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
-            hymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
-            completedSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedBibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedDevotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            completedHymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
-            uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
-            uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
-            lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
-            weekSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
-            monthSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
-          }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, ctx.user.id)),
-          db.select({
-            day: sql<string>`to_char(date_trunc('day', ${schema.readingLogs.completedAt}), 'YYYY-MM-DD')`,
-            sessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
-            seconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+        const { aggregateRows, dailyRows, recentRows } = await databaseService.withReadingLogsDb(ctx.user.id, async (readingDb: any) => {
+          const [aggregateRows, dailyRows] = await Promise.all([
+            readingDb.select({
+              totalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
+              totalSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+              // Sync segments store cumulative verse totals; take the max once per session.
+              totalVersesRead: sql<number>`coalesce((select sum(session_verses) from (select max(verses_read) as session_verses from reading_logs where user_id = ${ctx.user.id} group by session_id) reading_session_totals), 0)::int`,
+              bibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+              devotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional')::int`,
+              hymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn')::int`,
+              completedSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+              completedBibleSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+              completedDevotionalSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'devotional' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+              completedHymnSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.contentType} = 'hymn' and coalesce(${schema.readingLogs.scrollDepth}, 0) >= 90)::int`,
+              uniqueChapters: sql<number>`count(distinct ${schema.readingLogs.contentId}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter')::int`,
+              uniqueBooks: sql<number>`count(distinct ${schema.readingLogs.bookNumber}) filter (where ${schema.readingLogs.contentType} = 'bible_chapter' and ${schema.readingLogs.bookNumber} is not null)::int`,
+              lastActivityAt: sql<Date | null>`max(${schema.readingLogs.completedAt})`,
+              weekSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '7 days')::int`,
+              monthSessions: sql<number>`count(distinct ${schema.readingLogs.sessionId}) filter (where ${schema.readingLogs.completedAt} >= now() - interval '30 days')::int`,
+            }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, ctx.user.id)),
+            readingDb.select({
+              day: sql<string>`to_char(date_trunc('day', ${schema.readingLogs.completedAt}), 'YYYY-MM-DD')`,
+              sessions: sql<number>`count(distinct ${schema.readingLogs.sessionId})::int`,
+              seconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+            }).from(schema.readingLogs)
+              .where(and(eq(schema.readingLogs.userId, ctx.user.id), gte(schema.readingLogs.completedAt, since)))
+              .groupBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`)
+              .orderBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`),
+          ]);
+
+          const recentRows = await readingDb.select({
+            sessionId: schema.readingLogs.sessionId,
+            contentId: schema.readingLogs.contentId,
+            contentType: schema.readingLogs.contentType,
+            bookNumber: sql<number | null>`max(${schema.readingLogs.bookNumber})`,
+            chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
+            bookName: sql<string | null>`max(${schema.bibleBooks.name})`,
+            translation: sql<string | null>`coalesce(max(${schema.readingLogs.translation}), max(${schema.readingLogs.translationCode}))`,
+            translationCode: sql<string | null>`coalesce(max(${schema.readingLogs.translationCode}), max(${schema.readingLogs.translation}))`,
+            versionName: sql<string | null>`max(${schema.bibleTranslations.fullName})`,
+            startVerse: sql<number | null>`min(${schema.readingLogs.startVerse})`,
+            endVerse: sql<number | null>`max(${schema.readingLogs.endVerse})`,
+            timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+            versesRead: sql<number>`coalesce(max(${schema.readingLogs.versesRead}), 0)::int`,
+            scrollDepth: sql<number | null>`max(${schema.readingLogs.scrollDepth})`,
+            completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
           }).from(schema.readingLogs)
-            .where(and(eq(schema.readingLogs.userId, ctx.user.id), gte(schema.readingLogs.completedAt, since)))
-            .groupBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`)
-            .orderBy(sql`date_trunc('day', ${schema.readingLogs.completedAt})`),
-        ]);
-        const recentRows = await db.select({
-          sessionId: schema.readingLogs.sessionId,
-          contentId: schema.readingLogs.contentId,
-          contentType: schema.readingLogs.contentType,
-          bookNumber: sql<number | null>`max(${schema.readingLogs.bookNumber})`,
-          chapter: sql<number | null>`max(${schema.readingLogs.chapter})`,
-          bookName: sql<string | null>`max(${schema.bibleBooks.name})`,
-          translationCode: sql<string | null>`max(${schema.readingLogs.translationCode})`,
-          startVerse: sql<number | null>`min(${schema.readingLogs.startVerse})`,
-          endVerse: sql<number | null>`max(${schema.readingLogs.endVerse})`,
-          timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
-          versesRead: sql<number>`coalesce(max(${schema.readingLogs.versesRead}), 0)::int`,
-          scrollDepth: sql<number | null>`max(${schema.readingLogs.scrollDepth})`,
-          completedAt: sql<Date>`max(${schema.readingLogs.completedAt})`,
-        }).from(schema.readingLogs)
-          .leftJoin(schema.bibleBooks, eq(schema.readingLogs.bookNumber, schema.bibleBooks.bookNumber))
-          .where(eq(schema.readingLogs.userId, ctx.user.id))
-          .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
-          .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
-          .limit(12);
+            .leftJoin(schema.bibleBooks, eq(schema.bibleBooks.bookNumber, schema.readingLogs.bookNumber))
+            .leftJoin(schema.bibleTranslations, eq(
+              schema.bibleTranslations.code,
+              sql`coalesce(${schema.readingLogs.translationCode}, ${schema.readingLogs.translation})`,
+            ))
+            .where(eq(schema.readingLogs.userId, ctx.user.id))
+            .groupBy(schema.readingLogs.sessionId, schema.readingLogs.contentId, schema.readingLogs.contentType)
+            .orderBy(desc(sql`max(${schema.readingLogs.completedAt})`))
+            .limit(12);
+          return { aggregateRows, dailyRows, recentRows };
+        });
         const aggregate = aggregateRows[0];
         const dayKeys = new Set(dailyRows.map((row: { day: string }) => row.day));
         let streakDays = 0;
@@ -558,6 +614,7 @@ export function buildAppRouter(
         };
       }),
     }),
+
 
     userActivity: createRouter({
       list: strictAdminProcedure
@@ -718,39 +775,6 @@ export function buildAppRouter(
             }),
             total,
           };
-        }),
-      detail: strictAdminProcedure
-        .input(z.object({
-          userId: z.string().uuid(),
-          limit: z.number().int().min(1).max(100).default(30),
-          offset: z.number().int().min(0).max(100000).default(0),
-        }))
-        .query(async ({ input }) => {
-          const contentDb = databaseService.getContentDb();
-          const rows = await contentDb.select({
-            id: schema.readingLogs.id,
-            contentId: schema.readingLogs.contentId,
-            contentType: schema.readingLogs.contentType,
-            bookNumber: schema.readingLogs.bookNumber,
-            bookName: schema.bibleBooks.name,
-            chapter: schema.readingLogs.chapter,
-            translationCode: schema.readingLogs.translationCode,
-            startVerse: schema.readingLogs.startVerse,
-            endVerse: schema.readingLogs.endVerse,
-            versesRead: schema.readingLogs.versesRead,
-            timeSpent: schema.readingLogs.timeSpent,
-            scrollDepth: schema.readingLogs.scrollDepth,
-            completedAt: schema.readingLogs.completedAt,
-          }).from(schema.readingLogs)
-            .leftJoin(schema.bibleBooks, eq(schema.readingLogs.bookNumber, schema.bibleBooks.bookNumber))
-            .where(eq(schema.readingLogs.userId, input.userId))
-            .orderBy(desc(schema.readingLogs.completedAt))
-            .limit(input.limit)
-            .offset(input.offset);
-          const countRows = await contentDb.select({
-            count: sql<number>`count(*)::int`,
-          }).from(schema.readingLogs).where(eq(schema.readingLogs.userId, input.userId));
-          return { items: rows, total: countRows[0]?.count ?? 0 };
         }),
     }),
 

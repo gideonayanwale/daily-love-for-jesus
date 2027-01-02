@@ -27,6 +27,9 @@ export interface ReadingLogItemDto {
   contentType?: 'bible_chapter' | 'devotional' | 'hymn' | 'reading_assignment';
   bookNumber?: number;
   chapter?: number;
+  translation?: string;
+  startVerse?: number;
+  endVerse?: number;
   timeSpent?: number;
   versesRead?: number;
   scrollDepth?: number;
@@ -490,6 +493,7 @@ export class CommunityService {
     const db = this.dbService.getDb();
     const syncedIds: string[] = [];
     const skippedDuplicateIds: string[] = [];
+    const pendingRows: Array<typeof schema.readingLogs.$inferInsert> = [];
 
     for (const log of logs) {
       if (!log || typeof log.clientLogId !== 'string' || log.clientLogId.length > 128 ||
@@ -499,6 +503,9 @@ export class CommunityService {
       const completedAt = new Date(log.completedAt);
       if (Number.isNaN(completedAt.getTime()) || completedAt.getTime() > Date.now() + 5 * 60 * 1000) {
         throw new BadRequestException('Reading log completion time is invalid.');
+      }
+      if (log.startVerse !== undefined && log.endVerse !== undefined && log.endVerse < log.startVerse) {
+        throw new BadRequestException('A reading record has an invalid verse range.');
       }
       if (log.groupId !== undefined && log.groupId !== null) {
         const membership = await db
@@ -515,36 +522,48 @@ export class CommunityService {
         }
       }
 
-      const existing = await db
-        .select()
-        .from(schema.readingLogs)
-        .where(and(
-          eq(schema.readingLogs.userId, userId),
-          eq(schema.readingLogs.clientLogId, log.clientLogId),
-        ))
-        .limit(1);
-
-      if (existing.length > 0) {
-        skippedDuplicateIds.push(log.clientLogId);
-        continue;
-      }
-
-      await db.insert(schema.readingLogs).values({
+      pendingRows.push({
         userId,
         groupId: log.groupId ?? null,
         contentId: log.contentId,
         contentType: log.contentType ?? 'bible_chapter',
         bookNumber: log.bookNumber ?? null,
         chapter: log.chapter ?? null,
+        translation: log.translation ?? null,
+        startVerse: log.startVerse ?? null,
+        endVerse: log.endVerse ?? null,
         timeSpent: Math.min(Math.max(Number(log.timeSpent) || 0, 0), 86400),
         scrollDepth: Math.min(Math.max(Number(log.scrollDepth) || 0, 0), 100),
         completedAt,
         clientLogId: log.clientLogId,
         syncedAt: new Date(),
       });
-
-      syncedIds.push(log.clientLogId);
     }
+
+    await this.dbService.withReadingLogsDb(userId, async (readingDb: any) => {
+      for (const row of pendingRows) {
+        const existing = await readingDb
+          .select({ id: schema.readingLogs.id })
+          .from(schema.readingLogs)
+          .where(and(
+            eq(schema.readingLogs.userId, userId),
+            eq(schema.readingLogs.clientLogId, row.clientLogId!),
+          ))
+          .limit(1);
+
+        if (existing.length > 0) {
+          skippedDuplicateIds.push(row.clientLogId!);
+          continue;
+        }
+
+        const inserted = await readingDb.insert(schema.readingLogs).values(row)
+          .onConflictDoNothing({ target: schema.readingLogs.clientLogId })
+          .returning({ id: schema.readingLogs.id });
+
+        if (inserted.length) syncedIds.push(row.clientLogId!);
+        else skippedDuplicateIds.push(row.clientLogId!);
+      }
+    });
 
     return {
       success: true,
@@ -600,39 +619,47 @@ export class CommunityService {
 
     const studentUserIds = students.map((s: any) => s.userId);
 
-    const readingAggregations = await db
-      .select({
-        userId: schema.readingLogs.userId,
-        totalChaptersRead: sql<number>`count(distinct ${schema.readingLogs.contentId})::int`,
-        totalTimeSpentSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
-        lastCompletedAt: sql<string>`max(${schema.readingLogs.completedAt})`,
-      })
-      .from(schema.readingLogs)
-      .where(and(inArray(schema.readingLogs.userId, studentUserIds), eq(schema.readingLogs.groupId, groupId)))
-      .groupBy(schema.readingLogs.userId);
+    const { readingAggregations, recentReadingDates } = await this.dbService.withReadingLogsDb(
+      userId,
+      async (readingDb: any) => {
+        const readingAggregations = await readingDb
+          .select({
+            userId: schema.readingLogs.userId,
+            totalChaptersRead: sql<number>`count(distinct ${schema.readingLogs.contentId})::int`,
+            totalTimeSpentSeconds: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+            lastCompletedAt: sql<string>`max(${schema.readingLogs.completedAt})`,
+          })
+          .from(schema.readingLogs)
+          .where(and(inArray(schema.readingLogs.userId, studentUserIds), eq(schema.readingLogs.groupId, groupId)))
+          .groupBy(schema.readingLogs.userId);
+
+        const recentReadingDates = await readingDb
+          .select({
+            userId: schema.readingLogs.userId,
+            readingDate: sql<string>`to_char(${schema.readingLogs.completedAt}, 'YYYY-MM-DD')`,
+          })
+          .from(schema.readingLogs)
+          .where(
+            and(
+              inArray(schema.readingLogs.userId, studentUserIds),
+              eq(schema.readingLogs.groupId, groupId),
+              sql`${schema.readingLogs.completedAt} >= now() - interval '60 days'`,
+            ),
+          )
+          .groupBy(
+            schema.readingLogs.userId,
+            sql`to_char(${schema.readingLogs.completedAt}, 'YYYY-MM-DD')`,
+          )
+          .orderBy(desc(sql`to_char(${schema.readingLogs.completedAt}, 'YYYY-MM-DD')`));
+
+        return { readingAggregations, recentReadingDates };
+      },
+    );
 
     const aggMap = new Map<string, any>(
       readingAggregations.map((a: any) => [a.userId, a]),
     );
 
-    const recentReadingDates = await db
-      .select({
-        userId: schema.readingLogs.userId,
-        readingDate: sql<string>`to_char(${schema.readingLogs.completedAt}, 'YYYY-MM-DD')`,
-      })
-      .from(schema.readingLogs)
-      .where(
-        and(
-          inArray(schema.readingLogs.userId, studentUserIds),
-          eq(schema.readingLogs.groupId, groupId),
-          sql`${schema.readingLogs.completedAt} >= now() - interval '60 days'`,
-        ),
-      )
-      .groupBy(
-        schema.readingLogs.userId,
-        sql`to_char(${schema.readingLogs.completedAt}, 'YYYY-MM-DD')`,
-      )
-      .orderBy(desc(sql`to_char(${schema.readingLogs.completedAt}, 'YYYY-MM-DD')`));
 
     const userDatesMap = new Map<string, Set<string>>();
     for (const row of recentReadingDates) {
@@ -942,40 +969,47 @@ export class CommunityService {
 
     const studentIds = students.map((s: any) => s.userId);
 
-    const currentWeekLogs =
-      studentIds.length > 0
-        ? await db
-            .select({
-              userId: schema.readingLogs.userId,
-              chaptersCount: sql<number>`count(distinct ${schema.readingLogs.contentId})::int`,
-              timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
-            })
-            .from(schema.readingLogs)
-            .where(
-              and(
-                inArray(schema.readingLogs.userId, studentIds),
-                eq(schema.readingLogs.groupId, groupId),
-                sql`${schema.readingLogs.completedAt} >= now() - interval '7 days'`,
-              ),
-            )
-            .groupBy(schema.readingLogs.userId)
-        : [];
+    const { currentWeekLogs, previousWeekLogs } = await this.dbService.withReadingLogsDb(
+      userId,
+      async (readingDb: any) => {
+        const currentWeekLogs =
+          studentIds.length > 0
+            ? await readingDb
+                .select({
+                  userId: schema.readingLogs.userId,
+                  chaptersCount: sql<number>`count(distinct ${schema.readingLogs.contentId})::int`,
+                  timeSpent: sql<number>`coalesce(sum(${schema.readingLogs.timeSpent}), 0)::int`,
+                })
+                .from(schema.readingLogs)
+                .where(
+                  and(
+                    inArray(schema.readingLogs.userId, studentIds),
+                    eq(schema.readingLogs.groupId, groupId),
+                    sql`${schema.readingLogs.completedAt} >= now() - interval '7 days'`,
+                  ),
+                )
+                .groupBy(schema.readingLogs.userId)
+            : [];
 
-    const previousWeekLogs =
-      studentIds.length > 0
-        ? await db
-            .select({
-              chaptersCount: sql<number>`count(distinct ${schema.readingLogs.contentId})::int`,
-            })
-            .from(schema.readingLogs)
-            .where(
-              and(
-                inArray(schema.readingLogs.userId, studentIds),
-                eq(schema.readingLogs.groupId, groupId),
-                sql`${schema.readingLogs.completedAt} >= now() - interval '14 days' AND ${schema.readingLogs.completedAt} < now() - interval '7 days'`,
-              ),
-            )
-        : [];
+        const previousWeekLogs =
+          studentIds.length > 0
+            ? await readingDb
+                .select({
+                  chaptersCount: sql<number>`count(distinct ${schema.readingLogs.contentId})::int`,
+                })
+                .from(schema.readingLogs)
+                .where(
+                  and(
+                    inArray(schema.readingLogs.userId, studentIds),
+                    eq(schema.readingLogs.groupId, groupId),
+                    sql`${schema.readingLogs.completedAt} >= now() - interval '14 days' AND ${schema.readingLogs.completedAt} < now() - interval '7 days'`,
+                  ),
+                )
+            : [];
+
+        return { currentWeekLogs, previousWeekLogs };
+      },
+    );
 
     const currentWeekTotalChapters = currentWeekLogs.reduce(
       (acc: number, row: any) => acc + row.chaptersCount,
@@ -1247,15 +1281,17 @@ export class CommunityService {
       );
     const totalStudents = studentCountResult[0]?.count ?? 0;
 
-    const activeWeekResult = await db
-      .select({ count: sql<number>`count(distinct ${schema.readingLogs.userId})::int` })
-      .from(schema.readingLogs)
-      .where(
-        and(
-          eq(schema.readingLogs.groupId, groupId),
-          sql`${schema.readingLogs.completedAt} >= now() - interval '7 days'`,
+    const activeWeekResult = await this.dbService.withReadingLogsDb(userId, (readingDb: any) =>
+      readingDb
+        .select({ count: sql<number>`count(distinct ${schema.readingLogs.userId})::int` })
+        .from(schema.readingLogs)
+        .where(
+          and(
+            eq(schema.readingLogs.groupId, groupId),
+            sql`${schema.readingLogs.completedAt} >= now() - interval '7 days'`,
+          ),
         ),
-      );
+    );
     const activeThisWeek = activeWeekResult[0]?.count ?? 0;
 
     const latestAssignments = await db

@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { getSupabaseAccessToken } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Loader2, Crown, ShieldCheck, UserCheck, RefreshCw } from 'lucide-react';
+import { useDatabaseRealtimeRefresh } from '@/hooks/useDatabaseRealtimeRefresh';
 
 type DirectoryUser = {
   id: string;
@@ -124,6 +125,8 @@ export default function CommunityOwnerAdmin() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Async role data is loaded from authenticated admin endpoints.
     void loadAdminData();
   }, [loadAdminData]);
+
+  useDatabaseRealtimeRefresh(loadAdminData);
 
   const decideCommunity = async (item: PendingCommunity, approve: boolean) => {
     const ownerUserId = ownerSelections[item.community.id] || item.creator?.id || '';

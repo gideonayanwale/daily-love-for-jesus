@@ -37,7 +37,7 @@ export default function Dashboard() {
   const today = new Date();
 
   const { data: devotional, isLoading: devLoading } = trpc.devotional.today.useQuery();
-  const { data: activity } = trpc.activity.summary.useQuery(undefined, { enabled: !!user, refetchInterval: 30_000, refetchOnWindowFocus: true });
+  const { data: activity } = trpc.activity.summary.useQuery(undefined, { enabled: !!user, refetchOnWindowFocus: true });
 
   const { data: myCommunities } = trpc.community.myCommunities.useQuery(undefined, { enabled: !!user });
   const communityRole = myCommunities?.some((community) => community.role === 'COMMUNITY_OWNER')

@@ -13,6 +13,7 @@
 import { env } from "./env";
 import * as schema from "@db/schema";
 import * as relations from "@db/relations";
+import { sql } from "drizzle-orm";
 
 const fullSchema = { ...schema, ...relations };
 
@@ -70,6 +71,41 @@ export async function getSupabaseDb(): Promise<any> {
   }
 
   return supabaseInstance;
+}
+
+// ─── Least-privilege reading activity connection ─────────────────────────────
+// This pool uses a dedicated NOBYPASSRLS role. Every operation runs inside a
+// transaction with a transaction-local, verified Supabase user ID. Never use
+// the owner connection for personal reading-history reads or writes.
+let readingLogsInstance: any = null;
+
+export async function withReadingLogsDb<T>(
+  userId: string,
+  operation: (tx: any) => Promise<T>,
+): Promise<T> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+    throw new Error("A verified user identity is required for reading activity.");
+  }
+  if (!env.neonReadingLogsDatabaseUrl) {
+    throw new Error("Secure reading activity storage is unavailable; configure NEON_READING_LOGS_DATABASE_URL.");
+  }
+
+  if (!readingLogsInstance) {
+    const { default: postgres } = await import("postgres");
+    const { drizzle } = await import("drizzle-orm/postgres-js");
+    const client = postgres(env.neonReadingLogsDatabaseUrl, {
+      ssl: "require",
+      max: 5,
+      idle_timeout: 20,
+      connect_timeout: 10,
+    });
+    readingLogsInstance = { client, db: drizzle(client, { schema: fullSchema }) };
+  }
+
+  return readingLogsInstance.db.transaction(async (tx: any) => {
+    await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+    return operation(tx);
+  });
 }
 
 // ─── Primary DB Selector ────────────────────────────────────────────────────
