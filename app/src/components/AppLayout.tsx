@@ -53,7 +53,7 @@ export default function AppLayout() {
     enabled: isAuthenticated,
     staleTime: 60_000,
   });
-  const canManageTeachers = (myCommunities ?? []).some(
+  const canManageTeachers = isSuperAdmin || user?.role === 'elevated_admin' || (myCommunities ?? []).some(
     (community) => community.role === 'COMMUNITY_OWNER' || community.role === 'COMMUNITY_ADMIN',
   );
   // The server-derived list includes platform admins and community owners/admins.
