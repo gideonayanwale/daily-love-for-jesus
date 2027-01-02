@@ -16,6 +16,7 @@ import { DevotionalsService } from '../devotionals/devotionals.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { FavoritesService } from '../favorites/favorites.service';
 import { CommunityService } from '../community/community.service';
+import { canUseElevatedAdminProcedures } from './admin-procedure-access';
 import * as cookie from 'cookie';
 import { buildGatheringRouter } from './gathering.router';
 import { buildReadingJourneyRouter } from './reading-journey.router';
