@@ -495,7 +495,16 @@ export function buildAppRouter(
           ))
           .orderBy(desc(schema.notifications.createdAt))
           .limit(1);
-        const realtimeDelivered = firstNotificationId.length > 0 && result.realtimeRecipients > 0;
+        const sharedRealtimeDelivered = firstNotificationId.length > 0
+          ? await publishNotificationBroadcast({
+              id: firstNotificationId[0].id,
+              title: input.title,
+              body: input.body,
+              category: input.category,
+              createdAt: createdAt.toISOString(),
+            })
+          : false;
+        const realtimeDelivered = result.realtimeRecipients > 0 || sharedRealtimeDelivered;
         return { success: true, recipientCount: result.recipientCount, realtimeDelivered };
       }),
     }),
