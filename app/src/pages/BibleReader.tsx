@@ -42,6 +42,18 @@ import {
 } from "@/lib/yorubaAudio";
 
 
+const YORUBA_TRANSLATION_CODES = new Set([
+  "OYCB",
+  "DABIBLE_YO",
+  "YBCV",
+  "YCE",
+  "YOROLD",
+  "YORBS",
+  "YOR1969",
+  "YOR1980",
+  "YORBSN",
+]);
+
 const HIGHLIGHT_COLORS = [
   { id: "amber", bg: "bg-amber-100/80 dark:bg-amber-950/40 text-amber-900 border-amber-300" },
   { id: "emerald", bg: "bg-emerald-100/80 dark:bg-emerald-950/40 text-emerald-900 border-emerald-300" },
@@ -64,7 +76,9 @@ export default function BibleReader() {
     const language = new URLSearchParams(window.location.search).get("language");
     const preferred = localStorage.getItem("preferred_bible_translation");
     if (language === "yo") {
-      return "OYCB";
+      return preferred && YORUBA_TRANSLATION_CODES.has(preferred.toUpperCase())
+        ? preferred
+        : "OYCB";
     }
     return preferred || "KJV";
   });
@@ -123,7 +137,7 @@ export default function BibleReader() {
     localStorage.setItem("preferred_bible_translation", newTrans);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      if (newTrans === "DABIBLE_YO" || newTrans === "OYCB") next.set("language", "yo");
+      if (YORUBA_TRANSLATION_CODES.has(newTrans.toUpperCase())) next.set("language", "yo");
       else next.set("language", "en");
       return next;
     }, { replace: true });

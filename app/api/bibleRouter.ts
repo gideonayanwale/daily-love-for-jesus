@@ -61,6 +61,9 @@ export const bibleRouter = createRouter({
         if (aliases.includes("NIV")) return;
         for (const alias of aliases) merged.set(alias, item);
       };
+      for (const item of POPULAR_TRANSLATIONS) add(item);
+      // Catalog rows are processed last; Map.set intentionally replaces static
+      // fallbacks so database delivery metadata (including OYCB external mode) wins.
       for (const row of catalog) {
         add({
           code: row.code,
@@ -76,7 +79,6 @@ export const bibleRouter = createRouter({
           attribution: row.attribution,
         });
       }
-      for (const item of POPULAR_TRANSLATIONS) add(item);
       return [...new Set(merged.values())];
     } catch {
       return POPULAR_TRANSLATIONS;
@@ -224,12 +226,62 @@ export const bibleRouter = createRouter({
       })
     )
     .query(async ({ input }) => {
-      return bibleService.compareVerse(
-        input.bookNumber,
-        input.chapter,
-        input.verse,
-        input.translations ?? ["KJV", "WEB", "ESV"]
+      const requestedVersions = input.translations?.length
+        ? input.translations
+        : ["KJV", "WEB", "ESV"];
+      const selectedVersions = [...new Set(
+        requestedVersions.map((value) => value.toUpperCase()).filter((value) => value !== "NIV"),
+      )];
+      const versions = selectedVersions.length > 0 ? selectedVersions : ["KJV", "WEB", "ESV"];
+
+      let db: Awaited<ReturnType<typeof getDb>> | null = null;
+      try {
+        db = await getDb();
+      } catch {
+        // Continue with provider fallback when the content database is unavailable.
+      }
+
+      const results = await Promise.allSettled(
+        versions.map(async (translation) => {
+          if (db) {
+            try {
+              const rows = await db
+                .select({ text: bibleVerses.text })
+                .from(bibleVerses)
+                .where(and(
+                  eq(bibleVerses.translation, translation),
+                  eq(bibleVerses.bookNumber, input.bookNumber),
+                  eq(bibleVerses.chapter, input.chapter),
+                  eq(bibleVerses.verse, input.verse),
+                ))
+                .limit(1);
+              if (rows[0]) {
+                return {
+                  translation,
+                  text: rows[0].text,
+                  fullName: POPULAR_TRANSLATIONS.find(
+                    (item) => (item.code ?? item.shortName).toUpperCase() === translation,
+                  )?.fullName,
+                };
+              }
+            } catch {
+              // Use the configured provider for translations not available locally.
+            }
+          }
+
+          const remote = await bibleService.compareVerse(
+            input.bookNumber,
+            input.chapter,
+            input.verse,
+            [translation],
+          );
+          return remote[0] ?? {
+            translation,
+            text: "Verse not found in this translation",
+          };
+        }),
       );
+      return results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
     }),
 
   search: publicQuery

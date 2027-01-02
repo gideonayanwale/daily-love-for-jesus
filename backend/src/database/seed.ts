@@ -209,6 +209,7 @@ And there proclaim: "My God, how great Thou art!"`,
 // ─── 3. Inaugural Sample Devotionals ──────────────────────────────────────────
 const DEVOTIONALS = [
   {
+    seedKey: 'seed:inaugural:walking-in-the-light',
     title: 'Walking in the Light of His Unfailing Love',
     scripture: 'Psalm 36:7',
     scriptureText: 'How priceless is your unfailing love, O God! People take refuge in the shadow of your wings.',
@@ -224,6 +225,7 @@ Let this love overflow through your words today. Show patience where there is fr
     devotionalDate: new Date(),
   },
   {
+    seedKey: 'seed:inaugural:strength-for-the-weary-soul',
     title: 'Strength for the Weary Soul',
     scripture: 'Isaiah 40:31',
     scriptureText: 'But those who hope in the Lord will renew their strength. They will soar on wings like eagles; they will run and not grow weary, they will walk and not be faint.',
@@ -292,7 +294,8 @@ async function seed() {
     for (const dev of DEVOTIONALS) {
       await db
         .insert(schema.devotionals)
-        .values(dev);
+        .values(dev)
+        .onConflictDoNothing({ target: schema.devotionals.seedKey });
     }
     console.log('✅ Daily Devotionals seeded successfully!');
 

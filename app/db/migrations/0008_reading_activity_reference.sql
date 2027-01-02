@@ -12,5 +12,4 @@ alter table public.reading_logs
 create index if not exists idx_reading_logs_user_book_chapter
   on public.reading_logs(user_id, book_number, chapter, completed_at desc);
 
-create index if not exists idx_reading_logs_user_session
-  on public.reading_logs(user_id, session_id);
+-- The session index is created by 0007 and normalized by the later dedupe migration.

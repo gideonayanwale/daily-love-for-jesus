@@ -300,16 +300,56 @@ export class BibleService {
     verse: number,
     translations: string[] = ['KJV', 'WEB', 'ESV'],
   ) {
-    const versions = translations && translations.length > 0 ? translations.filter((code) => code.toUpperCase() !== 'NIV') : ['KJV', 'WEB', 'ESV'];
+    const requestedVersions = translations && translations.length > 0
+      ? translations
+      : ['KJV', 'WEB', 'ESV'];
+    const selectedVersions = [...new Set(
+      requestedVersions.map((code) => code.toUpperCase()).filter((code) => code !== 'NIV'),
+    )];
+    const versions = selectedVersions.length > 0 ? selectedVersions : ['KJV', 'WEB', 'ESV'];
+    let db: ReturnType<DatabaseService["getContentDb"]> | null = null;
+    try {
+      db = this.dbService.getContentDb();
+    } catch {
+      // A missing content DB must not prevent provider-backed verse comparison.
+    }
     const results = await Promise.allSettled(
       versions.map(async (trans) => {
-        const chapterVerses = await this.getChapter(trans, bookNumber, chapter);
+        const translation = trans.toUpperCase();
+        if (db) {
+          try {
+            const localRows = await db
+              .select({ text: schema.bibleVerses.text })
+            .from(schema.bibleVerses)
+            .where(and(
+              eq(schema.bibleVerses.translation, translation),
+              eq(schema.bibleVerses.bookNumber, bookNumber),
+              eq(schema.bibleVerses.chapter, chapter),
+              eq(schema.bibleVerses.verse, verse),
+            ))
+            .limit(1);
+            if (localRows[0]) {
+              const popularMeta = POPULAR_TRANSLATIONS.find(
+                (item) => (item.code ?? item.shortName).toUpperCase() === translation,
+              );
+              return {
+                translation,
+                text: localRows[0].text,
+                fullName: popularMeta?.fullName,
+              };
+            }
+          } catch {
+            // Fall back to the online provider if the local content database is unavailable.
+          }
+        }
+
+        const chapterVerses = await this.getChapter(translation, bookNumber, chapter);
         const match = chapterVerses.find((v) => v.verse === verse);
         const popularMeta = POPULAR_TRANSLATIONS.find(
-          (t) => t.shortName.toUpperCase() === trans.toUpperCase(),
+          (item) => (item.code ?? item.shortName).toUpperCase() === translation,
         );
         return {
-          translation: trans.toUpperCase(),
+          translation,
           text: match?.text ?? 'Verse not found in this translation',
           fullName: popularMeta?.fullName,
         };
@@ -317,10 +357,8 @@ export class BibleService {
     );
 
     const output: Array<{ translation: string; text: string; fullName?: string }> = [];
-    for (const r of results) {
-      if (r.status === 'fulfilled') {
-        output.push(r.value);
-      }
+    for (const result of results) {
+      if (result.status === 'fulfilled') output.push(result.value);
     }
     return output;
   }
