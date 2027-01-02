@@ -3140,6 +3140,44 @@ export class CommunityService {
     }
   }
 
+  async getChatArchiveMonitor(requesterId: string, status?: 'pending' | 'uploaded' | 'failed') {
+    await this.assertPlatformRole(requesterId, ['superadmin']);
+    const supabaseUrl = (
+      this.configService.get<string>('supabase.url') ||
+      process.env.SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      ''
+    ).replace(/\\/+$/, '');
+    const serviceRoleKey =
+      this.configService.get<string>('supabase.serviceRoleKey') ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      '';
+    if (!supabaseUrl || !serviceRoleKey) {
+      throw new ServiceUnavailableException('Supabase archive monitoring is not configured.');
+    }
+    const query = new URLSearchParams({
+      select: '*',
+      order: 'updated_at.desc',
+      limit: '100',
+    });
+    if (status) query.set('status', `eq.${status}`);
+    const response = await fetch(
+      `${supabaseUrl}/rest/v1/chat_message_archive_monitor?${query.toString()}`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      },
+    );
+    if (!response.ok) {
+      throw new ServiceUnavailableException(
+        `Unable to read Supabase archive monitoring records (HTTP ${response.status}).`,
+      );
+    }
+    return response.json();
+  }
+
   // ─── 7-Day Archive-Then-Purge Lifecycle ───────────────────────────────────
   /**
    * Expired community/group messages are removed from the live table only after
