@@ -218,10 +218,15 @@ export class ReadingTrackerService {
       return { synced: 0, remaining: (await this.getQueue()).length };
     }
 
-    const queue = await this.withQueueLock(() => this.getQueue());
-    if (queue.length === 0) return { synced: 0, remaining: 0 };
-
+    // Acquire the sync guard before the first await so two callers cannot
+    // snapshot and submit the same queue concurrently.
     this.isSyncing = true;
+    const queue = await this.withQueueLock(() => this.getQueue());
+    if (queue.length === 0) {
+      this.isSyncing = false;
+      return { synced: 0, remaining: 0 };
+    }
+
     const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
     const processedIds = new Set<string>();
     let processedCount = 0;
