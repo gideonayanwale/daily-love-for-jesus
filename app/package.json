@@ -21,7 +21,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "cross-env DRIZZLE_DB_TARGET=neon drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:push:neon": "cross-env NEON_DATABASE_URL=$NEON_DATABASE_URL drizzle-kit push",
     "db:push:supabase": "cross-env NEON_DATABASE_URL= drizzle-kit push",

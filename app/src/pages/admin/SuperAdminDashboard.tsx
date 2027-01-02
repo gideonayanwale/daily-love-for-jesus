@@ -253,7 +253,7 @@ export default function SuperAdminDashboard() {
                         </div>
                         <div className="rounded-xl bg-zinc-50 px-3 py-2.5 text-xs text-zinc-500 dark:bg-zinc-900">Joined {formatTimestamp(account.createdAt)} · {account.lastSignInAt ? `Last sign-in ${formatTimestamp(account.lastSignInAt)}` : "No sign-in recorded"}</div>
                       </div>
-                      
+
                     </article>
                   ))}
                 </div>

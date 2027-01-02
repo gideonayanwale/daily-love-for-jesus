@@ -44,6 +44,17 @@ export class AuthService {
       .where(eq(schema.users.id, userId))
       .returning();
 
-    return updated[0] ?? null;
+    const profile = updated[0];
+    if (!profile) return null;
+
+    // Profile edits are explicit writes, unlike request-time auth snapshots.
+    // Mirror only the edited fields so subsequent authenticated requests cannot
+    // overwrite them with stale values captured before this mutation.
+    const neonDb = this.dbService.getNeonDb();
+    if (neonDb) {
+      await neonDb.update(schema.users).set(updateData).where(eq(schema.users.id, userId));
+    }
+
+    return profile;
   }
 }
