@@ -62,6 +62,8 @@ export const bibleRouter = createRouter({
         for (const alias of aliases) merged.set(alias, item);
       };
       for (const item of POPULAR_TRANSLATIONS) add(item);
+      // Catalog rows are processed last; Map.set intentionally replaces static
+      // fallbacks so database delivery metadata (including OYCB external mode) wins.
       for (const row of catalog) {
         add({
           code: row.code,
