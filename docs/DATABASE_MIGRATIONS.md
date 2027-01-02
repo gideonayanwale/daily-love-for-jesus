@@ -62,6 +62,15 @@ so fresh environments can reproduce the same authority and group setup:
 - `20270102165735_sync_platform_super_admin_profile_role.sql`
 - `20270102170434_platform_admin_role_rpcs.sql`
 
+- `20270102190949_platform_admin_authority_and_role_rpcs_20270102.sql`
+
+The final migration adds the restricted `platform_admin_audit` table and replaces
+the initial role RPCs with invoker-security implementations. The current production
+functions are executable only by `service_role`, pin their search path, and verify
+the requester against `platform_admin_settings`. This later migration is also
+already recorded as applied; restore its source, but do not reapply it to the
+connected project.
+
 These are source restorations for versions already recorded as applied in the
 connected Supabase project. Do not manually reapply them to that project. Verify
 the Supabase migration history before any future migration operation. The
