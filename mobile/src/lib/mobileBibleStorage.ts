@@ -32,12 +32,18 @@ export async function saveOfflineChapter(
   bookNumber: number,
   chapter: number,
   verses: MobileVerse[]
-): Promise<void> {
+): Promise<boolean> {
   try {
+    if (!Array.isArray(verses) || verses.length === 0) return false;
     const key = makeChapterKey(translation, bookNumber, chapter);
     await AsyncStorage.setItem(key, JSON.stringify(verses));
+    const persisted = await AsyncStorage.getItem(key);
+    if (!persisted) return false;
+    const parsed = JSON.parse(persisted) as MobileVerse[];
+    return Array.isArray(parsed) && parsed.length === verses.length;
   } catch (err) {
     console.warn(`[MobileStorage] Failed to save chapter ${bookNumber}:${chapter}`, err);
+    return false;
   }
 }
 
@@ -101,15 +107,15 @@ export async function isVersionDownloaded(translation: string): Promise<boolean>
 export async function markVersionDownloaded(
   translation: string,
   metadata?: { downloadedAt: number; totalChapters?: number }
-): Promise<void> {
+): Promise<boolean> {
   try {
     const key = makeMetaKey(translation);
-    await AsyncStorage.setItem(
-      key,
-      JSON.stringify(metadata ?? { downloadedAt: Date.now() })
-    );
+    const value = JSON.stringify(metadata ?? { downloadedAt: Date.now() });
+    await AsyncStorage.setItem(key, value);
+    return (await AsyncStorage.getItem(key)) === value;
   } catch (err) {
     console.warn('[MobileStorage] Failed to mark version downloaded', err);
+    return false;
   }
 }
 
@@ -140,7 +146,8 @@ export async function downloadBook(
         text: r.text.replace(/<[^>]*>/g, '').trim(),
         translation: trans,
       }));
-      await saveOfflineChapter(trans, bookNumber, ch, verses);
+      const saved = await saveOfflineChapter(trans, bookNumber, ch, verses);
+      if (!saved) throw new Error(`Could not persist chapter ${bookNumber}:${ch}`);
       completed++;
     } catch {
       errors++;
@@ -171,6 +178,7 @@ export async function downloadWholeVersion(
 
   downloadLoop: for (const book of BIBLE_BOOKS) {
     for (let ch = 1; ch <= book.chapters; ch++) {
+      let chapterAvailable = false;
       try {
         let verses = await getOfflineChapter(trans, book.id, ch);
         if (!verses?.length) {
@@ -193,7 +201,8 @@ export async function downloadWholeVersion(
                 translation: trans,
               })).filter((row) => row.text.length > 0);
               if (!verses.length) throw new Error('The chapter response contained no readable verse text.');
-              await saveOfflineChapter(trans, book.id, ch, verses);
+              const saved = await saveOfflineChapter(trans, book.id, ch, verses);
+              if (!saved) throw new Error(`Could not persist ${trans} ${book.name} ${ch}`);
               const persisted = await getOfflineChapter(trans, book.id, ch);
               if (!persisted || persisted.length !== verses.length) {
                 throw new Error(`Could not verify local storage for ${trans} ${book.name} ${ch}`);
@@ -207,14 +216,18 @@ export async function downloadWholeVersion(
           }
           if (!verses?.length) throw lastError ?? new Error('Chapter download failed');
         }
+        chapterAvailable = Array.isArray(verses) && verses.length > 0;
+        if (!chapterAvailable) throw new Error(`No verified offline copy for ${trans} ${book.name} ${ch}`);
       } catch (error) {
         failedChapters++;
         consecutiveFailures++;
         console.warn(`[MobileStorage] Error downloading ${trans} ${book.name} ${ch}:`, error);
       }
+      if (chapterAvailable) {
+        consecutiveFailures = 0;
+        completedChapters++;
+      }
       if (consecutiveFailures >= 3) break downloadLoop;
-      if ((await getOfflineChapter(trans, book.id, ch))?.length) consecutiveFailures = 0;
-      completedChapters++;
       onProgress?.({
         completedChapters,
         totalChapters,
@@ -225,16 +238,19 @@ export async function downloadWholeVersion(
     }
   }
 
-  const success = failedChapters === 0 && completedChapters === totalChapters;
-  if (success) {
-    await markVersionDownloaded(trans, { downloadedAt: Date.now(), totalChapters: completedChapters });
-  }
+  const chaptersComplete = failedChapters === 0 && completedChapters === totalChapters;
+  const metadataSaved = chaptersComplete
+    ? await markVersionDownloaded(trans, { downloadedAt: Date.now(), totalChapters: completedChapters })
+    : false;
+  const success = chaptersComplete && metadataSaved;
   onProgress?.({
     completedChapters,
     totalChapters,
     percentage: Math.round((completedChapters / totalChapters) * 100),
     status: success ? 'completed' : 'error',
-    currentBookName: success ? undefined : `${failedChapters} chapters need retry`,
+    currentBookName: success ? undefined : failedChapters > 0
+      ? `${failedChapters} chapters need retry`
+      : 'Could not save download metadata',
   });
   return { success, completedChapters, totalChapters };
 }
