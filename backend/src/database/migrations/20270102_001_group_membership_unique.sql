@@ -1,6 +1,8 @@
 -- Ensure group membership upserts have a matching unique conflict target.
 -- Production Neon already has this key; IF NOT EXISTS makes this safe there.
 -- Existing duplicate rows are checked before adding the unique index.
+-- Keep the existing non-unique lookup index for now; removing it is a separate
+-- optional maintenance operation and is not required for membership correctness.
 DO $$
 BEGIN
   IF EXISTS (
@@ -17,5 +19,3 @@ $$;
 CREATE UNIQUE INDEX IF NOT EXISTS group_members_group_id_user_id_key
   ON public.group_members (group_id, user_id);
 
--- The unique index covers the same lookup path; remove the redundant non-unique index.
-DROP INDEX IF EXISTS public.idx_group_members_group_user;
