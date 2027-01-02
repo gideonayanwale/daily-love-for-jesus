@@ -55,18 +55,6 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
       )
     : sql`${schema.users.email} IS DISTINCT FROM ${data.email}`;
 
-  const neonUpdateSet: Partial<InsertUser> = {
-    ...updateSet,
-    // Reconcile canonical profile fields into Neon on later authenticated requests.
-    ...(data.name !== undefined ? { name: data.name } : {}),
-    ...(data.avatar !== undefined ? { avatar: data.avatar } : {}),
-  };
-  const neonConflictCondition = or(
-    conflictCondition,
-    ...(data.name !== undefined ? [sql`${schema.users.name} IS DISTINCT FROM ${data.name}`] : []),
-    ...(data.avatar !== undefined ? [sql`${schema.users.avatar} IS DISTINCT FROM ${data.avatar}`] : []),
-  );
-
   const accountDb = await getSupabaseDb();
   if (!accountDb) throw new Error("Supabase account database is unavailable.");
 
@@ -80,18 +68,36 @@ export async function upsertUser(data: InsertUser): Promise<User | undefined> {
     })
     .returning();
   const result = rows.at(0);
+  // The conditional upsert can return no row when another request already
+  // provisioned the account. Read canonical state before mirroring so a stale
+  // request snapshot can never roll back a newer explicit profile edit.
+  const canonicalUser = result ?? (await accountDb
+    .select()
+    .from(schema.users)
+    .where(eq(schema.users.id, data.id))
+    .limit(1)).at(0);
 
   const neonDb = await getNeonDb();
-  if (neonDb) {
+  if (neonDb && canonicalUser) {
+    const mirrorUpdateSet: Partial<InsertUser> = {
+      updatedAt: canonicalUser.updatedAt,
+      email: canonicalUser.email,
+      name: canonicalUser.name,
+      avatar: canonicalUser.avatar,
+      lastSignInAt: canonicalUser.lastSignInAt,
+    };
     await neonDb
       .insert(schema.users)
-      .values(values)
+      .values(canonicalUser)
       .onConflictDoUpdate({
         target: schema.users.id,
-        set: neonUpdateSet,
-        setWhere: neonConflictCondition,
+        set: mirrorUpdateSet,
+        // Only mirror a snapshot at least as recent as the Neon row. If a
+        // newer profile edit already reached Neon, this stale auth request
+        // becomes a no-op instead of reverting it.
+        setWhere: sql`${schema.users.updatedAt} <= ${canonicalUser.updatedAt}`,
       });
   }
 
-  return result;
+  return result ?? canonicalUser;
 }

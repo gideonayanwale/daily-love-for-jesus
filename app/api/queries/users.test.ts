@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getNeonDbMock, getSupabaseDbMock, eqMock, supabaseDb, neonDb } = vi.hoisted(() => {
-  const supabaseDb = { insert: vi.fn() };
+  const supabaseDb = { insert: vi.fn(), select: vi.fn() };
   const neonDb = { insert: vi.fn() };
   return {
     getNeonDbMock: vi.fn(),
@@ -20,7 +20,14 @@ vi.mock("drizzle-orm", () => ({
   ),
   or: vi.fn((...conditions: unknown[]) => ({ conditions, op: "or" })),
 }));
-vi.mock("@db/schema", () => ({ users: { id: "users.id", email: "users.email", lastSignInAt: "users.last_sign_in_at" } }));
+vi.mock("@db/schema", () => ({ users: {
+  id: "users.id",
+  email: "users.email",
+  lastSignInAt: "users.last_sign_in_at",
+  name: "users.name",
+  avatar: "users.avatar",
+  updatedAt: "users.updated_at",
+} }));
 vi.mock("./connection", () => ({
   getNeonDb: getNeonDbMock,
   getSupabaseDb: getSupabaseDbMock,
@@ -34,6 +41,8 @@ const profile = {
   name: "Test Member",
   avatar: null,
   role: "elevated_admin",
+  updatedAt: new Date("2027-01-01T00:00:00.000Z"),
+  lastSignInAt: null,
 };
 
 function deferred<T>() {
@@ -150,11 +159,6 @@ describe("upsertUser dual-database consistency", () => {
       set: expect.not.objectContaining({ name: expect.anything(), avatar: expect.anything() }),
       setWhere: expect.anything(),
     });
-    expect(mocks.neonConflict).toHaveBeenCalledWith({
-      target: "users.id",
-      set: expect.not.objectContaining({ name: expect.anything(), avatar: expect.anything() }),
-      setWhere: expect.anything(),
-    });
     expect(mocks.supabaseConflict).toHaveBeenCalledWith({
       target: "users.id",
       set: expect.not.objectContaining({ lastSignInAt: expect.anything() }),
@@ -174,8 +178,9 @@ describe("upsertUser dual-database consistency", () => {
       name: "Canonical Profile Name",
       avatar: "https://cdn.example.test/canonical-avatar.png",
     };
+    mocks.supabaseReturning.mockResolvedValue([canonicalProfile]);
 
-    await upsertUser(canonicalProfile as never);
+    await upsertUser(profile as never);
 
     expect(mocks.supabaseConflict).toHaveBeenCalledWith(expect.objectContaining({
       set: expect.not.objectContaining({ name: expect.anything(), avatar: expect.anything() }),
@@ -192,6 +197,7 @@ describe("upsertUser dual-database consistency", () => {
     const mocks = configureDbMocks();
     const lastSignInAt = new Date("2026-12-31T08:30:00.000Z");
 
+    mocks.supabaseReturning.mockResolvedValue([{ ...profile, lastSignInAt }]);
     await upsertUser({ ...profile, lastSignInAt } as never);
 
     expect(mocks.supabaseConflict).toHaveBeenCalledWith({
@@ -204,6 +210,57 @@ describe("upsertUser dual-database consistency", () => {
       set: expect.objectContaining({ lastSignInAt }),
       setWhere: expect.anything(),
     });
+  });
+
+  it("reloads canonical Supabase state when the conditional upsert returns no row", async () => {
+    const mocks = configureDbMocks();
+    const canonicalProfile = {
+      ...profile,
+      name: "Profile edited concurrently",
+      avatar: "https://cdn.example.test/concurrent-avatar.png",
+      updatedAt: new Date("2027-01-02T11:00:00.000Z"),
+    };
+    mocks.supabaseReturning.mockResolvedValue([]);
+    const limit = vi.fn().mockResolvedValue([canonicalProfile]);
+    const where = vi.fn().mockReturnValue({ limit });
+    const from = vi.fn().mockReturnValue({ where });
+    supabaseDb.select.mockReturnValue({ from });
+
+    await upsertUser({
+      ...profile,
+      name: "Stale request snapshot",
+      updatedAt: new Date("2027-01-02T09:00:00.000Z"),
+    } as never);
+
+    expect(supabaseDb.select).toHaveBeenCalledOnce();
+    expect(mocks.neonValues).toHaveBeenCalledWith(canonicalProfile);
+  });
+
+  it("guards Neon profile mirroring with the canonical Supabase update timestamp", async () => {
+    const mocks = configureDbMocks();
+    const canonicalProfile = {
+      ...profile,
+      name: "Newer canonical name",
+      avatar: "https://cdn.example.test/newer-avatar.png",
+      updatedAt: new Date("2027-01-02T10:00:00.000Z"),
+    };
+    mocks.supabaseReturning.mockResolvedValue([canonicalProfile]);
+
+    await upsertUser({
+      ...profile,
+      name: "Stale request snapshot",
+      updatedAt: new Date("2027-01-02T09:00:00.000Z"),
+    } as never);
+
+    expect(mocks.neonValues).toHaveBeenCalledWith(canonicalProfile);
+    const mirrorOptions = mocks.neonConflict.mock.calls[0][0];
+    expect(mirrorOptions.set).toEqual(expect.objectContaining({
+      name: canonicalProfile.name,
+      avatar: canonicalProfile.avatar,
+      updatedAt: canonicalProfile.updatedAt,
+    }));
+    expect(mirrorOptions.setWhere).toEqual(expect.objectContaining({ op: "sql" }));
+    expect(mirrorOptions.setWhere.values).toContain(canonicalProfile.updatedAt);
   });
 
   it("fails closed when the Supabase account database is unavailable", async () => {
