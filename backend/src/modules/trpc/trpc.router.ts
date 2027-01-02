@@ -1156,20 +1156,23 @@ export function buildAppRouter(
     }),
 
     telegram: createRouter({
-      status: adminProcedure.query(async () => {
+      status: adminProcedure.query(async ({ ctx }) => {
         const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
         const channelConfigured = Boolean(process.env.TELEGRAM_CHANNEL_ID?.trim());
         const webhookSecretConfigured = Boolean(process.env.TELEGRAM_WEBHOOK_SECRET?.trim());
-        if (!token) return { configured: false, channelConfigured, webhookSecretConfigured, canRegisterWebhook: false, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: null };
+        const forwardedProto = String(ctx.req.headers['x-forwarded-proto'] ?? ctx.req.protocol ?? 'https').split(',')[0].trim();
+        const host = String(ctx.req.headers['x-forwarded-host'] ?? ctx.req.headers.host ?? '').split(',')[0].trim();
+        const expectedWebhookUrl = host ? new URL('/api/telegram/webhook', forwardedProto + '://' + host).toString() : null;
+        if (!token) return { configured: false, channelConfigured, webhookSecretConfigured, canRegisterWebhook: false, reachable: false, webhookConfigured: false, webhookMatchesCurrentApi: false, pendingUpdateCount: 0, lastErrorMessage: null };
         try {
           const response = await fetch("https://api.telegram.org/bot" + token + "/getWebhookInfo", { signal: AbortSignal.timeout(8000) });
           const result = await response.json() as { ok?: boolean; description?: string; result?: { url?: string; pending_update_count?: number; last_error_message?: string } };
           if (!response.ok || result.ok !== true || !result.result) {
-            return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: channelConfigured && webhookSecretConfigured, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: result.description ?? "Telegram Bot API returned an unsuccessful response." };
+            return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: false, reachable: false, webhookConfigured: false, webhookMatchesCurrentApi: false, pendingUpdateCount: 0, lastErrorMessage: result.description ?? "Telegram Bot API returned an unsuccessful response." };
           }
-          return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: channelConfigured && webhookSecretConfigured, reachable: true, webhookConfigured: Boolean(result.result.url), pendingUpdateCount: result.result.pending_update_count ?? 0, lastErrorMessage: result.result.last_error_message ?? null };
+          return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: Boolean(expectedWebhookUrl && channelConfigured && webhookSecretConfigured && result.result.url !== expectedWebhookUrl), reachable: true, webhookConfigured: Boolean(result.result.url), webhookMatchesCurrentApi: Boolean(expectedWebhookUrl && result.result.url === expectedWebhookUrl), pendingUpdateCount: result.result.pending_update_count ?? 0, lastErrorMessage: result.result.last_error_message ?? null };
         } catch {
-          return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: channelConfigured && webhookSecretConfigured, reachable: false, webhookConfigured: false, pendingUpdateCount: 0, lastErrorMessage: "Could not reach the Telegram Bot API." };
+          return { configured: true, channelConfigured, webhookSecretConfigured, canRegisterWebhook: false, reachable: false, webhookConfigured: false, webhookMatchesCurrentApi: false, pendingUpdateCount: 0, lastErrorMessage: "Could not reach the Telegram Bot API." };
         }
       }),
       registerWebhook: adminProcedure.mutation(async ({ ctx }) => {
