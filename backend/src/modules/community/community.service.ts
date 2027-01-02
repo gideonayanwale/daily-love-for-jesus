@@ -1381,7 +1381,18 @@ export class CommunityService {
       .where(eq(schema.platformAdminSettings.id, 'primary'))
       .limit(1);
     if (settings[0]?.superAdminUserId) return settings[0].superAdminUserId;
-    return this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || null;
+
+    const bootstrapId = this.configService.get<string>('security.adminUserId') || process.env.ADMIN_USER_ID || '';
+    if (!bootstrapId) return null;
+    const bootstrapEmail = this.configService.get<string>('security.adminEmail') || process.env.ADMIN_EMAIL || '';
+    const bootstrapProfile = await accountDb.select({ email: schema.users.email })
+      .from(schema.users)
+      .where(eq(schema.users.id, bootstrapId))
+      .limit(1);
+    return isConfiguredSuperAdmin(
+      { id: bootstrapId, email: bootstrapProfile[0]?.email },
+      { userId: bootstrapId, email: bootstrapEmail },
+    ) ? bootstrapId : null;
   }
 
   private async syncRingMembershipForUsers(userIds: string[]): Promise<void> {
