@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { getDb } from "../queries/connection";
+import { getDb, getSupabaseDb } from "../queries/connection";
 import { withReadingLogsDb } from "../lib/db";
 import {
   groups,
   groupMembers,
+  communities,
+  communityMembers,
   readingLogs,
   announcements,
   attendanceSessions,
@@ -20,6 +22,7 @@ import {
   AuthorizationError,
 } from "../lib/rbac";
 import { sendTargetedPushNotification } from "../lib/pushNotifications";
+import { getPlatformRole, ensureAdminRingMembership, ensureAllAdminRingMemberships, callPlatformRoleRpc, syncAccountProfileToContentDb } from "../lib/admin-ring";
 
 export const communityRestRouter = new Hono();
 
@@ -32,6 +35,23 @@ const inviteCodeSchema = z.object({
 
 const joinGroupSchema = z.object({
   inviteCode: z.string().trim().min(4).max(10),
+});
+
+const createGroupSchema = z.object({
+  name: z.string().trim().min(3).max(80),
+  communityId: z.string().uuid().optional(),
+  category: z.string().trim().max(100).optional(),
+  description: z.string().max(1500).optional(),
+  privacySetting: z.enum(["public", "private"]).default("private"),
+});
+
+const roleChangeSchema = z.object({
+  targetUserId: z.string().uuid(),
+  targetRole: z.enum(["user", "admin", "elevated_admin"]),
+});
+
+const transferSuperAdminSchema = z.object({
+  targetUserId: z.string().uuid(),
 });
 
 const readingLogItemSchema = z.object({
@@ -75,6 +95,236 @@ function generateInviteCode(): string {
   }
   return result;
 }
+
+// ─── Platform administrator directory and role changes ─────────────────────
+communityRestRouter.get("/admin/users", async (c) => {
+  try {
+    const requester = await authenticateRequestUser(c.req.raw);
+    const requesterRole = await getPlatformRole(requester.id, requester.role);
+    if (!["superadmin", "elevated_admin"].includes(requesterRole)) {
+      return c.json({ error: "Only the Super Admin and Elevated Admin can access the full user directory." }, 403);
+    }
+    await ensureAllAdminRingMemberships();
+
+    const accountDb = await getSupabaseDb();
+    if (!accountDb) return c.json({ error: "Supabase account directory is unavailable." }, 503);
+    const people = await accountDb.select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      avatar: users.avatar,
+      phone: users.phone,
+      whatsappNumber: users.whatsappNumber,
+      role: users.role,
+      createdAt: users.createdAt,
+      lastSignInAt: users.lastSignInAt,
+    }).from(users).orderBy(asc(users.name));
+
+    if (!people.length) return c.json([]);
+    const db = await getDb();
+    const ids = people.map((person) => person.id);
+    const [communityMemberships, groupMemberships] = await Promise.all([
+      db.select({
+        userId: communityMembers.userId,
+        communityId: communities.id,
+        communityName: communities.name,
+        role: communityMembers.role,
+        status: communityMembers.status,
+        joinedAt: communityMembers.joinedAt,
+      }).from(communityMembers)
+        .innerJoin(communities, eq(communityMembers.communityId, communities.id))
+        .where(and(inArray(communityMembers.userId, ids), eq(communityMembers.status, "active"))),
+      db.select({
+        userId: groupMembers.userId,
+        groupId: groups.id,
+        groupName: groups.name,
+        communityName: communities.name,
+        role: groupMembers.role,
+        status: groupMembers.status,
+        joinedAt: groupMembers.joinedAt,
+      }).from(groupMembers)
+        .innerJoin(groups, eq(groupMembers.groupId, groups.id))
+        .innerJoin(communities, eq(groups.communityId, communities.id))
+        .where(and(inArray(groupMembers.userId, ids), eq(groupMembers.status, "active"))),
+    ]);
+
+    return c.json(people.map((person) => ({
+      ...person,
+      communityMemberships: communityMemberships
+        .filter((item) => item.userId === person.id)
+        .map(({ userId: _userId, ...item }) => item),
+      groupMemberships: groupMemberships
+        .filter((item) => item.userId === person.id)
+        .map(({ userId: _userId, ...item }) => item),
+    })));
+  } catch (error) {
+    if (error instanceof AuthorizationError) return c.json({ error: error.message }, error.statusCode as any);
+    console.error("[api] /admin/users failed:", error);
+    return c.json({ error: error instanceof Error ? error.message : "The user directory is unavailable." }, 503);
+  }
+});
+
+communityRestRouter.post("/admin/elevate", async (c) => {
+  try {
+    const requester = await authenticateRequestUser(c.req.raw);
+    const input = roleChangeSchema.parse(await c.req.json());
+    const requesterRole = await getPlatformRole(requester.id, requester.role);
+    if (requesterRole !== "superadmin") {
+      return c.json({ error: "Only the current Super Admin can appoint or remove platform administrators." }, 403);
+    }
+    if (input.targetUserId === requester.id) {
+      return c.json({ error: "You cannot change your own platform role." }, 403);
+    }
+    const result = await callPlatformRoleRpc("set_platform_user_role", {
+      p_requester_id: requester.id,
+      p_target_user_id: input.targetUserId,
+      p_target_role: input.targetRole,
+    });
+    await syncAccountProfileToContentDb(input.targetUserId);
+    await ensureAdminRingMembership(input.targetUserId);
+    return c.json({ success: true, result, message: "Platform role updated." });
+  } catch (error) {
+    if (error instanceof AuthorizationError) return c.json({ error: error.message }, error.statusCode as any);
+    if (error instanceof z.ZodError) return c.json({ error: "Validation failed.", details: error.issues }, 400);
+    const message = error instanceof Error ? error.message : "Platform role change failed.";
+    const status = /only the current super admin|current super admin|not authorized|permission denied/i.test(message) ? 403
+      : /not found|does not exist/i.test(message) ? 404 : 400;
+    return c.json({ error: message }, status);
+  }
+});
+
+communityRestRouter.post("/admin/super-admin/transfer", async (c) => {
+  try {
+    const requester = await authenticateRequestUser(c.req.raw);
+    const input = transferSuperAdminSchema.parse(await c.req.json());
+    const requesterRole = await getPlatformRole(requester.id, requester.role);
+    if (requesterRole !== "superadmin") {
+      return c.json({ error: "Only the current Super Admin can transfer platform authority." }, 403);
+    }
+    if (input.targetUserId === requester.id) {
+      return c.json({ error: "Choose a different Elevated Admin." }, 400);
+    }
+    const result = await callPlatformRoleRpc("transfer_platform_super_admin", {
+      p_requester_id: requester.id,
+      p_target_user_id: input.targetUserId,
+    });
+    await syncAccountProfileToContentDb(requester.id);
+    await syncAccountProfileToContentDb(input.targetUserId);
+    await ensureAllAdminRingMemberships();
+    return c.json({ success: true, ...result });
+  } catch (error) {
+    if (error instanceof AuthorizationError) return c.json({ error: error.message }, error.statusCode as any);
+    if (error instanceof z.ZodError) return c.json({ error: "Validation failed.", details: error.issues }, 400);
+    const message = error instanceof Error ? error.message : "Super Admin transfer failed.";
+    const status = /only the current super admin|current super admin|not authorized|permission denied/i.test(message) ? 403
+      : /does not exist|not found/i.test(message) ? 404 : 400;
+    return c.json({ error: message }, status);
+  }
+});
+
+// ─── Admin/Community group creation ─────────────────────────────────────────
+communityRestRouter.post("/groups/create", async (c) => {
+  try {
+    const user = await authenticateRequestUser(c.req.raw);
+    const input = createGroupSchema.parse(await c.req.json());
+    const role = await getPlatformRole(user.id, user.role);
+    const db = await getDb();
+    const isWidePlatformAdmin = ["superadmin", "elevated_admin"].includes(role);
+    const isPlatformAdmin = isWidePlatformAdmin || role === "admin";
+    const managedRows = isWidePlatformAdmin ? [] : await db.select({
+      communityId: communityMembers.communityId,
+    }).from(communityMembers).where(and(
+      eq(communityMembers.userId, user.id),
+      eq(communityMembers.status, "active"),
+      inArray(communityMembers.role, ["COMMUNITY_OWNER", "COMMUNITY_ADMIN"]),
+    ));
+
+    const platformCommunity = isPlatformAdmin
+      ? await db.query.communities.findFirst({
+          where: and(eq(communities.slug, "daily-love-for-jesus-platform"), eq(communities.status, "active")),
+        })
+      : undefined;
+
+    let communityId = input.communityId;
+    if (!communityId) {
+      if (isPlatformAdmin) communityId = platformCommunity?.id;
+      else if (managedRows.length === 1) communityId = managedRows[0].communityId;
+      else if (managedRows.length > 1) return c.json({ error: "Choose which community should own this group." }, 400);
+    }
+    if (!communityId) return c.json({ error: "Choose an active community for this group." }, 400);
+
+    const community = await db.query.communities.findFirst({
+      where: and(eq(communities.id, communityId), eq(communities.status, "active")),
+    });
+    if (!community) return c.json({ error: "The selected community is not active." }, 404);
+    const isDefaultPlatformCommunityForAdmin = role === "admin" && platformCommunity?.id === communityId;
+    if (!isWidePlatformAdmin && !isDefaultPlatformCommunityForAdmin &&
+        !managedRows.some((row) => row.communityId === communityId)) {
+      return c.json({ error: "Create groups only in the platform utility community or communities you manage." }, 403);
+    }
+
+    await syncAccountProfileToContentDb(user.id);
+    let inviteCode = generateInviteCode();
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const collision = await db.query.groups.findFirst({ where: eq(groups.inviteCode, inviteCode) });
+      if (!collision) break;
+      inviteCode = generateInviteCode();
+    }
+    if (await db.query.groups.findFirst({ where: eq(groups.inviteCode, inviteCode) })) {
+      return c.json({ error: "A unique group join code could not be generated. Try again." }, 503);
+    }
+
+    const slugBase = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "group";
+    const slug = slugBase + "-" + crypto.randomUUID().slice(0, 8);
+    const [group] = await db.transaction(async (tx) => {
+      const created = await tx.insert(groups).values({
+        communityId,
+        name: input.name,
+        slug,
+        description: input.description?.trim() || null,
+        category: input.category?.trim() || "General",
+        joinMethod: "code",
+        inviteCode,
+        privacySetting: input.privacySetting,
+        status: "active",
+        createdBy: user.id,
+      }).returning();
+      await tx.insert(groupMembers).values({
+        groupId: created[0].id,
+        userId: user.id,
+        role: "teacher",
+        status: "active",
+      }).onConflictDoUpdate({
+        target: [groupMembers.groupId, groupMembers.userId],
+        set: { role: "teacher", status: "active" },
+      });
+      await tx.insert(auditLogs).values({
+        actorId: user.id,
+        communityId,
+        groupId: created[0].id,
+        action: "create_group",
+        resourceType: "group",
+        resourceId: String(created[0].id),
+        metadata: { name: input.name, category: input.category || "General", privacySetting: input.privacySetting },
+        occurredAt: new Date(),
+      });
+      return created;
+    });
+
+    await ensureAdminRingMembership(user.id);
+    return c.json({
+      success: true,
+      group,
+      inviteCode,
+      joinUrl: "/community?group=" + group.id,
+    }, 201);
+  } catch (error) {
+    if (error instanceof AuthorizationError) return c.json({ error: error.message }, error.statusCode as any);
+    if (error instanceof z.ZodError) return c.json({ error: "Validation failed.", details: error.issues }, 400);
+    console.error("[api] /groups/create failed:", error);
+    return c.json({ error: error instanceof Error ? error.message : "Group creation failed." }, 500);
+  }
+});
 
 // ─── 1. POST /groups/invite - Generate Class Invite Code ─────────────────────
 communityRestRouter.post("/groups/invite", async (c) => {

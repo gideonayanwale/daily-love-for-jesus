@@ -70,12 +70,20 @@ const requireAuth = t.middleware(async (opts) => {
 export const protectedProcedure = t.procedure.use(requireAuth);
 
 const requireAdminRole = t.middleware(async ({ ctx, next }) => {
-  if (!ctx.user || (!ctx.isSuperAdmin && ctx.user.role !== 'elevated_admin')) {
+  if (!ctx.user || (!ctx.isSuperAdmin && !['admin', 'elevated_admin'].includes(ctx.user.role))) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Administrator access required' });
   }
   return next({ ctx: { ...ctx, user: ctx.user } });
 });
 const adminProcedure = protectedProcedure.use(requireAdminRole);
+
+const requireElevatedAdminRole = t.middleware(async ({ ctx, next }) => {
+  if (!ctx.user || (!ctx.isSuperAdmin && ctx.user.role !== 'elevated_admin')) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Elevated Admin access required' });
+  }
+  return next({ ctx: { ...ctx, user: ctx.user } });
+});
+const elevatedAdminProcedure = protectedProcedure.use(requireElevatedAdminRole);
 
 const requireStrictAdminRole = t.middleware(async ({ ctx, next }) => {
   if (!ctx.user || !ctx.isSuperAdmin) {
@@ -930,7 +938,16 @@ export function buildAppRouter(
     }),
 
     auth: createRouter({
-      me: protectedProcedure.query(({ ctx }) => ({ ...ctx.user, isSuperAdmin: ctx.isSuperAdmin === true })),
+      me: protectedProcedure.query(async ({ ctx }) => {
+        // THE RING membership is reconciled from Supabase-owned roles on the
+        // first authenticated profile load. Errors are logged and do not block sign-in.
+        try {
+          await communityService.ensureAdminRingMembership(ctx.user.id);
+        } catch (error) {
+          console.warn('[community] THE RING membership reconciliation failed:', error);
+        }
+        return { ...ctx.user, isSuperAdmin: ctx.isSuperAdmin === true };
+      }),
       updateProfile: protectedProcedure
         .input(
           z.object({
@@ -1237,6 +1254,9 @@ export function buildAppRouter(
       myCommunities: protectedProcedure.query(async ({ ctx }) => {
         return communityService.getMyCommunities(ctx.user.id);
       }),
+      listForGroupCreation: protectedProcedure.query(async ({ ctx }) => {
+        return communityService.getGroupCreationCommunities(ctx.user.id);
+      }),
       myGroups: protectedProcedure.query(async ({ ctx }) => {
         return communityService.getMyGroups(ctx.user.id);
       }),
@@ -1260,18 +1280,20 @@ export function buildAppRouter(
         .mutation(async ({ ctx, input }) => {
           return communityService.registerPushToken(ctx.user.id, input.token, input.platform);
         }),
-      listForRoleManagement: adminProcedure.query(async ({ ctx }) => {
+      listForRoleManagement: elevatedAdminProcedure.query(async ({ ctx }) => {
         return communityService.getAdminCommunities(ctx.user.id);
       }),
-      listOwnerCandidates: adminProcedure
+      listOwnerCandidates: elevatedAdminProcedure
         .input(z.object({ communityId: z.string().uuid() }))
         .query(async ({ ctx, input }) => {
           return communityService.getCommunityRoleCandidates(ctx.user.id, input.communityId);
         }),
-      assignOwner: adminProcedure
+      assignOwner: elevatedAdminProcedure
         .input(z.object({ communityId: z.string().uuid(), userId: z.string().uuid() }))
         .mutation(async ({ ctx, input }) => {
-          return communityService.assignCommunityOwner(ctx.user.id, input.communityId, input.userId);
+          const result = await communityService.assignCommunityOwner(ctx.user.id, input.communityId, input.userId);
+          await communityService.ensureAdminRingMembership(input.userId);
+          return result;
         }),
     }),
     teacherAssignment: createRouter({

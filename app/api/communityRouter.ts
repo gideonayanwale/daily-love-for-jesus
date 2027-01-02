@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createRouter, authedQuery, elevatedAdminQuery } from "./middleware";
 import { getDb, getSupabaseDb } from "./queries/connection";
+import { ensureAdminRingMembership, getPlatformRole } from "./lib/admin-ring";
 import { withReadingLogsDb } from "./lib/db";
 import {
   communities,
@@ -15,7 +16,7 @@ import {
   users,
   auditLogs,
 } from "@db/schema";
-import { eq, and, sql, desc, notInArray } from "drizzle-orm";
+import { eq, and, sql, desc, notInArray, inArray, asc } from "drizzle-orm";
 import { assertGroupRole } from "./lib/rbac";
 import { TRPCError } from "@trpc/server";
 
@@ -43,8 +44,53 @@ export const communityRouter = createRouter({
     return rows;
   }),
 
+  // ─── Active communities where the current user may create groups ──────────
+  listForGroupCreation: authedQuery.query(async ({ ctx }) => {
+    const db = await getDb();
+    const role = await getPlatformRole(ctx.user.id, ctx.user.role);
+    if (role === "superadmin" || role === "elevated_admin") {
+      return db.select({
+        id: communities.id,
+        name: communities.name,
+        slug: communities.slug,
+      }).from(communities)
+        .where(eq(communities.status, "active"))
+        .orderBy(asc(communities.name));
+    }
+
+    const managed = await db.select({
+      id: communities.id,
+      name: communities.name,
+      slug: communities.slug,
+    }).from(communityMembers)
+      .innerJoin(communities, eq(communityMembers.communityId, communities.id))
+      .where(and(
+        eq(communityMembers.userId, ctx.user.id),
+        eq(communityMembers.status, "active"),
+        inArray(communityMembers.role, ["COMMUNITY_OWNER", "COMMUNITY_ADMIN"]),
+        eq(communities.status, "active"),
+      ));
+
+    if (role !== "admin") return managed;
+
+    const platform = await db.query.communities.findFirst({
+      where: and(
+        eq(communities.slug, "daily-love-for-jesus-platform"),
+        eq(communities.status, "active"),
+      ),
+    });
+    const byId = new Map(managed.map((item) => [item.id, item]));
+    if (platform) byId.set(platform.id, { id: platform.id, name: platform.name, slug: platform.slug });
+    return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name));
+  }),
+
   // ─── List Groups current user belongs to (Sunday School classes, etc.) ──────
   myGroups: authedQuery.query(async ({ ctx }) => {
+    try {
+      await ensureAdminRingMembership(ctx.user.id);
+    } catch (error) {
+      console.warn("[community] THE RING membership reconciliation failed:", error);
+    }
     const db = await getDb();
     const rows = await db
       .select({
@@ -338,6 +384,7 @@ export const communityRouter = createRouter({
           occurredAt: new Date(),
         });
       });
+      await ensureAdminRingMembership(input.userId);
       return { success: true, communityId: input.communityId, userId: input.userId, role: "COMMUNITY_OWNER" as const };
     }),
 
