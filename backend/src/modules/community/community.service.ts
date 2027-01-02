@@ -2750,10 +2750,8 @@ export class CommunityService {
         eq(schema.communityMembers.status, 'active'),
       )).limit(1);
     if (!communityMember.length) throw new ForbiddenException('A Sunday School administrator must be an active member of the group community.');
-    const accountDb = this.dbService.getAccountDb();
-    const target = await accountDb.select({ id: schema.users.id }).from(schema.users)
-      .where(eq(schema.users.id, targetUserId)).limit(1);
-    if (!target.length) throw new NotFoundException('Target user not found.');
+    const target = await this.getAccountUserProfile(targetUserId);
+    if (!target) throw new NotFoundException('Target user not found.');
     const existing = await db.select({ id: schema.groupMembers.id }).from(schema.groupMembers)
       .where(and(eq(schema.groupMembers.groupId, groupId), eq(schema.groupMembers.userId, targetUserId))).limit(1);
     await db.transaction(async (tx) => {
