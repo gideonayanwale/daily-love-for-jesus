@@ -41,23 +41,28 @@ export function HomeScreen() {
   }, []);
 
   async function loadHomeData() {
-    setLoadingData(true);
-    try {
-      // 1. Check backend connection
-      const health = await checkBackendConnection();
-      setIsConnected(health.connected);
-      setHealthStatus(health);
+    // Show the saved devotional immediately; network refresh must not gate offline reading.
+    const cachedDevotional = await mobileDevotionalsApi.getCachedToday();
+    if (cachedDevotional) {
+      setDevotional(cachedDevotional);
+      setLoadingData(false);
+    } else {
+      setLoadingData(true);
+    }
 
-      // 2. Fetch today's devotional & verse in parallel
-      const [todayDev, randomVerse] = await Promise.all([
+    try {
+      const [health, todayDev, randomVerse] = await Promise.all([
+        checkBackendConnection(),
         mobileDevotionalsApi.getToday(),
         mobileBibleApi.getRandomVerse(),
       ]);
-
-      setDevotional(todayDev);
+      setIsConnected(health.connected);
+      setHealthStatus(health);
+      setDevotional(todayDev ?? cachedDevotional);
       setVerseOfDay(randomVerse);
     } catch (err) {
-      console.warn('[HomeScreen] Error loading live data:', err);
+      console.warn('[HomeScreen] Error refreshing live data; retaining local devotional:', err);
+      setIsConnected(false);
     } finally {
       setLoadingData(false);
     }

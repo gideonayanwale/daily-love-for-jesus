@@ -104,6 +104,20 @@ export interface MobileDevotional {
 }
 
 export const mobileDevotionalsApi = {
+  getCachedList: async (limit = 20, offset = 0): Promise<{ items: MobileDevotional[]; total: number }> => {
+    const cached = await getCachedDevotionals<MobileDevotional>();
+    return { items: cached.slice(offset, offset + limit), total: cached.length };
+  },
+
+  getCachedToday: async (): Promise<MobileDevotional | null> => {
+    const cached = await getCachedDevotionals<MobileDevotional>();
+    const today = new Date().toISOString().slice(0, 10);
+    const nextScheduled = cached
+      .filter((item) => (item.devotionalDate ?? '').slice(0, 10) >= today)
+      .sort((a, b) => (a.devotionalDate ?? '').localeCompare(b.devotionalDate ?? ''))[0];
+    return nextScheduled ?? cached[0] ?? null;
+  },
+
   getToday: async (): Promise<MobileDevotional | null> => {
     try {
       const item = await request<MobileDevotional>('/api/devotionals/today');
@@ -111,9 +125,7 @@ export const mobileDevotionalsApi = {
       return item;
     } catch (err) {
       console.warn("[mobile-api] Serving today's devotional from the offline archive:", err);
-      const cached = await getCachedDevotionals<MobileDevotional>();
-      const today = new Date().toISOString().slice(0, 10);
-      return cached.find((item) => item.devotionalDate?.slice(0, 10) === today) ?? cached[0] ?? null;
+      return mobileDevotionalsApi.getCachedToday();
     }
   },
 
@@ -158,6 +170,56 @@ export interface MobileHymn {
 }
 
 export const mobileHymnsApi = {
+  getCachedList: async (category?: string): Promise<MobileHymn[]> => {
+    const params = new URLSearchParams();
+    if (category) params.append('category', category);
+    const endpoint = params.toString() ? `/api/hymns?${params.toString()}` : '/api/hymns';
+    try {
+      const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}${endpoint}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as MobileHymn[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Fall back to the cached full catalogue below.
+    }
+
+    if (category) {
+      try {
+        const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}/api/hymns`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as MobileHymn[];
+          if (Array.isArray(parsed)) return parsed.filter((hymn) => hymn.category === category);
+        }
+      } catch {
+        // No usable offline catalogue is available.
+      }
+    }
+    return [];
+  },
+
+  getCachedCategories: async (): Promise<string[]> => {
+    try {
+      const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}/api/hymns/categories`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as string[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Derive categories from the saved catalogue if the category endpoint is unavailable.
+    }
+
+    try {
+      const raw = await AsyncStorage.getItem(`${PUBLIC_CACHE_PREFIX}/api/hymns`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as MobileHymn[];
+      if (!Array.isArray(parsed)) return [];
+      return [...new Set(parsed.map((hymn) => hymn.category?.trim()).filter((category): category is string => Boolean(category)))].sort();
+    } catch {
+      return [];
+    }
+  },
+
   getList: async (search?: string, category?: string): Promise<MobileHymn[]> => {
     const params = new URLSearchParams();
     if (search) params.append('search', search);
