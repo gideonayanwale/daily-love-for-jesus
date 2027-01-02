@@ -1,4 +1,9 @@
 -- A real, private platform administration group. It is not demo data.
+-- Bring the live community schema in line with the Drizzle model before
+-- creating or mirroring groups that use the admin-only posting control.
+ALTER TABLE public.groups
+  ADD COLUMN IF NOT EXISTS only_admins_can_post boolean NOT NULL DEFAULT false;
+
 -- Persist the verified bootstrap owner so later transfers do not depend on
 -- a deployment environment variable. A later transfer updates this singleton.
 INSERT INTO public.platform_admin_settings (id, super_admin_user_id, updated_by)
