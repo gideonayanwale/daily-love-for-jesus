@@ -229,7 +229,7 @@ describe("authenticated profile provisioning", () => {
     expect(context.isSuperAdmin).toBe(false);
   });
 
-  it("does not grant Super Admin from profile or user metadata without ADMIN_USER_ID", async () => {
+  it("does not grant Super Admin from profile or user metadata without the authority pointer", async () => {
     const profile = makeProfile("superadmin");
     getUserMock.mockResolvedValue({
       id: profile.id,

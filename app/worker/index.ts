@@ -19,8 +19,6 @@ export interface Env {
   NEON_DATABASE_URL?: string;
   APP_ID?: string;
   APP_SECRET?: string;
-  ADMIN_USER_ID?: string;
-  ADMIN_EMAIL?: string;
   API_BIBLE_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
