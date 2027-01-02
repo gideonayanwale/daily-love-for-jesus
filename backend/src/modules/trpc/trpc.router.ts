@@ -406,7 +406,7 @@ export function buildAppRouter(
         return { success: true, updated: updated.length };
       }),
       summary: protectedProcedure.query(async ({ ctx }) => {
-        const db = databaseService.getAccountDb();
+        const db = databaseService.getContentDb();
         const [items, unread] = await Promise.all([
           db.select({
             id: schema.notifications.id,
