@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../database/database.service';
 import * as schema from '@db/schema';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 export interface SyncResult {
@@ -75,11 +75,16 @@ export class SyncService {
             eq(schema.notifications.id, Number(notificationId)),
           ));
       } else if (event.eventType === 'notification.mark_all_read') {
+        const requestedCutoff = event.payload.createdBefore;
+        const parsedCutoff = typeof requestedCutoff === 'string' ? Date.parse(requestedCutoff) : Number.NaN;
+        // Older queued clients may not include createdBefore; occurredAt is their action time.
+        const createdBefore = new Date(Number.isFinite(parsedCutoff) ? parsedCutoff : Date.parse(event.occurredAt));
         await db.update(schema.notifications)
           .set({ isRead: true })
           .where(and(
             eq(schema.notifications.userId, userId),
             eq(schema.notifications.isRead, false),
+            lte(schema.notifications.createdAt, createdBefore),
           ));
       }
     }

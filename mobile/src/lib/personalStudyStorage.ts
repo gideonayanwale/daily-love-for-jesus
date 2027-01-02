@@ -146,12 +146,14 @@ export async function syncPersonalStudyOutbox(): Promise<{ synced: number; remai
   personalStudySyncing = true;
   const acknowledged: string[] = [];
   try {
-    const pending = await getOfflineMutations(session.userId, 100, resources);
+    const pending = await getOfflineMutations(session.userId, 100, resources, true);
     if (!pending.length) return { synced: 0, remaining: 0 };
 
     const client = createMobileUserClient(session.accessToken);
     const supported = new Set<StudyResource>(resources);
     for (const mutation of pending) {
+      // Never let a newer mutation overtake an earlier operation that is still in backoff.
+      if (mutation.nextAttemptAt && Date.parse(mutation.nextAttemptAt) > Date.now()) break;
       // Other modules share the local queue but own their own sync handlers.
       if (!supported.has(mutation.resource as StudyResource)) continue;
       if (mutation.payload.user_id !== session.userId) {
@@ -273,7 +275,7 @@ export async function refreshPersonalStudySpace(): Promise<PersonalStudySnapshot
   await writeCachedState(session.userId, visibleState);
   await syncPersonalStudyOutbox().catch(() => undefined);
   return {
-    ...remoteState,
+    ...visibleState,
     pendingSyncCount: await getOfflineMutationCount(session.userId, resources),
     offline: false,
   };

@@ -539,8 +539,13 @@ export const mobileNotificationsApi = {
       });
     } catch (error) {
       if (!isNetworkUnavailable(error)) throw error;
-      await updateCachedNotifications(session.userId, (items) => items.map((item) => ({ ...item, isRead: true })));
-      await recordMobileActivity('notification.mark_all_read', {}, session.userId);
+      // Capture the action-time boundary so replay cannot mark later notifications read.
+      const createdBefore = new Date().toISOString();
+      const cutoffMs = Date.parse(createdBefore);
+      await updateCachedNotifications(session.userId, (items) => items.map((item) =>
+        Date.parse(item.createdAt) <= cutoffMs ? { ...item, isRead: true } : item
+      ));
+      await recordMobileActivity('notification.mark_all_read', { createdBefore }, session.userId);
       return { success: true, updated: 0 };
     }
   },

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
+import { inspect } from 'node:util';
 import { SyncService } from './sync.service';
 
 function createService(options: { memberships?: Array<{ groupId: number }>; insertedCount?: number } = {}) {
   let insertedRows: any[] = [];
   let scopedUserId: string | null = null;
-  const updates: Array<{ values: Record<string, unknown>; table: unknown }> = [];
+  const updates: Array<{ values: Record<string, unknown>; table: unknown; where?: unknown }> = [];
   const db = {
     select: () => ({
       from: () => ({
@@ -15,7 +16,7 @@ function createService(options: { memberships?: Array<{ groupId: number }>; inse
     }),
     update: (table: unknown) => ({
       set: (values: Record<string, unknown>) => ({
-        where: async () => { updates.push({ table, values }); return []; },
+        where: async (where: unknown) => { updates.push({ table, values, where }); return []; },
       }),
     }),
     insert: () => ({
@@ -147,13 +148,16 @@ test('offline notification mark-read commands replay only as the verified accoun
     {
       clientEventId: 'evt_notification_all_123456',
       eventType: 'notification.mark_all_read',
-      payload: {},
-      occurredAt: new Date().toISOString(),
+      payload: { createdBefore: '2027-01-02T16:30:00.000Z' },
+      occurredAt: '2027-01-02T16:30:00.000Z',
     },
   ]);
   assert.equal(result.acceptedCount, 2);
   assert.equal(updates().length, 2);
   assert.deepEqual(updates().map((update) => update.values), [{ isRead: true }, { isRead: true }]);
+  const markAllCondition = inspect(updates()[1].where, { depth: 8 });
+  assert.match(markAllCondition, /created_at/);
+  assert.match(markAllCondition, /2027-01-02T16:30:00\.000Z/);
 });
 
 test('offline notification mark-read rejects invalid IDs before creating activity rows', async () => {

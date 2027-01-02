@@ -163,8 +163,10 @@ export async function syncReadingJourneyOutbox(): Promise<{ synced: number; rema
   journeySyncing = true;
   const acknowledged: string[] = [];
   try {
-    const pending = await getOfflineMutations(session.userId, 100, JOURNEY_RESOURCES);
+    const pending = await getOfflineMutations(session.userId, 100, JOURNEY_RESOURCES, true);
     for (const mutation of pending) {
+      // Preserve user action order: a later journey mutation must not pass a deferred retry.
+      if (mutation.nextAttemptAt && Date.parse(mutation.nextAttemptAt) > Date.now()) break;
       if (mutation.payload.user_id !== session.userId) {
         await recordOfflineMutationFailure(mutation.id, 'Stored account ownership does not match the active session.');
         break;
