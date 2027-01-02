@@ -15,7 +15,9 @@ export default function useDevotionalRealtime(): void {
       .subscribe();
 
     let adminChannel: ReturnType<typeof supabase.channel> | null = null;
+    let active = true;
     const syncAdminChannel = (session: { access_token: string } | null) => {
+      if (!active) return;
       if (session && !adminChannel) {
         adminChannel = supabase
           .channel("admin:devotionals", { config: { private: true } })
@@ -36,8 +38,12 @@ export default function useDevotionalRealtime(): void {
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
       syncAdminChannel(session);
     });
+    void supabase.auth.getSession().then(({ data }) => {
+      syncAdminChannel(data.session);
+    });
 
     return () => {
+      active = false;
       authListener.subscription.unsubscribe();
       void supabase.removeChannel(publicChannel);
       if (adminChannel) void supabase.removeChannel(adminChannel);
